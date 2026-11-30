@@ -76,6 +76,79 @@ So the feed, the page and checkout always agree, and the advertised-price rules 
 - **Sales tax.** Texas.
 - **Return policy.**
 
+## Each view of the shop is its own page
+
+*Added 11/27. Andrew: "are there any meta data things we can do to the shop pages to move them up for customers searching for appliances, deals, etc?" Then, with the sales terms: "yes build everything here that you can."*
+
+### What was wrong
+
+- **The shop's title was "Wilson Express Assortment".** That is our name for it. Nobody searches for it, and the title is the headline a search result shows.
+- **Every department and brand was the same page.** `shop.html?dept=Refrigeration`, `?brand=Speed+Queen` and the outlet all arrived with one title and one description, so nothing could appear for "refrigerators Dripping Springs" or "Speed Queen washers".
+- **The landing page did not describe the store** in the form Google reads. The About page did.
+- **Product pages** had no trail, did not tell Google about a struck-through regular price, and shared as a bare link.
+- **The shop had no terms page.** The sales terms were only on the page a client signs.
+
+### What an address now says
+
+The shop is still one page that the browser filters. The server now reads the address and writes that view's title, description, own address (canonical), heading and trail into the page as it arrives.
+
+| Address | Title | Heading on the page |
+| --- | --- | --- |
+| `/shop.html` | Appliances in Stock, Dripping Springs TX \| Wilson AC & Appliance | none |
+| `?dept=Refrigeration` | Refrigerators & Freezers in Stock, Dripping Springs TX \| … | Refrigeration |
+| `?dept=Laundry&sub=Washers` | Washers in Stock, Dripping Springs TX \| … | Laundry › Washers |
+| `?brand=Speed+Queen` | Speed Queen Appliances in Stock, Dripping Springs TX \| … | none |
+| `?dept=Laundry&brand=Speed+Queen` | Speed Queen Washers & Dryers in Stock, Dripping Springs TX \| … | Laundry |
+| `?outlet=1` | Open Box & Floor Model Appliances, Dripping Springs TX \| Wilson AC & Appliance Outlet | Outlet — Open Box & Display |
+
+- **Titles use the words shoppers type.** The menu says "Kitchen Cleanup" and "Refrigeration"; the titles say "Dishwashers & Disposals" and "Refrigerators & Freezers". Five categories with awkward menu names get searchable ones ("Stacked" becomes "Stacked Washers & Dryers"). Both lists are at the top of `lib/shop-seo.js`.
+- **A brand inside a department is named for what it has there.** If all of Bosch's stock in Kitchen Cleanup is dishwashers, that page is "Bosch Dishwashers in Stock", and the dishwashers-and-Bosch address is told it is the same page.
+- **Descriptions name the brands in stock** in that view, most models first: "Refrigerators, freezers, wine storage and ice makers from Bosch, Fisher & Paykel and Miele, in stock at Wilson AC & Appliance in Dripping Springs." They follow the stock, so they never name a brand that isn't there.
+- **The heading is the crumb.** The pill that names the department on show is now the page's `<h1>`. It looks as it did. The shop with nothing picked still has no headline, as decided 11/11.
+- **One spelling per address.** Product pages write a space as `%20` and the landing page as `+`, and capitals vary in ads. Each view tells Google its one spelling, so they count as one page.
+- **No price is written anywhere by this.** It reads the menu and the catalog's brands and models only.
+
+### What is and isn't a page
+
+| A page of its own | Told it is the shop | Not listed |
+| --- | --- | --- |
+| A department, category, brand, a brand inside a department or category, the outlet: **when it has something in stock** | The same with nothing in stock; a department or brand that doesn't exist | A search (`?q=`); cart links (`?add=`, `?cart=`, `?show=`) |
+
+An empty department looks the same to a shopper as before (its crumb and "Nothing in stock matches those filters"). It becomes a page again when stock arrives.
+
+The **sitemap** now lists every view with stock, plus `/terms`. A brand inside a department is listed when it has two models or more there; one model is its product page.
+
+### The landing page and the store
+
+The landing page now carries the site's name and the store's name, address, phone, opening hours, service area and logo, in schema.org form. It is written from `data/about-wilson.json`, the About page's file, so **changing the hours or the phone there changes both**. The About page uses the same wording.
+
+- **Title:** "Wilson AC & Appliance | Appliances in Stock Today, Dripping Springs TX".
+- **No review stars are marked up.** Google lets a store mark up ratings of other businesses, not its own. The 4.9 still shows on the pages for shoppers.
+
+### Terms & Conditions, and returns
+
+`shop.wilsonappliance.com/terms` shows the terms a client signs: Installation, Sales, Service. The words are read from `terms-sign.html`, so there is one copy. Change them there and this page follows. The landing page, the shop, the product pages and About link to it as **Terms & returns**.
+
+**How the return policy is stated to Google:** by the address of that page, and nothing else. Google's other way of stating a policy needs a fixed number of days, and ours has none: a 25% restocking fee after delivery or pickup, special orders final, open box as-is. Nothing was made up to fit the form.
+
+Merchant Center has its own return-policy setting, and Google uses that one first. It should say what the terms say.
+
+### Product pages
+
+- **The trail.** Shop › Kitchen Cleanup › Dishwashers › the model. A search result can show it in place of the bare address.
+- **The regular price.** Where the page strikes through a regular price, the product data now carries it as the struck-through price beside the current one. Same rules as the page (see [the regular price](../sales/shop-regular-price.md)), and only where the page shows a price an order can be placed at.
+- **Link previews.** A product link sent by text or posted on Facebook shows the model, its lead line and its first photo. The landing page and the shop have preview tags too. These do nothing for ranking.
+
+### Left alone, and why
+
+- **Delivery in the page data.** Fees are set by ZIP in Agility, and Merchant Center already holds the delivery settings, which Google uses first. Repeating a ZIP-by-ZIP table in every page would add nothing.
+- **The Merchant feed** still sends one price per product. It could send the regular price and the sale price so Shopping listings show the strike-through as well. That changes what Google's shopping system reads for every product, so it was not done in a holiday week without asking.
+- **Promo codes as Google "special offers."** That is set up in Merchant Center, not in a page. See below.
+- **A keywords tag.** Google does not use it.
+- **The shop's tiles** are still drawn by the script. Google runs scripts; the product pages are where the facts need to be in the page as it arrives, and they are.
+
+One side effect: Google Analytics reports pages by title, so the shop's rows change name from "Wilson Express Assortment" to the titles above.
+
 ## What to do next (outside Agility)
 
 - **Google Search Console.** Add `shop.wilsonappliance.com` and submit `https://shop.wilsonappliance.com/sitemap.xml`. Indexing takes days to weeks.
@@ -83,8 +156,28 @@ So the feed, the page and checkout always agree, and the advertised-price rules 
   - Product links should be the `/p/<MODEL>` pages.
   - The feed's price must match the page. Models whose page says "Price in cart" have no price on the page, so leave them out of a Shopping feed rather than list a price the page doesn't show.
 - **Earlier visits.** Pages Google saw while they said `noindex` are re-read on its next visit. Search Console's URL inspection can ask for that sooner.
+- **After the 11/27 change.**
+  - In Search Console, submit the sitemap again, and use URL inspection on one department address (`/shop.html?dept=Refrigeration`) to see the title Google reads.
+  - Google's Rich Results Test, given the landing page and one product page, shows whether it accepts the store and product data.
+- **Promo codes as "special offers" on Google.** Merchant Center has a Promotions add-on, available for free listings in the US. A code like "$100 off $1,000 or more" is an allowed kind. It has to be at least $5 or 5% off, work at checkout, and be open to every shopper, so only codes that are **shown on the shop** belong there. Google reviews each one, which takes one to three days.
 
 ## Checked before delivery
+
+*11/27, on the real `server.js` with the local test shop (made-up stock), asked as shop.wilsonappliance.com and as other addresses:*
+
+- **Each kind of address:** the shop, a department, a category, a brand, a brand inside a department, an empty department, an empty outlet, a brand not carried, a search, a cart link. Title, description, address, heading and trail each as described above; one of each tag; no price in the head.
+- **The two spellings of a space** resolve to one address.
+- **Other hosts:** `noindex`, or sent to the shop's address, as before. No sitemap.
+- **The landing page:** valid store data with the phone, address, three rows of hours and the terms page; no review rating.
+- **The terms page:** the signed terms word for word, no form or script; public and listable on the shop host only.
+- **Product pages:** the struck-through price in the data equals the one on the page ($1,549.00 beside $1,399.00 on the test model); no Offer for a model that can't be ordered; no price for a "Price in cart" model.
+- **The sitemap:** well-formed, and every shop address in it answers as its own page.
+- **In a browser:** the crumb looks as it did (16px, one line) and is the heading; picking and clearing a department, a category's address, a brand's address and an add-to-cart link all behave as before; no page errors.
+- **Earlier suites:** promo codes on the landing, shop and cart, and the delivery-day label, still pass.
+
+Not checked: what Google itself makes of it. That takes the Rich Results Test and Search Console, after the push.
+
+*11/20:*
 
 On the real `server.js` with a local test database, asked both as shop.wilsonappliance.com and as a local address:
 
@@ -101,6 +194,16 @@ On the real `server.js` with a local test database, asked both as shop.wilsonapp
 - **Earlier suites:** Google Tag, add to cart, product pages, ZIP, Miele links and Why Wilson all still pass.
 
 ## For developers
+
+*11/27:*
+
+- **`lib/shop-seo.js`:** `extractShopMenuTree(html)` reads `MENU_TREE` out of `shop.html` (the one copy of the department menu); `resolveShopView(query, { tree, items })` decides the view; `shopViewMeta` words it; `renderShopHtml` writes it into the page at `<title>`, the description and the `<!--SEO-->` mark; `shopSitemapPaths`; `storeLd`, `landingLd`, `openingHoursLd`; `breadcrumbLd`, `previewTags`.
+- **`lib/shop-terms-page.js`:** `extractTerms` (the headings and paragraphs inside `#termsBody` of `terms-sign.html`, every other tag and all attributes dropped), `renderTermsPage`.
+- **`server.js`:** `GET /shop.html` and `GET /shop-home.html` ahead of the static file server (`shopPageFile` caches each file until it changes; `shopItemsSoon` never makes a page wait more than about a second on a cold catalog: a department is then named without brands). `GET /` on the shop host goes through `sendShopLanding`. `GET /terms` is on `SHOP_PUBLIC_PATHS`. If any of these fail, the file on disk is sent as before.
+- **`shop.html`:** the default title and description, the `<!--SEO-->` mark, and `#crumbLabel` as an `<h1>`. If the menu can't be read out of the file, the server logs it and every address gets the shop's general title.
+- **`lib/shop-product-page.js`:** `{{HEAD_MORE}}` (preview tags and the trail), and `priceSpecification` with `StrikethroughPrice` on the Offer.
+
+*11/20:*
 
 - **`server.js`:**
   - **Global header middleware:** `X-Robots-Tag` is skipped only when `getRequestHost(req) === SHOP_PUBLIC_HOST` and the path isn't under `/api/`.

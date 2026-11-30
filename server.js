@@ -8,6 +8,8 @@ import { fileURLToPath } from "url";
 import crypto from "crypto";
 import { loadProductPage, loadProductPageTemplate, productPhotoFile, renderProductPage, listProductPageKeys, loadProductPageGalleries, regularPriceToShow, loadWhyWilsonCards, productFeedItem, merchantFeedXml } from "./lib/shop-product-page.js";
 import { loadAboutWilson, renderAboutPage } from "./lib/shop-about-page.js";
+import { extractShopMenuTree, resolveShopView, shopViewMeta, renderShopHtml, shopSitemapPaths, landingLd, ldJson } from "./lib/shop-seo.js";
+import { loadTerms, renderTermsPage } from "./lib/shop-terms-page.js";
 import { parseDeliveryZipPaste, deliveryAreaFor, cleanZip as cleanShopZip, listShopDeliveryZips, importShopDeliveryZips, setShopDeliveryZipFees, removeShopDeliveryZips } from "./lib/shop-delivery-zips.js";
 import { createShopBrandNamer, unifyBrandSpellings, loadBrandTable } from "./lib/shop-brand-names.js";
 import {
@@ -853,6 +855,7 @@ const SHOP_PUBLIC_PATHS = new Set([
   "/shop.html",
   "/shop-home.html",
   "/about", // About Wilson (11/20): the history, Why Wilson, reviews, visit
+  "/terms", // Terms & Conditions (11/27): the terms a client signs, to read; where the return policy is stated
   "/trade-partner", // Trade Partner registration (11/27): unlisted - no page links to it, it is not in the sitemap, and it is sent noindex
   "/public-shell.css",
   "/fonts/roboto-latin-wght-normal.woff2",
@@ -6691,14 +6694,19 @@ app.get("/robots.txt", (req, res, next) => {
   res.setHeader("Cache-Control", "public, max-age=3600");
   return res.type("text/plain").send(SHOP_ROBOTS_TXT);
 });
-// The shop's pages for search engines: the landing, the shop and every product page.
+// The shop's pages for search engines: the landing, the shop, each department, category, brand and the outlet
+// that has something in stock (11/27, lib/shop-seo.js), About, the terms, and every product page.
 app.get("/sitemap.xml", async (req, res) => {
   if (getRequestHost(req) !== SHOP_PUBLIC_HOST) return res.status(404).send("Not found.");
   try {
     const keys = await listProductPageKeys(SHOP_PRODUCT_PAGE_DIR).catch(() => []);
     const base = `https://${SHOP_PUBLIC_HOST}`;
-    const urls = ["/", "/shop.html", "/about", ...[...keys].sort().map((k) => `/p/${encodeURIComponent(k)}`)];
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${base}${u}</loc></url>`).join("\n")}\n</urlset>\n`;
+    let views = [];
+    try { views = shopSitemapPaths({ tree: (await shopPageFile("shop.html")).tree, items: await shopItemsSoon(4000) }); }
+    catch (err) { console.error("Sitemap: shop views left out —", err.message); }
+    const urls = ["/", "/shop.html", ...views, "/about", "/terms", ...[...keys].sort().map((k) => `/p/${encodeURIComponent(k)}`)];
+    const xmlText = (u) => u.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // "&" joins a department to its category in an address
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${xmlText(base + u)}</loc></url>`).join("\n")}\n</urlset>\n`;
     res.setHeader("Cache-Control", "public, max-age=3600");
     return res.type("application/xml").send(xml);
   } catch (err) {
@@ -6797,6 +6805,86 @@ app.get("/about", async (req, res) => {
     return res.redirect(302, "/");
   }
 });
+// ---------------------------------------------------------------------------
+// The shop and search engines, part two (Andrew 11/27: "are there any meta
+// data things we can do to the shop pages to move them up for customers
+// searching for appliances, deals, etc?"). See docs/shop/search-engines.md.
+//
+//   /shop.html        one file, many views. The address says which
+//                     (?dept=, ?sub=, ?brand=, ?outlet=1); the server gives
+//                     that view its own title, description, address,
+//                     heading and breadcrumb trail (lib/shop-seo.js).
+//   /, /shop-home.html the landing, with the store's name, address, phone,
+//                     hours and the site's name in the form Google reads.
+//   /terms            the Terms & Conditions a client signs, to read: where
+//                     the return policy is stated (lib/shop-terms-page.js).
+//
+// None of it changes what the shop shows or charges, and no price is added
+// anywhere: the words come from the department menu and the catalog's brands.
+// ---------------------------------------------------------------------------
+const shopPageFileCache = new Map(); // file name -> { mtimeMs, html, tree }
+// shop.html / shop-home.html as text, re-read only when the file changes on disk.
+async function shopPageFile(name) {
+  const file = path.join(__dirname, name);
+  const stat = await fs.promises.stat(file);
+  const hit = shopPageFileCache.get(name);
+  if (hit && hit.mtimeMs === stat.mtimeMs) return hit;
+  const html = await fs.promises.readFile(file, "utf8");
+  const entry = { mtimeMs: stat.mtimeMs, html, tree: name === "shop.html" ? extractShopMenuTree(html) : null };
+  if (name === "shop.html" && !entry.tree) console.error("Shop page: the department menu (MENU_TREE) could not be read from shop.html, so department addresses carry the shop's general title.");
+  shopPageFileCache.set(name, entry);
+  return entry;
+}
+// The catalog's items, for naming a view. The page is never made to wait on a cold catalog: after `ms` it is
+// sent with what can be said without one (null), and the catalog carries on building for the next request.
+async function shopItemsSoon(ms = 1200) {
+  try {
+    const catalog = await Promise.race([
+      computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS }),
+      new Promise((resolve) => { const t = setTimeout(() => resolve(null), ms); t.unref?.(); })
+    ]);
+    return catalog && Array.isArray(catalog.items) ? catalog.items : null;
+  } catch { return null; }
+}
+app.get("/shop.html", async (req, res, next) => {
+  try {
+    const page = await shopPageFile("shop.html");
+    const origin = `https://${SHOP_PUBLIC_HOST}`;
+    const view = resolveShopView(req.query, { tree: page.tree, items: await shopItemsSoon() });
+    res.setHeader("Cache-Control", "no-cache");
+    return res.type("html").send(renderShopHtml(page.html, shopViewMeta(view, { origin }), { image: `${origin}/showroom/live-kitchen.jpg` }));
+  } catch (err) {
+    console.error("Shop page: sent as the file on disk —", err.message);
+    return next();
+  }
+});
+async function sendShopLanding(req, res, next) {
+  try {
+    const page = await shopPageFile("shop-home.html");
+    const about = await loadAboutWilson(path.join(__dirname, "data")).catch(() => null);
+    const ld = `<script type="application/ld+json">${ldJson(landingLd(about, { origin: `https://${SHOP_PUBLIC_HOST}` }))}</script>`;
+    res.setHeader("Cache-Control", "no-cache");
+    return res.type("html").send(page.html.replace("<!--STORE_LD-->", () => ld));
+  } catch (err) {
+    console.error("Shop landing: sent as the file on disk —", err.message);
+    return next();
+  }
+}
+app.get("/shop-home.html", sendShopLanding);
+app.get("/terms", async (req, res) => {
+  try {
+    const terms = await loadTerms(__dirname);
+    if (!terms) return res.redirect(302, "/");
+    const about = await loadAboutWilson(path.join(__dirname, "data")).catch(() => null);
+    res.setHeader("Cache-Control", "public, max-age=300");
+    if (getRequestHost(req) !== SHOP_PUBLIC_HOST) res.setHeader("X-Robots-Tag", "noindex, nofollow"); // indexable on the shop host only
+    return res.type("html").send(renderTermsPage({ terms, about, origin: `https://${SHOP_PUBLIC_HOST}` }));
+  } catch (err) {
+    console.error("Terms page failed:", err.message);
+    return res.redirect(302, "/");
+  }
+});
+
 app.get("/product-photos/:model/:file", (req, res) => {
   const file = productPhotoFile(SHOP_PRODUCT_PHOTO_DIR, req.params.model, req.params.file);
   if (!file) return res.status(404).send("Not found.");
@@ -6817,6 +6905,8 @@ app.get("/", (req, res) => {
       : host === SHOP_PUBLIC_HOST
         ? "shop-home.html" // the landing (Andrew 11/5); the catalog itself stays at /shop.html
         : "dashboard.html";
+  // the shop's landing carries the store's details for search engines (11/27); if that fails, the file as it is
+  if (landingPage === "shop-home.html") return sendShopLanding(req, res, () => res.sendFile(path.join(__dirname, landingPage)));
   res.sendFile(path.join(__dirname, landingPage));
 });
 

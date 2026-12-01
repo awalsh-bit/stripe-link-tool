@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- The standalone checkout (Andrew 11/30). wilsonappliance.com hands a cart over (model numbers, quantities and
+       the services picked there - never a price) and the shopper lands here, on /checkout?cart=TOKEN: nothing but
+       the order, when it can arrive, who they are and the card on file. Everything shown is worked out by the
+       server (POST /api/shop/checkout); the card step and the order are the Express shop's own
+       (/api/shop/setup-intent, /api/shop/submit-order). See docs/shop/checkout.md. -->
+  <!-- Google Tag Manager and the Meta Pixel, as on the shop: loaded only on shop.wilsonappliance.com. -->
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    if (location.hostname === "shop.wilsonappliance.com") {
+      (function (s) { s.async = true; s.src = "https://www.googletagmanager.com/gtm.js?id=GTM-KCPSFXV7"; document.head.appendChild(s); })(document.createElement("script"));
+    }
+  </script>
+  <script src="/meta-pixel.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Checkout | Wilson AC &amp; Appliance</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://js.stripe.com" crossorigin>
+  <style>
+    @font-face { font-family: "Familjen Grotesk"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("/fonts/familjen-grotesk-latin-wght-normal.woff2") format("woff2-variations"); }
+    @font-face { font-family: "Public Sans"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/fonts/public-sans-latin-wght-normal.woff2") format("woff2-variations"); }
+    @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
+    :root {
+      --f-display: "Familjen Grotesk", "Public Sans", system-ui, sans-serif;
+      --f-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --bg: #F2F1EE; --surface: #FFFFFF; --sunk: #EDEAE4; --ink: #24211E; --muted: #655E56; --line: #DDD8D0;
+      --accent: #67533E; --accent-dark: #52412F; --accent-soft: #F1ECE5; --copper: #BE7D3C; --copper-soft: #F6EBDD; --copper-line: #E8D3BA;
+      --ok: #21692C; --ok-text: #1D5E27; --ok-bg: #E3F1E5; --ok-line: #BFD9C3; --danger: #B91C1C; --danger-bg: #FEF2F2; --danger-line: #FECACA;
+      --r: 6px;
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; font-family: var(--f-body); font-size: 15px; line-height: 1.55; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+    h1, h2, h3 { font-family: var(--f-display); font-weight: 600; letter-spacing: -.005em; margin: 0; text-wrap: balance; }
+    p { margin: 0; }
+    a { color: var(--accent); }
+    button, input, select { font: inherit; color: inherit; }
+    .mono { font-family: var(--f-mono); font-size: .92em; letter-spacing: .01em; }
+    .muted { color: var(--muted); }
+    .small { font-size: 13px; }
+    .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .co-head { background: var(--surface); border-bottom: 1px solid var(--line); }
+    .co-head-in { max-width: 1120px; margin: 0 auto; padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .co-head img { height: 34px; width: auto; display: block; }
+    .co-secure { display: inline-flex; align-items: center; gap: 7px; font-family: var(--f-display); font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+    .co-secure svg { width: 15px; height: 15px; stroke: var(--copper); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    .co-wrap { max-width: 1120px; margin: 0 auto; padding: 26px 20px 56px; }
+    .co-title { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
+    .co-title h1 { font-size: 30px; line-height: 1.15; }
+    .co-lede { color: var(--muted); max-width: 64ch; margin-bottom: 22px; }
+    .co-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 26px; align-items: start; }
+    .co-steps { display: grid; gap: 16px; min-width: 0; }
+    .co-side { position: sticky; top: 18px; min-width: 0; }
+    @media (max-width: 899px) {
+      .co-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .co-side { position: static; order: -1; }
+      .co-title h1 { font-size: 26px; }
+      .co-wrap { padding: 20px 16px 48px; }
+      .co-head-in { padding: 12px 16px; }
+    }
+
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; min-width: 0; }
+    .card > h2 { font-size: 19px; display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .step-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--copper-soft); color: var(--accent-dark); border: 1px solid var(--copper-line); font-family: var(--f-display); font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+    .step-n.done { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-text); }
+    .card.off { opacity: .55; }
+    .card.off > h2 { margin-bottom: 0; }
+
+    label.f { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    input[type=text], input[type=tel], input[type=email], input[type=password], select {
+      width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); font-size: 16px; min-height: 46px;
+    }
+    input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+    input:focus, select:focus { border-color: var(--copper); box-shadow: 0 0 0 3px rgba(190,125,60,.18); outline: none; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .row.three { grid-template-columns: 2fr 1fr 1fr; }
+    .field { margin-bottom: 12px; min-width: 0; }
+    @media (max-width: 520px) { .row, .row.three { grid-template-columns: 1fr; gap: 0; } }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 11px 18px; border-radius: var(--r); border: 1px solid transparent; font-size: 15px; font-weight: 600; cursor: pointer; text-decoration: none; background: var(--surface); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+    .btn.ghost { border-color: var(--line); color: var(--ink); }
+    .btn.ghost:hover { border-color: var(--ink); }
+    .btn.wide { width: 100%; }
+    .btn[disabled] { opacity: .5; cursor: not-allowed; }
+    .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-size: inherit; }
+    .link:hover { color: var(--accent-dark); }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+    .note { border: 1px solid var(--copper-line); background: var(--copper-soft); border-radius: 8px; padding: 11px 13px; font-size: 14px; line-height: 1.5; }
+    .note.ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-text); }
+    .note.bad { border-color: var(--danger-line); background: var(--danger-bg); color: #991B1B; }
+    .note + .note, .note + .opts, .opts + .note, .known + .note { margin-top: 12px; }
+    .err { color: var(--danger); font-size: 13.5px; margin: 8px 0 0; }
+    .err:empty { display: none; }
+
+    .known { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+    .zip-form { display: flex; gap: 8px; }
+    .zip-form input { max-width: 160px; letter-spacing: .06em; }
+
+    .opts { display: grid; gap: 8px; margin-top: 12px; }
+    .opt { display: flex; gap: 12px; align-items: flex-start; border: 1.5px solid var(--line); border-radius: 8px; padding: 12px 13px; cursor: pointer; background: var(--surface); }
+    .opt:hover { border-color: var(--copper); }
+    .opt.on { border-color: var(--accent); background: var(--accent-soft); }
+    .opt input { margin: 3px 0 0; width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+    .opt .o-main { flex: 1; min-width: 0; }
+    .opt .o-name { font-weight: 600; display: flex; justify-content: space-between; gap: 10px; }
+    .opt .o-sub { font-size: 13px; color: var(--muted); line-height: 1.45; }
+    .sub-h { font-family: var(--f-display); font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 18px 0 0; }
+    .days { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-top: 8px; }
+    .days .opt { padding: 10px 12px; align-items: center; }
+    .days .opt input { margin: 0; }
+    .need { outline: 2px solid var(--danger); outline-offset: 3px; border-radius: 8px; }
+
+    /* the order */
+    .sum h2 { font-size: 19px; margin-bottom: 4px; }
+    .line { padding: 16px 0; border-top: 1px solid var(--line); }
+    .line:first-of-type { border-top: 0; }
+    .line-top { display: flex; gap: 12px; }
+    .thumb { flex: none; width: 64px; height: 64px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; overflow: hidden; font-family: var(--f-display); font-weight: 700; font-size: 20px; color: var(--muted); }
+    .thumb img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+    .line-main { flex: 1; min-width: 0; }
+    .line-brand { font-family: var(--f-display); font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--copper); }
+    .line-name { font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+    .parts { display: grid; gap: 6px; margin-top: 10px; }
+    .part { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 14px; }
+    .part .p-what { min-width: 0; }
+    .tag { display: inline-block; font-family: var(--f-display); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--ok-line); background: var(--ok-bg); color: var(--ok-text); margin-right: 6px; white-space: nowrap; }
+    .tag.special { border-color: var(--copper-line); background: var(--copper-soft); color: var(--accent-dark); }
+    .tag.quote { border-color: var(--line); background: var(--sunk); color: var(--muted); }
+    .tag.gone { border-color: var(--danger-line); background: var(--danger-bg); color: #991B1B; }
+    .was { color: var(--muted); text-decoration: line-through; margin-right: 6px; font-size: 13px; }
+    .part-note { font-size: 13px; color: var(--muted); line-height: 1.45; margin-top: 2px; }
+    .svcs { margin-top: 10px; padding-left: 12px; border-left: 2px solid var(--line); display: grid; gap: 7px; }
+    .svc { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font-size: 14px; }
+    .svc .s-what { min-width: 0; }
+    .svc .s-req { display: block; font-size: 12.5px; color: var(--muted); }
+    .svc select { width: auto; min-height: 0; padding: 4px 8px; font-size: 13px; margin-top: 4px; max-width: 100%; }
+    .line-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 12px; font-size: 13.5px; }
+    .qty { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+    .qty button { width: 34px; height: 34px; border: 0; background: var(--surface); cursor: pointer; font-size: 17px; line-height: 1; }
+    .qty button:hover { background: var(--accent-soft); }
+    .qty button[disabled] { opacity: .35; cursor: default; }
+    .qty span { min-width: 30px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .qty.sm button { width: 26px; height: 26px; font-size: 15px; }
+    .qty.sm span { min-width: 22px; font-size: 13px; }
+    .chooser { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 12px; }
+    .chooser h3 { font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+    .chooser h3 + .ch-list { margin-bottom: 12px; }
+    .chooser .ch-list:last-of-type { margin-bottom: 8px; }
+    .ch-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+    .ch-item:first-child { border-top: 0; }
+    .ch-item .btn { min-height: 34px; padding: 5px 12px; font-size: 13.5px; }
+    .ch-desc { display: block; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+
+    .promo { display: flex; gap: 8px; margin-top: 4px; }
+    .promo input { text-transform: uppercase; }
+    .promo .btn { flex: none; }
+    .totals { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
+    .t-row { display: flex; justify-content: space-between; gap: 12px; font-size: 14.5px; }
+    .t-row.total { font-family: var(--f-display); font-size: 19px; font-weight: 600; padding-top: 10px; margin-top: 4px; border-top: 1px solid var(--line); }
+    .t-row.promo-row { color: var(--ok-text); }
+    .busy .sum-body { opacity: .55; transition: opacity .15s; }
+
+    .who-line { display: grid; gap: 2px; }
+    .who-line b { font-weight: 600; }
+    .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.5; margin: 14px 0 4px; cursor: pointer; }
+    .consent input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); flex: none; }
+    #payment-element { min-height: 60px; }
+    .todo { margin: 0 0 12px; padding-left: 18px; font-size: 14px; color: var(--muted); }
+
+    .co-done { max-width: 640px; margin: 24px auto 0; text-align: center; }
+    .co-done .check { width: 56px; height: 56px; border-radius: 50%; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok-text); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+    .co-done .check svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .co-done h1 { font-size: 30px; margin-bottom: 8px; }
+    .co-done .ref { font-family: var(--f-mono); font-size: 18px; background: var(--accent-soft); border: 1px solid var(--line); border-radius: var(--r); padding: 3px 10px; }
+    .co-done p { margin-top: 12px; }
+    .co-done .btn-row { justify-content: center; margin-top: 22px; }
+
+    .co-foot { border-top: 1px solid var(--line); background: var(--surface); }
+    .co-foot-in { max-width: 1120px; margin: 0 auto; padding: 18px 20px; display: flex; gap: 18px; flex-wrap: wrap; justify-content: space-between; font-size: 13.5px; color: var(--muted); }
+    .co-foot a { color: var(--muted); }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <header class="co-head">
+    <div class="co-head-in">
+      <a href="https://www.wilsonappliance.com" aria-label="Wilson AC &amp; Appliance: back to the website"><img src="/logo-black.png" alt="Wilson AC &amp; Appliance"></a>
+      <span class="co-secure"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Secure checkout</span>
+    </div>
+  </header>
+
+  <main class="co-wrap" id="app">
+    <p class="muted" id="loading">Loading your order…</p>
+  </main>
+
+  <footer class="co-foot">
+    <div class="co-foot-in">
+      <span>Wilson AC &amp; Appliance · Dripping Springs, Texas</span>
+      <span><a href="/terms">Terms &amp; returns</a> · <a href="tel:512-894-0907">512-894-0907</a> · <a href="sms:+15128940907">Text us</a></span>
+    </div>
+  </footer>
+
+<script>
+(() => {
+  "use strict";
+  const SITE = "https://www.wilsonappliance.com";
+  const TOKEN_KEY = "wilsonShopToken", ZIP_KEY = "wilsonShopZip", SAVE_KEY = "wilsonCheckout"; // the first two are the Express shop's own
+  const app = document.getElementById("app");
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const money = (n) => Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
+  const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+  const keep = {
+    get(k, where) { try { return where.getItem(k) || ""; } catch { return ""; } },
+    set(k, v, where) { try { if (v) where.setItem(k, v); else where.removeItem(k); } catch {} }
+  };
+  const SMS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+  const CALL_OR_TEXT = `<div class="btn-row" style="margin-top:12px;"><a class="btn primary" href="tel:512-894-0907">Call 512-894-0907</a><a class="btn ghost" href="sms:+15128940907">${SMS_SVG}Text us</a></div>`;
+
+  const S = {
+    handoff: "", lines: null, zip: "", method: "delivery", date: "", promo: "",
+    token: keep.get(TOKEN_KEY, localStorage),
+    view: null, profile: null, busy: false, loadError: "", notice: "", promoNote: "", zipEdit: false, zipError: "",
+    adding: -1, needDay: false,
+    who: { mode: "phone", error: "", busy: false, f: { contact: "Text", state: "TX" } },
+    pay: { open: false, loading: false, error: "", busy: false, consent: false },
+    stripe: null, elements: null, setupIntentId: "", billing: null,
+    done: null
+  };
+
+  // ---------- measurement (the shop's own steps; model numbers and totals only, never a name or a number) ----------
+  function gaPush(event, ecommerce) {
+    try { window.dataLayer = window.dataLayer || []; window.dataLayer.push({ ecommerce: null }); window.dataLayer.push({ event, ecommerce }); } catch {}
+    if (window.wilsonMeta) window.wilsonMeta.track(event, ecommerce);
+  }
+  function gaItems() {
+    const out = [];
+    for (const v of S.view?.view || []) {
+      for (const p of v.parts) if ((p.kind === "stock" || p.kind === "special") && p.each > 0) out.push({ item_id: v.itemModel, item_name: [v.brand, v.shown].filter(Boolean).join(" "), item_brand: v.brand || "", item_category: v.merchSubclass || "", item_variant: p.kind === "special" ? "Special Order" : p.condition === "new" ? "New in Box" : "Open Box", price: r2(p.each), quantity: p.qty });
+      for (const s of v.services) { const a = S.view.addons[s.id]; if (a && s.charged > 0 && a.price > 0) out.push({ item_id: a.id, item_name: a.name, item_category: a.type === "install" ? "Installation" : "Parts", price: r2(a.price), quantity: s.charged }); }
+    }
+    return out;
+  }
+  const gaValue = () => { const t = S.view?.totals || {}; return r2((t.items || 0) + (t.addons || 0) - (t.discount || 0)); };
+
+  // ---------- the server ----------
+  async function post(path, body) {
+    try {
+      const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      return { ok: r.ok, status: r.status, j };
+    } catch { return { ok: false, status: 0, j: { error: "We couldn't reach Wilson just now. Check your connection and try again." } }; }
+  }
+  function save() {
+    keep.set(SAVE_KEY, S.lines && S.lines.length ? JSON.stringify({ handoff: S.handoff, add: S.addSpec || "", lines: S.lines, method: S.method, date: S.date, promo: S.promo }) : "", sessionStorage);
+    keep.set(ZIP_KEY, S.zip, sessionStorage);
+  }
+  let seq = 0;
+  async function refresh() {
+    const mine = ++seq;
+    S.busy = true; app.classList.add("busy");
+    const body = { handoff: S.handoff, token: S.token, zip: S.zip, fulfillment: { method: S.method, date: S.date }, promo: S.promo, itemIds: S.view?.cart?.itemIds || [] };
+    if (S.lines) body.lines = S.lines;
+    const { ok, j } = await post("/api/shop/checkout", body);
+    if (mine !== seq) return; // a newer answer is on its way
+    S.busy = false; app.classList.remove("busy");
+    if (!ok) {
+      if (S.view && !j.expired) { S.notice = j.error || "We couldn't update your order just now. Please try again."; return render(); }
+      S.loadError = j.error || "We couldn't load your order just now."; S.view = null; return render();
+    }
+    S.loadError = "";
+    if (j.placed) { S.already = j.orderNumber || ""; S.view = j; keep.set(SAVE_KEY, "", sessionStorage); return render(); }
+    S.view = j; S.lines = j.lines || [];
+    if (j.zip) S.zip = j.zip;
+    S.profile = j.shopper || null;
+    if (S.profile && S.who.forCode !== S.profile.clientCode && S.who.mode !== "edit") { fillFormFromProfile(); S.who.forCode = S.profile.clientCode; }
+    if (j.schedule?.mode === "pick") { if (S.date && S.date !== j.schedule.picked) S.date = ""; } else S.date = "";
+    if (j.promoError) { S.promoNote = j.promoError; S.promo = ""; }
+    if (S.adding >= S.lines.length) S.adding = -1;
+    save(); render();
+  }
+
+  // ---------- the order ----------
+  const partNote = (p) => p.kind === "special" ? "Ordered in for you. We confirm the arrival date with you."
+    : p.kind === "gone" ? "This open-box unit has been claimed. It can't be added to this order."
+    : p.kind === "paused" ? "Pricing is briefly unavailable while we refresh inventory."
+    : p.reason === "specialist" ? "Quoted in person by a Wilson specialist."
+    : p.reason === "area" ? "A special order for your area. A consultant will confirm price, timing and delivery."
+    : p.reason === "discontinued" ? "This model may be discontinued. A consultant will confirm what is available."
+    : "A consultant will confirm price and availability.";
+  const partTag = (p) => p.kind === "stock" ? `<span class="tag">${p.condition === "new" ? "In stock" : "Open box"}</span>`
+    : p.kind === "special" ? '<span class="tag special">Special order</span>'
+    : p.kind === "gone" ? '<span class="tag gone">No longer available</span>'
+    : p.kind === "paused" ? '<span class="tag quote">Checking stock</span>'
+    : '<span class="tag quote">Priced by a consultant</span>';
+  const locked = () => S.pay.open; // while the card form is open the order is what was agreed to
+
+  function lineHtml(v, i) {
+    const A = S.view.addons;
+    const delivered = S.method !== "pickup";
+    const sold = v.parts.some((p) => p.kind === "stock" || p.kind === "special");
+    const hasInstall = v.services.some((s) => A[s.id]?.type === "install");
+    const parts = v.parts.map((p) => `
+      <div class="part">
+        <div class="p-what">${partTag(p)}${v.qty > 1 || v.parts.length > 1 ? `<span class="muted">× ${p.qty}</span>` : ""}
+          ${p.kind !== "stock" ? `<div class="part-note">${esc(partNote(p))}</div>` : ""}</div>
+        <div class="num">${p.each != null ? `${p.was ? `<span class="was">${money(p.was)}</span>` : ""}${money(p.each * p.qty)}${p.qty > 1 ? `<div class="part-note" style="text-align:right;">${money(p.each)} each</div>` : ""}` : ""}</div>
+      </div>`).join("");
+    const svcs = v.services.map((s) => {
+      const a = A[s.id]; if (!a) return "";
+      const alts = (s.alternatives || []).filter((id) => A[id]);
+      const quoted = s.charged < s.qty;
+      return `<div class="svc">
+        <div class="s-what">${esc(a.name)}${s.qty > 1 ? ` <span class="muted">× ${s.qty}</span>` : ""}
+          ${s.requiredFor ? `<span class="s-req">Required with ${esc(A[s.requiredFor]?.name || "the installation")}</span>` : ""}
+          ${quoted ? `<span class="s-req">${s.charged ? `${s.qty - s.charged} priced with the consultant's quote` : "Priced with the consultant's quote"}</span>` : ""}
+          ${!locked() && s.requiredFor && alts.length > 1 ? `<select data-act="swap" data-i="${i}" data-id="${esc(s.id)}" aria-label="Choose the ${esc(a.name)} option">${alts.map((id) => `<option value="${esc(id)}"${id === s.id ? " selected" : ""}>${esc(A[id].name)} (${money(A[id].price)})</option>`).join("")}</select>` : ""}
+          ${!locked() && !s.requiredFor ? `<div style="margin-top:4px; display:flex; gap:12px; align-items:center;">${(a.type !== "install" || v.qty > 1) ? `<span class="qty sm"><button type="button" data-act="svcqty" data-i="${i}" data-id="${esc(s.id)}" data-d="-1" aria-label="One less ${esc(a.name)}"${s.qty <= 1 ? " disabled" : ""}>−</button><span>${s.qty}</span><button type="button" data-act="svcqty" data-i="${i}" data-id="${esc(s.id)}" data-d="1" aria-label="One more ${esc(a.name)}"${s.qty >= (a.type === "install" ? v.qty : 20) ? " disabled" : ""}>+</button></span>` : ""}<button type="button" class="link small" data-act="svcdel" data-i="${i}" data-id="${esc(s.id)}">Remove</button></div>` : ""}
+        </div>
+        <div class="num">${s.charged ? (a.price > 0 ? money(a.price * s.charged) : "Included") : ""}</div>
+      </div>`;
+    }).join("");
+    const uncrate = delivered && sold && !hasInstall ? `<div class="svc"><div class="s-what">${esc(S.view.uncrate?.name || "Uncrate, set in place")}<span class="s-req">No installation selected</span></div><div class="num">Included</div></div>` : "";
+    const offerAcc = v.offer.accessories || []; // the third kind (12/1): goes with the product, never required
+    const canAdd = !locked() && (v.offer.installs.length || v.offer.connectors.length || offerAcc.length) && v.parts.some((p) => p.kind !== "gone");
+    const more = (ids) => ids.filter((id) => A[id] && !v.services.some((s) => s.id === id));
+    const chooser = S.adding === i && canAdd ? `<div class="chooser">
+        ${more(v.offer.installs).length ? `<h3>Installation</h3><div class="ch-list">${more(v.offer.installs).map((id) => chItem(A[id], i)).join("")}</div>` : ""}
+        ${more(v.offer.connectors).length ? `<h3>Parts for the connection</h3><div class="ch-list">${more(v.offer.connectors).map((id) => chItem(A[id], i)).join("")}</div>` : ""}
+        ${more(offerAcc).length ? `<h3>Accessories</h3><div class="ch-list">${more(offerAcc).map((id) => chItem(A[id], i)).join("")}</div>` : ""}
+        ${!more(v.offer.installs).length && !more(v.offer.connectors).length && !more(offerAcc).length ? '<p class="small muted">Everything we offer for this model is already on your order.</p>' : ""}
+        <button type="button" class="btn ghost" data-act="adddone" style="margin-top:4px;">Done</button>
+      </div>` : "";
+    return `<div class="line">
+      <div class="line-top">
+        <div class="thumb" data-initial="${esc((v.brand || v.shown || "?").slice(0, 1))}">${v.image ? `<img src="${esc(v.image)}" alt="" loading="lazy">` : esc((v.brand || v.shown || "?").slice(0, 1))}</div>
+        <div class="line-main">
+          ${v.brand ? `<div class="line-brand">${esc(v.brand)}</div>` : ""}
+          <div class="line-name">${esc(v.description || v.shown)}</div>
+          <div class="mono muted">${esc(v.shown)}</div>
+        </div>
+      </div>
+      <div class="parts">${parts}</div>
+      ${svcs || uncrate ? `<div class="svcs">${svcs}${uncrate}</div>` : ""}
+      ${locked() ? "" : `<div class="line-tools">
+        <span class="qty"><button type="button" data-act="qty" data-i="${i}" data-d="-1" aria-label="One less ${esc(v.shown)}"${v.qty <= 1 ? " disabled" : ""}>−</button><span aria-label="Quantity">${v.qty}</span><button type="button" data-act="qty" data-i="${i}" data-d="1" aria-label="One more ${esc(v.shown)}"${v.qty >= 10 ? " disabled" : ""}>+</button></span>
+        ${canAdd && S.adding !== i ? `<button type="button" class="link" data-act="add" data-i="${i}">${v.offer.installs.length ? "Add installation or parts" : "Add parts or accessories"}</button>` : ""}
+        <button type="button" class="link" data-act="remove" data-i="${i}">Remove</button>
+      </div>`}
+      ${chooser}
+    </div>`;
+  }
+  const chItem = (a, i) => `<div class="ch-item"><div>${esc(a.name)}${a.description ? `<span class="ch-desc">${esc(a.description)}</span>` : ""}</div><div class="btn-row" style="flex-wrap:nowrap;"><span class="num">${money(a.price)}</span><button type="button" class="btn ghost" data-act="svcadd" data-i="${i}" data-id="${esc(a.id)}">Add</button></div></div>`;
+
+  function summaryHtml() {
+    const V = S.view, t = V.totals;
+    const blocked = !!V.blocked;
+    const quoted = V.view.some((v) => v.parts.some((p) => p.kind === "quote"));
+    const showMoney = t && !blocked;
+    return `<aside class="co-side"><div class="card sum">
+      <h2>Your order</h2>
+      <div class="sum-body">
+        ${V.view.map(lineHtml).join("")}
+        ${showMoney && !locked() ? `<div class="line" style="padding-bottom:4px;">
+          <label class="f" for="promoIn">Promo code</label>
+          ${S.promo && V.promo ? `<div class="known"><span><b class="mono">${esc(V.promo.code)}</b>${V.promo.description ? ` <span class="muted">· ${esc(V.promo.description)}</span>` : ""}</span><button type="button" class="link" data-act="promodel">Remove</button></div>`
+            : `<form class="promo" data-form="promo"><input type="text" id="promoIn" name="promo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40"><button class="btn ghost" type="submit">Apply</button></form>`}
+          <p class="err" role="alert">${esc(S.promoNote)}</p>
+        </div>` : ""}
+        ${showMoney ? `<div class="totals">
+          <div class="t-row"><span>Appliances</span><span class="num">${money(t.items)}</span></div>
+          ${t.addons ? `<div class="t-row"><span>Installation &amp; parts</span><span class="num">${money(t.addons)}</span></div>` : ""}
+          ${S.zip ? `<div class="t-row"><span>${S.method === "pickup" ? "Customer pickup" : "Delivery"}</span><span class="num">${t.delivery ? money(t.delivery) : "Free"}</span></div>` : ""}
+          ${t.discount ? `<div class="t-row promo-row"><span>Promo ${esc(t.promo?.code || "")}</span><span class="num">−${money(t.discount)}</span></div>` : ""}
+          ${S.zip ? `<div class="t-row"><span>Sales tax</span><span class="num">${money(t.tax)}</span></div>
+          <div class="t-row total"><span>Estimated total</span><span class="num" id="sumTotal">${money(t.total)}</span></div>`
+            : '<p class="small muted">Enter your ZIP code to see delivery, tax and your total.</p>'}
+          ${quoted ? '<p class="small muted" style="margin-top:6px;">Items priced by a consultant are not in this total. They are sent to our sales team with your order.</p>' : ""}
+        </div>` : ""}
+      </div>
+    </div></aside>`;
+  }
+
+  // ---------- step 1: where and when ----------
+  function whereHtml() {
+    const V = S.view, sch = V.schedule || {}, blocked = V.blocked;
+    const zipKnown = S.zip && !S.zipEdit;
+    const zipPart = zipKnown
+      ? `<div class="known"><span>${V.zipFromAddress ? "Delivering to your address in" : "ZIP code"} <b class="mono">${esc(S.zip)}</b></span>${locked() ? "" : V.zipFromAddress ? '<button type="button" class="link" data-act="editwho">Change address</button>' : '<button type="button" class="link" data-act="zipedit">Change</button>'}</div>`
+      : `<form data-form="zip"><label class="f" for="zipIn">ZIP code where the order is going</label><div class="zip-form"><input type="text" id="zipIn" name="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" value="${esc(S.zip)}"><button class="btn primary" type="submit">Check</button></div><p class="err" role="alert">${esc(S.zipError)}</p></form>`;
+    if (blocked?.kind === "paused") return `<section class="card"><h2><span class="step-n">1</span>Delivery or pickup</h2><div class="note">${esc(blocked.message)}${CALL_OR_TEXT}</div></section>`;
+    if (!zipKnown) return `<section class="card"><h2><span class="step-n">1</span>Delivery or pickup</h2>${zipPart}<p class="small muted" style="margin-top:10px;">Delivery days, pickup and your total depend on where the order is going.</p></section>`;
+    if (blocked) return `<section class="card"><h2><span class="step-n">1</span>Delivery or pickup</h2>${zipPart}<div class="note" style="margin-top:12px;">${esc(blocked.message)}${CALL_OR_TEXT}</div></section>`;
+    // the wider delivery area: no day to pick, a consultant reaches out (the note sits under the choice it belongs to)
+    const areaNote = V.canPay && sch.mode === "call" && S.method !== "pickup"
+      ? `<div class="note" style="margin-top:12px;">We deliver to ${esc(S.zip)}. Delivery days in your area are arranged by a Wilson consultant, who will reach you by your preferred contact method to schedule yours.</div>` : "";
+    const opt = (method, name, price, sub) => `<label class="opt${S.method === method ? " on" : ""}"><input type="radio" name="method" value="${method}"${S.method === method ? " checked" : ""}${locked() ? " disabled" : ""} data-act="method"><span class="o-main"><span class="o-name"><span>${esc(name)}</span><span class="num">${price ? money(price) : "Free"}</span></span><span class="o-sub">${esc(sub)}</span></span></label>`;
+    let when = "";
+    if (sch.mode === "pick") {
+      const days = (sch.days || []).map((d) => `<label class="opt${S.date === d.date ? " on" : ""}"><input type="radio" name="day" value="${esc(d.date)}"${S.date === d.date ? " checked" : ""}${locked() ? " disabled" : ""} data-act="day"><span class="o-main">${esc(d.label)}</span></label>`).join("");
+      const later = sch.later ? `<label class="opt${S.date === "later" ? " on" : ""}"><input type="radio" name="day" value="later"${S.date === "later" ? " checked" : ""}${locked() ? " disabled" : ""} data-act="day"><span class="o-main">I'll schedule my pickup later<span class="o-sub" style="display:block;">${esc(sch.laterNote || "")}</span></span></label>` : "";
+      when = `<p class="sub-h">${S.method === "pickup" ? "Choose your pickup day" : "Choose your delivery day"}</p>
+        <div class="days${S.needDay ? " need" : ""}" id="dayBox">${days}${later}</div>
+        ${!days && !later ? '<p class="small muted">No days are open right now. Please call 512-894-0907.</p>' : ""}
+        ${sch.note ? `<p class="small muted" style="margin-top:8px;">${esc(sch.note)}</p>` : ""}`;
+    } else if (sch.mode === "together") when = `<div class="note" style="margin-top:12px;">${esc(sch.note || "")}</div>`;
+    else if (sch.mode === "call") when = areaNote;
+    return `<section class="card">
+      <h2><span class="step-n${stepOneDone() ? " done" : ""}">1</span>Delivery or pickup</h2>
+      ${zipPart}
+      <div class="opts" role="radiogroup" aria-label="Delivery or pickup">
+        ${opt("delivery", V.delivery.name, V.delivery.price, V.delivery.note)}
+        ${opt("pickup", V.pickup.name, 0, "We confirm when your order is ready, by your preferred contact method.")}
+      </div>
+      ${V.canPay ? when : ""}
+    </section>`;
+  }
+  const stepOneDone = () => { const V = S.view; return !!(V && S.zip && !S.zipEdit && !V.blocked && (!V.canPay || V.schedule?.mode !== "pick" || S.date)); };
+
+  // ---------- step 2: who ----------
+  const fv = (k) => esc(S.who.f[k] || "");
+  const contactSelect = (withEmail) => `<div class="field"><label class="f" for="wContact">How should we reach you?</label><select id="wContact" name="contact">${["Text", "Call", ...(withEmail ? ["Email"] : [])].map((c) => `<option${S.who.f.contact === c ? " selected" : ""}>${c}</option>`).join("")}</select></div>`;
+  const addressFields = (required) => `
+    <p class="sub-h" style="margin:6px 0 10px;">Delivery address${required ? "" : " (optional for pickup)"}</p>
+    <div class="field"><label class="f" for="wLine1">Street address</label><input type="text" id="wLine1" name="line1" autocomplete="address-line1" value="${fv("line1")}"></div>
+    <div class="field"><label class="f" for="wLine2">Apartment, suite, gate code (optional)</label><input type="text" id="wLine2" name="line2" autocomplete="address-line2" value="${fv("line2")}"></div>
+    <div class="row three">
+      <div class="field"><label class="f" for="wCity">City</label><input type="text" id="wCity" name="city" autocomplete="address-level2" value="${fv("city")}"></div>
+      <div class="field"><label class="f" for="wState">State</label><input type="text" id="wState" name="state" autocomplete="address-level1" maxlength="2" value="${fv("state") || "TX"}"></div>
+      <div class="field"><label class="f" for="wZip">ZIP</label><input type="text" id="wZip" name="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5" value="${fv("zip")}"></div>
+    </div>`;
+  const nameFields = () => `<div class="row">
+      <div class="field"><label class="f" for="wFirst">First name</label><input type="text" id="wFirst" name="first" autocomplete="given-name" value="${fv("first")}"></div>
+      <div class="field"><label class="f" for="wLast">Last name</label><input type="text" id="wLast" name="last" autocomplete="family-name" value="${fv("last")}"></div>
+    </div>`;
+  function whoHtml() {
+    const W = S.who, p = S.profile, needAddress = S.method !== "pickup";
+    const head = (done) => `<h2><span class="step-n${done ? " done" : ""}">2</span>Your details</h2>`;
+    const err = `<p class="err" role="alert">${esc(W.error)}</p>`;
+    const go = (label) => `<button class="btn primary" type="submit"${W.busy ? " disabled" : ""}>${W.busy ? "One moment…" : label}</button>`;
+    if (S.view.blocked) return `<section class="card off">${head(false)}</section>`;
+    if (p && W.mode !== "edit" && !(needAddress && !p.hasAddress)) {
+      const a = p.address || {};
+      return `<section class="card">${head(true)}
+        <div class="who-line"><b>${esc(p.firstName)} ${esc(p.lastName)}</b><span>${esc(p.phone)}${p.email ? ` · ${esc(p.email)}` : ""}</span><span class="muted small">We'll reach you by ${esc((p.preferredContact || "phone").toLowerCase())}.</span>
+          ${p.hasAddress ? `<span style="margin-top:6px;">${esc(a.line1)}${a.line2 ? `, ${esc(a.line2)}` : ""}<br>${esc(a.city)}, ${esc(a.state || "TX")} ${esc(a.zip)}</span>` : ""}</div>
+        ${locked() ? "" : `<div class="btn-row" style="margin-top:12px;"><button type="button" class="link" data-act="editwho">Edit details</button><button type="button" class="link" data-act="signout">Not ${esc(p.firstName)}?</button></div>`}
+      </section>`;
+    }
+    if (p) { // signed in: edit, or a delivery needs an address
+      return `<section class="card">${head(false)}
+        ${needAddress && !p.hasAddress && W.mode !== "edit" ? '<div class="note" style="margin-bottom:14px;">Add the address this order is going to.</div>' : ""}
+        <form data-form="profile">${nameFields()}
+          <div class="row"><div class="field"><label class="f" for="wPhone">Mobile phone</label><input type="tel" id="wPhone" name="phone" autocomplete="tel" value="${fv("phone")}"></div>
+          <div class="field"><label class="f" for="wEmail">Email</label><input type="email" id="wEmail" name="email" autocomplete="email" value="${fv("email")}"></div></div>
+          ${contactSelect(true)}${addressFields(needAddress)}
+          ${err}<div class="btn-row">${go("Save")}${p.hasAddress || !needAddress ? '<button type="button" class="btn ghost" data-act="whocancel">Cancel</button>' : ""}</div>
+        </form></section>`;
+    }
+    if (W.mode === "lastname") return `<section class="card">${head(false)}
+      <p style="margin-bottom:12px;">Welcome back. We have a profile for <b>${esc(W.f.phone)}</b>. Confirm your last name to continue.</p>
+      <form data-form="lastname"><div class="field"><label class="f" for="wLast">Last name</label><input type="text" id="wLast" name="last" autocomplete="family-name" value="${fv("last")}"></div>
+      ${err}<div class="btn-row">${go("Continue")}<button type="button" class="link" data-act="whomode" data-mode="code">Use my client code</button><button type="button" class="link" data-act="whomode" data-mode="phone">Different number</button></div></form></section>`;
+    if (W.mode === "password") return `<section class="card">${head(false)}
+      <p style="margin-bottom:12px;">Welcome back. Enter the password for <b>${esc(W.f.phone)}</b>.</p>
+      <form data-form="password"><div class="field"><label class="f" for="wPass">Password</label><input type="password" id="wPass" name="password" autocomplete="current-password"></div>
+      ${err}<div class="btn-row">${go("Sign in")}<button type="button" class="link" data-act="whomode" data-mode="code">Use my client code</button><button type="button" class="link" data-act="whomode" data-mode="phone">Different number</button></div></form></section>`;
+    if (W.mode === "code") return `<section class="card">${head(false)}
+      <form data-form="code"><div class="row"><div class="field"><label class="f" for="wPhone">Mobile phone</label><input type="tel" id="wPhone" name="phone" autocomplete="tel" value="${fv("phone")}"></div>
+      <div class="field"><label class="f" for="wCode">Client code</label><input type="text" id="wCode" name="code" autocomplete="off" autocapitalize="characters" value="${fv("code")}"></div></div>
+      ${err}<div class="btn-row">${go("Continue")}<button type="button" class="link" data-act="whomode" data-mode="phone">Back</button></div></form></section>`;
+    if (W.mode === "register") return `<section class="card">${head(false)}
+      <p style="margin-bottom:12px;">A few details so a Wilson consultant can confirm your order with you.</p>
+      <form data-form="register">${nameFields()}
+        <div class="row"><div class="field"><label class="f" for="wPhone">Mobile phone</label><input type="tel" id="wPhone" name="phone" autocomplete="tel" value="${fv("phone")}"></div>
+        <div class="field"><label class="f" for="wEmail">Email (optional)</label><input type="email" id="wEmail" name="email" autocomplete="email" value="${fv("email")}"></div></div>
+        ${contactSelect(true)}${needAddress ? addressFields(true) : ""}
+        ${err}<div class="btn-row">${go("Continue")}<button type="button" class="link" data-act="whomode" data-mode="phone">Different number</button></div>
+      </form></section>`;
+    return `<section class="card">${head(false)}
+      <form data-form="phone"><div class="row"><div class="field"><label class="f" for="wPhone">Mobile phone</label><input type="tel" id="wPhone" name="phone" autocomplete="tel" inputmode="tel" value="${fv("phone")}"></div>${contactSelect(false)}</div>
+      <p class="small muted" style="margin:-4px 0 10px;">If you have shopped with us online before, your number brings your details back.</p>
+      ${err}${go("Continue")}</form></section>`;
+  }
+  const whoDone = () => !!(S.profile && S.who.mode !== "edit" && (S.method === "pickup" || S.profile.hasAddress));
+
+  // ---------- step 3: the card, or the request ----------
+  function payHtml() {
+    const V = S.view;
+    const title = V.quoteOnly ? "Request pricing" : "Card on file";
+    const head = `<h2><span class="step-n">3</span>${title}</h2>`;
+    if (V.blocked || (!V.canPay && !V.quoteOnly)) return `<section class="card off">${head}</section>`;
+    const todo = [!stepOneDone() ? (!S.zip || S.zipEdit ? "Enter your ZIP code" : S.method === "pickup" ? "Choose a pickup day" : "Choose a delivery day") : "", !whoDone() ? "Add your details" : ""].filter(Boolean);
+    if (V.quoteOnly) {
+      return `<section class="card">${head}
+        <p style="margin-bottom:12px;">Nothing on this order is priced online, so there is no card step. Send it to our sales team and a consultant will price it and reach you, usually within one business day.</p>
+        ${todo.length ? `<ul class="todo">${todo.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+        <p class="err" role="alert" id="payErr">${esc(S.pay.error)}</p>
+        <button type="button" class="btn primary wide" data-act="quote"${todo.length || S.pay.busy ? " disabled" : ""}>${S.pay.busy ? "Sending…" : "Request pricing"}</button>
+      </section>`;
+    }
+    if (!S.pay.open) {
+      return `<section class="card">${head}
+        <p style="margin-bottom:12px;">Nothing is charged today. Your card is kept securely on file, and a Wilson consultant confirms your order and final total with you before it is charged.</p>
+        ${todo.length ? `<ul class="todo">${todo.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+        <p class="err" role="alert" id="payErr">${esc(S.pay.error)}</p>
+        <button type="button" class="btn primary wide" data-act="openpay"${todo.length ? " disabled" : ""}>Continue to card</button>
+      </section>`;
+    }
+    return `<section class="card" id="payCard">${head}
+      <div id="payment-element"><p class="muted small">Loading secure card entry…</p></div>
+      <label class="consent"><input type="checkbox" id="consentBox" data-act="consent"><span>I authorize Wilson AC &amp; Appliance to keep this card securely on file for this order and to charge it only after confirming my order and final total with me.</span></label>
+      <p class="err" role="alert" id="payErr"></p>
+      <button type="button" class="btn primary wide" id="placeBtn" data-act="place" disabled>Place order · ${money(V.totals.total)}</button>
+      <div style="text-align:center; margin-top:12px;"><button type="button" class="link small" data-act="closepay">Edit my order</button></div>
+    </section>`;
+  }
+
+  // ---------- the page ----------
+  function render() {
+    if (S.done) return renderDone();
+    const V = S.view;
+    if (S.already) { app.innerHTML = `<div class="card co-done"><h1>This cart has already been sent</h1><p>It reached us as <span class="ref">${esc(S.already)}</span>. A Wilson consultant will be in touch, or call 512-894-0907 with any question.</p><div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a></div></div>`; return; }
+    if (S.loadError) { app.innerHTML = `<div class="card co-done"><h1>We couldn't open that cart</h1><p>${esc(S.loadError)}</p><div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a><a class="btn ghost" href="tel:512-894-0907">Call 512-894-0907</a></div></div>`; return; }
+    if (!V) { app.innerHTML = '<p class="muted">Loading your order…</p>'; return; }
+    if (V.empty || !(V.view || []).length) { app.innerHTML = `<div class="card co-done"><h1>Your cart is empty</h1><p>Pick the appliances you'd like on wilsonappliance.com and choose Checkout to come back here.</p><div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a></div></div>`; return; }
+    // The card form lives in the page: once it is open, only the parts around it are redrawn.
+    const keepPay = S.pay.open && document.getElementById("payCard");
+    const noticeHtml = S.notice ? `<div class="note" role="alert" style="margin-bottom:16px;">${esc(S.notice)}</div>` : "";
+    if (keepPay) { document.getElementById("coNotice").innerHTML = noticeHtml; return; }
+    app.innerHTML = `
+      <div class="co-title"><h1>Checkout</h1><a href="${SITE}" class="small">Keep shopping on wilsonappliance.com</a></div>
+      <p class="co-lede">Your selection from wilsonappliance.com. Nothing is charged today.</p>
+      <div id="coNotice">${noticeHtml}</div>
+      <div class="co-grid">
+        <div class="co-steps">${whereHtml()}${whoHtml()}${payHtml()}</div>
+        ${summaryHtml()}
+      </div>`;
+  }
+  function renderDone() {
+    const d = S.done;
+    const check = '<div class="check"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>';
+    const code = d.clientCode ? `<p class="small muted">Your client code is <span class="mono">${esc(d.clientCode)}</span>. Next visit, your phone number brings your details right back.</p>` : "";
+    app.innerHTML = d.quote
+      ? `<div class="card co-done">${check}<h1>Pricing request received</h1><p>Your reference is <span class="ref">${esc(d.reference)}</span></p>
+          <p>A Wilson consultant will price your selection, with any installation you chose, and reach you by your preferred contact method, usually within one business day.</p>${code}
+          <div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a></div></div>`
+      : `<div class="card co-done">${check}<h1>Order received</h1><p>Your order number is <span class="ref">${esc(d.orderNumber)}</span></p>
+          <p><b>${esc(d.when)}</b></p>
+          <p>Your card is securely on file and has not been charged. A Wilson consultant will reach you by your preferred contact method to confirm your order and final total${d.total ? ` (estimated ${money(d.total)})` : ""}.</p>
+          ${d.quoteReference ? `<p>The items priced by a consultant were sent to our sales team with this order (reference <span class="mono">${esc(d.quoteReference)}</span>).</p>` : ""}${code}
+          <div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a></div></div>`;
+    window.scrollTo({ top: 0 });
+  }
+
+  // ---------- actions ----------
+  const lineAt = (i) => S.lines[Number(i)];
+  function setQty(i, d) {
+    const line = lineAt(i); if (!line) return;
+    const next = Math.max(1, Math.min(10, line.qty + d));
+    for (const a of line.addons) if (a.qty === line.qty) a.qty = next; // one per appliance stays one per appliance
+    line.qty = next; refresh();
+  }
+  function removeLine(i) { S.lines.splice(Number(i), 1); S.adding = -1; refresh(); }
+  function addSvc(i, id) { const line = lineAt(i); if (!line || line.addons.some((a) => a.id === id)) return; line.addons.push({ id, qty: line.qty }); refresh(); }
+  function delSvc(i, id) { const line = lineAt(i); if (!line) return; line.addons = line.addons.filter((a) => a.id !== id); refresh(); }
+  function qtySvc(i, id, d) { const a = lineAt(i)?.addons.find((x) => x.id === id); if (!a) return; a.qty = Math.max(1, Math.min(20, a.qty + d)); refresh(); }
+  function swapSvc(i, from, to) { const line = lineAt(i); const a = line?.addons.find((x) => x.id === from); if (!a || from === to) return; line.addons = line.addons.filter((x) => x.id !== to); a.id = to; refresh(); }
+
+  function setToken(token) { S.token = token || ""; keep.set(TOKEN_KEY, S.token, localStorage); }
+  function fillFormFromProfile() {
+    const p = S.profile || {}, a = p.address || {};
+    S.who.f = { ...S.who.f, first: p.firstName || "", last: p.lastName || "", phone: p.phone || "", email: p.email || "", contact: p.preferredContact || "Text", line1: a.line1 || "", line2: a.line2 || "", city: a.city || "", state: a.state || "TX", zip: a.zip || S.zip || "" };
+  }
+  const whoBody = () => { const f = S.who.f; return { firstName: (f.first || "").trim(), lastName: (f.last || "").trim(), phone: (f.phone || "").trim(), email: (f.email || "").trim(), preferredContact: f.contact || "Text", address: { line1: (f.line1 || "").trim(), line2: (f.line2 || "").trim(), city: (f.city || "").trim(), state: (f.state || "TX").trim() || "TX", zip: (f.zip || "").trim() } }; };
+  async function whoSubmit(kind) {
+    const W = S.who, f = W.f;
+    W.error = ""; W.busy = true; render();
+    const finish = (msg, mode) => { W.busy = false; if (msg) W.error = msg; if (mode) W.mode = mode; render(); };
+    const signedIn = async (j) => { setToken(j.token); W.busy = false; W.mode = "phone"; W.error = ""; W.forCode = ""; await refresh(); };
+    if (kind === "phone") {
+      const { ok, j } = await post("/api/shop/identify", { phone: f.phone });
+      if (!ok) return finish(j.error || "Please enter a 10-digit phone number.");
+      if (!f.zip) f.zip = S.zip;
+      return finish("", j.exists ? (j.hasPassword ? "password" : "lastname") : "register");
+    }
+    if (kind === "lastname") {
+      const { ok, j } = await post("/api/shop/signin", { phone: f.phone, lastName: f.last, preferredContact: f.contact });
+      if (!ok) return finish(j.error || "We couldn't sign you in.", j.hasPassword ? "password" : "");
+      return signedIn(j);
+    }
+    if (kind === "password") {
+      const { ok, j } = await post("/api/shop/login", { phone: f.phone, password: f.password, preferredContact: f.contact });
+      f.password = "";
+      if (!ok) return finish(j.error || "We couldn't sign you in.");
+      return signedIn(j);
+    }
+    if (kind === "code") {
+      const { ok, j } = await post("/api/shop/lookup", { phone: f.phone, clientCode: f.code, preferredContact: f.contact });
+      if (!ok) return finish(j.error || "We couldn't match that client code.");
+      return signedIn(j);
+    }
+    if (kind === "register") {
+      const body = whoBody();
+      if (S.method === "pickup") body.address = { line1: "", line2: "", city: "", state: "TX", zip: "" };
+      const { ok, j } = await post("/api/shop/register", body);
+      if (!ok) return finish(j.error || "We couldn't save your details.", j.duplicate ? (j.hasPassword ? "password" : "lastname") : "");
+      return signedIn(j);
+    }
+    if (kind === "profile") {
+      const { ok, status, j } = await post("/api/shop/profile", { token: S.token, ...whoBody() });
+      if (!ok) { if (status === 401) setToken(""); return finish(j.error || "We couldn't save your details."); }
+      W.busy = false; W.mode = "phone"; W.error = ""; W.forCode = "";
+      return refresh();
+    }
+  }
+
+  function loadStripeJs() {
+    if (window.Stripe) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://js.stripe.com/v3/"; s.async = true;
+      s.onload = () => (window.Stripe ? resolve() : reject(new Error("Secure payment library did not load.")));
+      s.onerror = () => reject(new Error("Secure card entry could not be loaded. Check your connection and try again."));
+      document.head.appendChild(s);
+    });
+  }
+  const orderBody = () => ({
+    token: S.token, promo: S.promo, handoff: S.handoff,
+    checkout: { lines: S.lines, itemIds: S.view.cart.itemIds, sig: S.view.sig, total: S.view.totals.total },
+    fulfillment: { method: S.method, date: S.view.schedule.mode === "pick" ? S.date : null, zip: S.zip }
+  });
+  function closePay(message) { S.pay = { open: false, loading: false, error: "", busy: false, consent: false }; S.elements = null; if (message) S.notice = message; }
+  // What the server said no to, at the card step or at the order: back to the order as it now stands.
+  async function sentBack(j) {
+    if (j.changed) { closePay(j.error); await refresh(); return true; }
+    if (j.promoRejected) { S.promo = ""; closePay(`${j.error} Your total below is without the code.`); await refresh(); return true; }
+    if (j.needAddress) { closePay(j.error); fillFormFromProfile(); S.who.mode = "edit"; render(); return true; }
+    if (j.needZip || j.outsideArea) { closePay(j.error); await refresh(); return true; }
+    return false;
+  }
+  async function openPay() {
+    if (!stepOneDone()) { S.needDay = true; render(); document.getElementById("dayBox")?.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    S.notice = ""; S.pay = { open: true, loading: true, error: "", busy: false, consent: false }; render();
+    const errBox = () => document.getElementById("payErr");
+    try {
+      if (!S.stripe) {
+        const [cfgRes] = await Promise.all([fetch("/api/config"), loadStripeJs()]);
+        const cfg = await cfgRes.json();
+        if (!cfgRes.ok) throw new Error(cfg.error || "Secure card entry is unavailable right now.");
+        S.stripe = window.Stripe(cfg.publishableKey);
+      }
+      const { ok, j } = await post("/api/shop/setup-intent", orderBody());
+      if (!ok) { if (await sentBack(j)) return; throw new Error(j.error || "We couldn't start the card step."); }
+      S.setupIntentId = j.setupIntentId; S.billing = j.billing || null;
+      S.elements = S.stripe.elements({ clientSecret: j.clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#67533E", borderRadius: "6px" } } });
+      const hasEmail = Boolean(S.billing?.email), hasAddr = Boolean(S.billing?.address?.line1 && S.billing?.address?.postal_code);
+      const el = S.elements.create("payment", { layout: "tabs", fields: { billingDetails: { name: "never", email: hasEmail ? "never" : "auto", phone: "never", address: hasAddr ? "never" : "auto" } } });
+      document.getElementById("payment-element").innerHTML = "";
+      el.mount("#payment-element");
+      S.pay.loading = false;
+      const place = document.getElementById("placeBtn"); if (place) place.disabled = !S.pay.consent;
+      gaPush("begin_checkout", { currency: "USD", value: gaValue(), ...(S.view.promo ? { coupon: S.view.promo.code } : {}), items: gaItems() });
+      document.getElementById("payCard")?.scrollIntoView({ block: "start", behavior: "smooth" });
+    } catch (e) {
+      if (errBox()) errBox().textContent = e.message; else { closePay(); S.pay.error = e.message; render(); }
+    }
+  }
+  function whenLine() {
+    const V = S.view, sch = V.schedule || {};
+    const label = (sch.days || []).find((d) => d.date === S.date)?.label || "";
+    if (sch.mode === "together") return sch.note || "";
+    if (S.method === "pickup") return S.date === "later" ? "Customer pickup: we'll be in touch to schedule it." : `Customer pickup requested for ${label}.`;
+    if (sch.mode === "call") return `Delivery to ${S.zip}: we will follow up by your preferred contact method to schedule your delivery day.`;
+    return `Delivery requested for ${label}.`;
+  }
+  async function placeOrder() {
+    const btn = document.getElementById("placeBtn"), errBox = document.getElementById("payErr");
+    if (!btn || S.pay.busy) return;
+    S.pay.busy = true; errBox.textContent = ""; btn.disabled = true; btn.textContent = "Saving card…";
+    const fail = (msg) => { S.pay.busy = false; errBox.textContent = msg; btn.disabled = !document.getElementById("consentBox")?.checked; btn.textContent = `Place order · ${money(S.view.totals.total)}`; };
+    try {
+      const b = S.billing || {};
+      const billing = { name: b.name || "Wilson customer", phone: b.phone || undefined };
+      if (b.address?.line1 && b.address?.postal_code) billing.address = { line1: b.address.line1, line2: b.address.line2 || undefined, city: b.address.city || undefined, state: b.address.state || undefined, postal_code: b.address.postal_code, country: b.address.country || "US" };
+      if (b.email) billing.email = b.email;
+      const { error, setupIntent } = await S.stripe.confirmSetup({ elements: S.elements, confirmParams: { payment_method_data: { billing_details: billing } }, redirect: "if_required" });
+      if (error) return fail(error.message || "We couldn't save your card.");
+      if (setupIntent?.id) S.setupIntentId = setupIntent.id;
+      btn.textContent = "Placing your order…";
+      const { ok, j } = await post("/api/shop/submit-order", { ...orderBody(), setupIntentId: S.setupIntentId });
+      if (!ok) { S.pay.busy = false; if (await sentBack(j)) return; return fail(j.error || "We couldn't file your order. Your card was not charged."); }
+      const tt = j.totals || {};
+      gaPush("purchase", { transaction_id: String(j.orderNumber || ""), currency: "USD", value: r2((tt.items || 0) + (tt.addons || 0) - (tt.discount || 0)), tax: r2(tt.tax), shipping: r2(tt.delivery), ...(tt.promo?.code ? { coupon: tt.promo.code } : {}), items: gaItems() });
+      S.done = { orderNumber: j.orderNumber, when: whenLine(), total: tt.total, quoteReference: j.quoteReference || "", clientCode: S.profile?.clientCode || "" };
+      S.lines = []; keep.set(SAVE_KEY, "", sessionStorage);
+      render();
+    } catch (e) { fail(e.message || "Something went wrong. Your card was not charged."); }
+  }
+  async function sendQuote() {
+    if (S.pay.busy) return;
+    S.pay.busy = true; S.pay.error = ""; render();
+    const { ok, j } = await post("/api/shop/submit-quote", { token: S.token, special: S.view.quote, handoff: S.handoff, fulfillment: { method: S.method, date: "", zip: S.zip, deliveryName: S.method === "pickup" ? "" : S.view.delivery?.name || "" } });
+    S.pay.busy = false;
+    if (!ok) { if (j.needZip || j.outsideArea) { S.notice = j.error; return refresh(); } S.pay.error = j.error || "We couldn't send that request."; return render(); }
+    gaPush("generate_lead", { currency: "USD", lead_source: "checkout_quote" });
+    S.done = { quote: true, reference: j.reference || "", clientCode: S.profile?.clientCode || "" };
+    S.lines = []; keep.set(SAVE_KEY, "", sessionStorage);
+    render();
+  }
+
+  // ---------- events ----------
+  app.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-act]"); if (!el || el.tagName === "INPUT" || el.tagName === "SELECT") return;
+    const { act, i, id, d, mode } = el.dataset;
+    S.notice = "";
+    if (act === "qty") return setQty(i, Number(d));
+    if (act === "remove") return removeLine(i);
+    if (act === "add") { S.adding = Number(i); return render(); }
+    if (act === "adddone") { S.adding = -1; return render(); }
+    if (act === "svcadd") return addSvc(i, id);
+    if (act === "svcdel") return delSvc(i, id);
+    if (act === "svcqty") return qtySvc(i, id, Number(d));
+    if (act === "promodel") { S.promo = ""; S.promoNote = ""; return refresh(); }
+    if (act === "zipedit") { S.zipEdit = true; S.zipError = ""; render(); return document.getElementById("zipIn")?.focus(); }
+    if (act === "editwho") { fillFormFromProfile(); S.who.mode = "edit"; S.who.error = ""; return render(); }
+    if (act === "whocancel") { S.who.mode = "phone"; S.who.error = ""; return render(); }
+    if (act === "signout") { setToken(""); S.profile = null; S.who = { mode: "phone", error: "", busy: false, f: { contact: "Text", state: "TX" } }; return refresh(); }
+    if (act === "whomode") { S.who.mode = mode; S.who.error = ""; return render(); }
+    if (act === "openpay") return openPay();
+    if (act === "closepay") { closePay(); return render(); }
+    if (act === "place") return placeOrder();
+    if (act === "quote") return sendQuote();
+  });
+  app.addEventListener("change", (e) => {
+    const el = e.target, act = el.dataset?.act;
+    if (act === "method" || act === "day" || act === "swap") S.notice = "";
+    if (act === "method") { S.method = el.value === "pickup" ? "pickup" : "delivery"; S.date = ""; S.needDay = false; return refresh(); }
+    if (act === "day") { S.date = el.value; S.needDay = false; return refresh(); }
+    if (act === "swap") return swapSvc(el.dataset.i, el.dataset.id, el.value);
+    if (act === "consent") { S.pay.consent = el.checked; const b = document.getElementById("placeBtn"); if (b && !S.pay.busy) b.disabled = !el.checked || S.pay.loading; return; }
+    if (el.name === "contact" && el.closest("form")) S.who.f.contact = el.value;
+  });
+  app.addEventListener("input", (e) => {
+    const el = e.target, form = el.closest("form[data-form]");
+    if (!form || !el.name) return;
+    if (["phone", "lastname", "password", "code", "register", "profile"].includes(form.dataset.form)) S.who.f[el.name] = el.value;
+  });
+  app.addEventListener("submit", (e) => {
+    const form = e.target.closest("form[data-form]"); if (!form) return;
+    e.preventDefault();
+    const kind = form.dataset.form;
+    if (kind === "zip") {
+      const zip = String(new FormData(form).get("zip") || "").trim();
+      if (!/^\d{5}$/.test(zip)) { S.zipError = "Enter a 5-digit ZIP code."; return render(); }
+      S.zip = zip; S.zipEdit = false; S.zipError = ""; S.date = ""; return refresh();
+    }
+    if (kind === "promo") {
+      const code = String(new FormData(form).get("promo") || "").trim().toUpperCase();
+      if (!code) return;
+      S.promo = code; S.promoNote = ""; return refresh();
+    }
+    for (const [k, v] of new FormData(form)) S.who.f[k] = String(v);
+    return whoSubmit(kind);
+  });
+
+  app.addEventListener("error", (e) => { const img = e.target; if (img.tagName === "IMG" && img.parentElement?.classList.contains("thumb")) img.parentElement.textContent = img.parentElement.dataset.initial || ""; }, true);
+
+  // ---------- start ----------
+  (function start() {
+    const q = new URLSearchParams(location.search);
+    const cart = (q.get("cart") || "").trim().slice(0, 80), add = (q.get("add") || "").trim().slice(0, 600);
+    let saved = null; try { saved = JSON.parse(keep.get(SAVE_KEY, sessionStorage) || "null"); } catch {}
+    S.zip = (keep.get(ZIP_KEY, sessionStorage) || "").slice(0, 5);
+    const useSaved = saved && Array.isArray(saved.lines) && saved.lines.length && ((cart && saved.handoff === cart) || (!cart && add && saved.add === add) || (!cart && !add));
+    if (useSaved) { // a reload, or coming back in the same tab: the order as it was left
+      S.handoff = saved.handoff || ""; S.addSpec = saved.add || ""; S.lines = saved.lines; S.method = saved.method === "pickup" ? "pickup" : "delivery"; S.date = saved.date || ""; S.promo = saved.promo || "";
+    } else if (cart) S.handoff = cart;
+    else if (add) {
+      S.addSpec = add;
+      S.lines = add.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 20).map((t) => { const m = t.match(/^(.*?)(?:\*(\d{1,2}))?$/); return { model: m[1].trim(), qty: Math.max(1, Math.min(10, Number(m[2] || 1))), addons: [] }; }).filter((l) => l.model);
+    } else S.lines = [];
+    refresh();
+  })();
+})();
+</script>
+</body>
+</html>

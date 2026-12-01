@@ -1,0 +1,88 @@
+# The standalone checkout
+
+*Added 11/30. Andrew: "The checkout screen we have in Agility's Express Assortment shop is great, but it needs to be a standalone view that digests the selection from WilsonAppliance.com and gets sent to agility checkout to schedule and process SETI with stripe."*
+
+## What it is
+
+`https://shop.wilsonappliance.com/checkout` is a page with nothing on it but an order. wilsonappliance.com owns the catalog and the cart. When a shopper there chooses Checkout, the website hands Agility the model numbers, the quantities and any installation or parts picked (never a price) and sends the shopper to this page. Agility works out everything from there: which units, what they cost, when they can arrive, who the shopper is, the card on file and the order.
+
+The Express shop is unchanged. It still has its own cart and its own checkout, and a handoff without `view: "checkout"` still lands there.
+
+## What the shopper does
+
+1. **Delivery or pickup.** The ZIP the order is going to, delivery or customer pickup, and a day when there is one to pick.
+2. **Your details.** A phone number. A number Wilson already knows asks for the last name (or the password, or the client code) and brings the profile back. A new number gets a short form: name, how to reach them, and the delivery address when it is a delivery.
+3. **Card on file.** The same step as the Express shop. Nothing is charged. The shopper ticks the authorisation, enters the card, and the order is placed. A consultant confirms the order and the final total with the client before charging it on Charge Saved Card.
+
+The order is on the right the whole time (above the steps on a phone): each appliance, what kind of line it is, the services under it, a promo code box and the total. Quantities, services and lines can be changed until the card form opens.
+
+## The rules
+
+**Three kinds of line.**
+
+| Kind | When | Price shown | What happens |
+|---|---|---|---|
+| In stock | Sealed units of the model are in the building and sold online | Wilson's own price for the unit (the Express shop's in-cart price), with the regular price struck through when there is one | Sold. The unit is held when the order is placed. |
+| Special order | Not in stock, the model is on file and not discontinued, the nightly price file has an advertised price for it, and the order is going to the online scheduling area | The manufacturer's advertised price | Sold at that price with the card on file. Nothing is held: it has to be ordered in. |
+| Priced by a consultant | Sub-Zero, Wolf, Cove, Gaggenau and any other brand not sold online; no advertised price; a model Agility has no record of; a discontinued model; a special order going to the wider delivery area | None | Sent to the sales floor as a quote request, with the order when there is one. No card is taken for it. |
+
+A line can be part of each: three asked and two in the building is two in stock and one special order.
+
+"In stock" follows the shop's own switches on the Express Assortment Catalog page: a hidden model, and the last unit of a model that isn't set to show when single, are not in stock here either.
+
+**Three areas**, judged by the saved delivery address once the shopper has one, and by the ZIP typed on the page before that and for pickup.
+
+| Area | Sells | Schedules |
+|---|---|---|
+| Online scheduling area (the express ZIP list) | In stock and special order | In stock only: the shopper picks a day. With a special order on it: deliver together (below). |
+| Wider delivery area (a ZIP with a fee) | In stock only | No day is picked. That ZIP's fee applies and Wilson reaches out to schedule. |
+| Outside both | Nothing | The page says to call or text. No total, no card step. |
+
+**Deliver together.** An order with a special-order line on it has no day to pick, for delivery or for pickup. The page says a consultant will reach the client to schedule one delivery once everything has arrived, and the order is filed that way.
+
+**Services, connectors and accessories.** They come from the same map the Express shop uses (the Services, Connectors & Accessories page). An installation that needs a part brings it; the shopper can switch between the alternatives. One installation per appliance. Accessories are offered beside them and are never required. A delivered appliance with no installation gets "Uncrate, set in place" at no charge.
+
+**Promo codes** work as they do in the Express shop, special-order lines included.
+
+**Nothing is taken from the page but model numbers, quantities and service ids.** Prices, units, fees, tax and the total are worked out by the server when the page opens, again at the card step and again at the order. If what the server works out at either of those is not what the shopper was shown (a model sold out, a price changed, the address moved to another area), nothing is filed: the page shows the order as it now stands and says why. One sealed unit standing in for another of the same model at the same price is not a change.
+
+## What the team sees
+
+- **Online Shop Orders.** The order arrives like any web order, with a *From wilsonappliance.com* tag. Special-order lines are listed under the in-stock units as **SPECIAL ORDER — not in stock, order it in**, with the advertised price. The order carries a *Special order* tag and *Deliver together* (or *Pickup when all arrives*), and the delivery line says no day was picked and why.
+- **The green flag** on the consultants' dashboards names the special-order models and says deliver together. The claim email is the same short one as always.
+- **Quote Follow-Up / DIBS.** The consultant-priced lines arrive as one quote request that names the order number, the same as the Express shop's special-order lines.
+- **Charge Saved Card** works from the order as before. The estimated total includes the special-order lines.
+
+Nothing in Agility orders a special-order item from the supplier. The line tells the consultant who claims the order what has to be ordered.
+
+## What drives it, and where to change it
+
+| To change… | Go to |
+|---|---|
+| Which ZIPs can schedule online, which are in the wider area, and the fee for each | Online Shop Orders → Delivery ZIP codes |
+| Days Wilson is closed | Online Shop Orders → Closed days |
+| The same-day program's days and cutoff | Online Shop Orders → Same-day install program |
+| Which services, connectors and accessories a class, a subclass or a brand is offered; what kind each item is; which parts a service needs | Services, Connectors & Accessories |
+| Brands not sold online | Online Shop Orders → Brands not sold online |
+| A model's price, hiding it, selling its last unit | Express Assortment Catalog |
+| Advertised prices | The nightly price file. A model with no price in it stays a consultant's quote. |
+| Promo codes | Promo codes |
+
+## Found and fixed along the way
+
+- **A web order was never written back onto the website cart it came from.** The column for the order's id was a number and a shop order's id is not one, so the write failed every time and "did the website cart convert?" could not be answered for orders. It is text now.
+- **The Express shop's "Request pricing" answered "Authentication required."** The call behind a cart of nothing but special-order lines was missing from the list of calls the shop may make without a staff login. It is on the list now.
+
+## Not in this piece
+
+- A brand's accessory products (pedestals, kits) are not offered on the checkout page; the website sends them as lines of their own.
+- A consultant-priced line shows no estimate.
+
+## For developers
+
+- **Page:** `checkout.html`, served at `GET /checkout` on the shop host only (`SHOP_PUBLIC_PATHS`), `noindex`. It holds no prices: every render is the answer of one call. It shares the Express shop's sign-in (`localStorage.wilsonShopToken`) and ZIP (`sessionStorage.wilsonShopZip`), and keeps its own lines in `sessionStorage.wilsonCheckout` so a reload keeps the order. Google Tag Manager and the Meta pixel load as on the shop (that host only) and report `begin_checkout`, `purchase` and `generate_lead` with model numbers and totals, never a name or a number.
+- **Call:** `POST /api/shop/checkout { handoff?, lines?, token?, zip?, fulfillment?: { method, date }, promo?, itemIds? }` → `{ zip, tier, blocked?, lines, view, addons, requires, cart: { itemIds }, sig, canPay, quoteOnly, quote, method, schedule, delivery, pickup, totals, promo, promoError?, shopper }`. `lines` is `[{ model, qty, addons: [{ id, qty }], outlet? }]`; sent back as the page holds them on every change. Without `lines`, the handoff's are read. 300 calls per 10 minutes per address. It answers from the catalog the shop pages use (kept up to 20 seconds).
+- **Working a cart out:** `shopCheckoutLines` (cleans the lines), `shopResolveCheckout` (units, kinds, services, the view, and `sig`: a short value made from what the shopper sees). `priceShopCart(catalog, cart, fulfillment, promo, extra)` takes `extra.special` (priced special-order lines, which make the order deliver-together) and `extra.preview` (a day not picked yet is not an error). The Express shop passes no `extra` and prices exactly as before.
+- **Card step and order:** `/api/shop/setup-intent` and `/api/shop/submit-order` accept `checkout: { lines, itemIds, sig, total }` in place of `cart`. The cart is resolved again from a fresh catalog (`shopCheckoutCartFor`); a different `sig` or total answers `409 { changed: true }` and makes that fresh catalog the cached one, so the page's next look agrees with it. The order stores the special-order lines in `shop_orders.special` and marks `totals.origin = "checkout"`, `totals.deliverySchedule = "together"`, `delivery.together`.
+- **Handoff:** `items[].addons`, `items[].outlet`, `view: "checkout"`, and `checkoutUrl` in the answer. See `website-integration.md` section 2a for the website's side.
+- **One rule with the website's helpers (12/1):** what happens to an appliance that isn't in the building is `shopOrderInRule`, which the stock lookup's `offer` uses too, and an in-stock price that may be shown is `shopAdvertisedPriceOf`. The lookup (`/api/shop/stock`, with `&zip=`), the whole-catalog flags list (`/api/shop/stock/flags`) and the ZIP call (`/api/shop/availability`) are described in `website-integration.md` sections 1, 1c and 1d.

@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wilson AC & Appliance - Services, Connectors & Accessories</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="internal-shell.css" />
+  <style>
+    /* Services, Connectors & Accessories (Andrew 12/1): what goes with each kind of product, at every level -
+       a merch class, a subclass, a brand's class, a brand's subclass - in three kinds. It replaces the two
+       sections that were on Online Shop Orders and rides that page's grant. See docs/shop/services-map.md.
+       Colour: brand colour only from the shell's --primary variables; every neutral is var(--name, light) so the
+       dark scheme can supply its own. */
+    :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc; }
+    html[data-theme="dark"] { --soft-2: #1e293b; --hair: #273246; --ink-2: #cbd5e1; --chip-bg: #1e293b; --chip-ink: #e5e7eb; --row-alt: #101a2c; --warn-bg: #3b2f0a; --warn-ink: #fcd34d; --drop-ink: #94a3b8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--primary-tint) 0%, var(--bg) 100%); color: var(--text); font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 24px; }
+    button, input, select { font-family: inherit; }
+    [hidden] { display: none !important; }
+    .wrap { max-width: 1320px; margin: 0 auto; }
+    .surface { background: var(--surface, #fff); border-radius: 18px; padding: 22px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); margin-bottom: 16px; }
+    h2 { margin: 0 0 6px; font-size: 22px; } h3 { margin: 0 0 4px; font-size: 16px; }
+    .section-note { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width: 86ch; line-height: 1.5; }
+    .mut { color: var(--muted); font-size: 13px; line-height: 1.45; }
+    button { border: none; border-radius: 10px; padding: 9px 14px; font-size: 13.5px; font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; min-height: 38px; }
+    button.quiet { background: var(--soft-2, #eef2f7); color: var(--text); } button.danger { background: #fee2e2; color: #991b1b; } button:disabled { opacity: .6; cursor: default; }
+    button.link { background: none; color: var(--primary); padding: 0; min-height: 0; font-size: 13px; text-decoration: underline; font-weight: 600; }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    label.f { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    input[type="text"], input[type="search"], select { border: 1.5px solid var(--border); border-radius: 10px; padding: 8px 11px; font-size: 14px; background: var(--surface, #fff); color: var(--text); min-height: 38px; }
+    .status { display: none; margin: 10px 0 0; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; } .status.show { display: block; } .status.ok { background: #dcfce7; color: #166534; } .status.error { background: #fee2e2; color: #991b1b; }
+    a { color: var(--primary); }
+
+    /* the three kinds, said once at the top */
+    .kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 2px; }
+    .kind-card { border: 1.5px solid var(--border); border-radius: 12px; padding: 10px 14px; }
+    .kind-card b { display: block; font-size: 14px; } .kind-card span { font-size: 13px; color: var(--muted); line-height: 1.45; }
+    @media (max-width: 760px) { .kinds { grid-template-columns: 1fr; } body { padding: 14px; } }
+
+    .bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 4px 0 12px; }
+    .bar .grow { flex: 1 1 200px; } .bar input[type="search"] { width: 100%; }
+    .bar label.check { font-size: 13px; display: inline-flex; gap: 6px; align-items: center; color: var(--text); font-weight: 400; min-height: 38px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .tabs button { background: var(--soft-2, #eef2f7); color: var(--text); border-radius: 999px; padding: 8px 15px; font-weight: 600; }
+    .tabs button[aria-pressed="true"] { background: var(--primary); color: #fff; }
+
+    /* one block per merch class: the class row, then its subclasses; three columns of items */
+    .cls { border: 1.5px solid var(--border); border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
+    .lvl { display: grid; grid-template-columns: minmax(180px, 230px) repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--hair, #e7ebf2); }
+    .lvl:first-child { border-top: 0; }
+    .lvl.class-row { background: var(--primary-wash, #f4f9f5); }
+    html[data-theme="dark"] .lvl.class-row { background: var(--row-alt); }
+    .lvl > div { padding: 10px 12px; min-width: 0; }
+    .lvl .name { font-size: 13.5px; line-height: 1.35; } .lvl .name b { display: block; } .lvl .name .code { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+    .lvl.class-row .name b { font-size: 14.5px; }
+    .lvl .col { border-left: 1px solid var(--hair, #e7ebf2); }
+    .col-h { display: none; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+    .heads { display: grid; grid-template-columns: minmax(180px, 230px) repeat(3, minmax(0, 1fr)); position: sticky; top: 0; z-index: 2; background: var(--surface, #fff); border-bottom: 2px solid var(--border); margin-bottom: 10px; }
+    .heads div { padding: 8px 12px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    @media (max-width: 900px) {
+      .heads { display: none; } .lvl { grid-template-columns: 1fr; } .lvl .col { border-left: 0; border-top: 1px dashed var(--hair, #e7ebf2); } .col-h { display: block; }
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border-radius: 999px; padding: 4px 6px 4px 11px; font-size: 12.5px; line-height: 1.3; border: 1.5px solid transparent; }
+    .chip .t { overflow-wrap: anywhere; } .chip .p { color: inherit; opacity: .75; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .chip.own { background: var(--primary); color: #fff; }                                             /* set at this level */
+    .chip.up { background: var(--chip-bg, #fff); color: var(--chip-ink, #1f2937); border-color: var(--primary-soft, #8fc49a); }      /* comes from the class row */
+    .chip.all { background: var(--chip-bg, #f3f4f6); color: var(--chip-ink, #374151); border-color: var(--border); }                /* every brand gets it */
+    .chip.off { background: transparent; color: var(--drop-ink, #6b7280); border-color: var(--border); border-style: dashed; } .chip.off .t { text-decoration: line-through; }
+    .chip.bad { border-color: #dc2626; }
+    .chip button { min-height: 0; width: 20px; height: 20px; padding: 0; border-radius: 50%; font-size: 13px; line-height: 1; background: rgba(0,0,0,.14); color: inherit; flex: none; }
+    .chip.own button { background: rgba(255,255,255,.25); }
+    .chip button:hover { background: rgba(0,0,0,.28); }
+    .chip .need { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 6px; background: rgba(0,0,0,.12); white-space: nowrap; }
+    .chip.own .need { background: rgba(255,255,255,.25); }
+    .addbtn { min-height: 0; padding: 3px 9px; font-size: 12px; border-radius: 999px; background: none; color: var(--primary); border: 1.5px dashed var(--primary-soft, #8fc49a); }
+    .addbtn:hover { background: var(--primary-tint); }
+    .none { font-size: 12.5px; color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+    .legend .chip { padding: 3px 11px; }
+
+    /* all items */
+    table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--hair, #e7ebf2); vertical-align: top; }
+    th { font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+    td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    td select { min-height: 32px; padding: 4px 8px; font-size: 13px; }
+    .req { font-size: 13px; line-height: 1.5; } .req .grp { display: inline-block; border: 1px solid var(--border); border-radius: 8px; padding: 1px 8px; margin: 0 4px 4px 0; }
+    .req-edit { border: 1.5px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 8px; max-width: 620px; }
+    .req-edit .g { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 0; border-top: 1px dashed var(--hair, #e7ebf2); } .req-edit .g:first-of-type { border-top: 0; }
+    .tag { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: var(--soft-2, #eef2f7); color: var(--ink-2, #475569); white-space: nowrap; }
+    .tag.warn { background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); }
+    .rule { border: 1.5px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; font-size: 14px; line-height: 1.5; }
+
+    /* the check */
+    .check-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+    .check-out { margin-top: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .check-out > div { border: 1.5px solid var(--border); border-radius: 12px; padding: 10px 14px; min-width: 0; }
+    .check-out h4 { margin: 0 0 6px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .check-out ul { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; } .check-out li { margin-bottom: 3px; }
+    @media (max-width: 760px) { .check-out { grid-template-columns: 1fr; } }
+
+    /* the picker */
+    .overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: none; align-items: flex-start; justify-content: center; padding: 6vh 14px 14px; z-index: 50; }
+    .overlay.show { display: flex; }
+    .modal { background: var(--surface, #fff); border-radius: 16px; width: min(640px, 100%); max-height: 84vh; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.3); }
+    .modal header { padding: 16px 18px 10px; } .modal header h3 { font-size: 17px; } .modal .body { padding: 0 18px 8px; overflow: auto; } .modal footer { padding: 12px 18px 16px; display: flex; justify-content: flex-end; gap: 8px; }
+    .pick-h { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 12px 0 2px; }
+    .pick { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--hair, #e7ebf2); font-size: 13.5px; }
+    .pick:first-of-type { border-top: 0; } .pick .sub { display: block; font-size: 12px; color: var(--muted); }
+    .pick button { min-height: 30px; padding: 4px 12px; font-size: 12.5px; flex: none; }
+  </style>
+</head>
+<body data-shell-label="Services, Connectors & Accessories" data-shell-icon="sales">
+  <div class="wrap">
+    <div id="internal-shell-header"></div>
+
+    <div class="surface">
+      <h2>Services, Connectors &amp; Accessories</h2>
+      <p class="section-note">What the shop, the checkout and wilsonappliance.com offer with each kind of product. Give an item to a whole <b>Merch Class</b>, to one <b>Subclass</b>, or to one <b>brand's</b> class or subclass. Changes are live at once.</p>
+      <div class="kinds">
+        <div class="kind-card"><b>Services</b><span>The installation or labor.</span></div>
+        <div class="kind-card"><b>Connectors</b><span>Generic, unbranded parts the connection needs: cords, hoses, kits. A service can require one.</span></div>
+        <div class="kind-card"><b>Accessories</b><span>Anything else that goes with the product, generic or branded, including products sold by model number.</span></div>
+      </div>
+      <div id="status" class="status" role="status"></div>
+      <p class="mut" id="lastChange" style="margin:10px 0 0;"></p>
+    </div>
+
+    <div class="surface">
+      <div class="tabs" role="group" aria-label="View">
+        <button type="button" data-tab="map" aria-pressed="true">By class and brand</button>
+        <button type="button" data-tab="items" aria-pressed="false">All items</button>
+        <button type="button" data-tab="check" aria-pressed="false">Check a model</button>
+        <button type="button" data-tab="rules" aria-pressed="false">Rules set in the file</button>
+      </div>
+
+      <!-- by class and brand -->
+      <div id="tabMap">
+        <div class="bar">
+          <div><label class="f" for="brand">Brand</label><select id="brand" style="min-width:200px;"><option value="">Every brand</option></select></div>
+          <div><label class="f" for="category">Merch Category</label><select id="category"><option value="">All categories</option></select></div>
+          <div class="grow"><label class="f" for="find">Find</label><input type="search" id="find" placeholder="A class, a subclass or an item…"></div>
+          <label class="check" id="ownOnlyWrap" hidden><input type="checkbox" id="ownOnly" checked> Only what this brand makes</label>
+          <label class="check"><input type="checkbox" id="emptyOnly"> Only where nothing is offered</label>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div id="brandNote" class="mut" style="margin:-4px 0 12px;"></div>
+        <div class="heads"><div>Class / subclass</div><div>Services</div><div>Connectors</div><div>Accessories</div></div>
+        <div id="mapBody" class="mut">Loading…</div>
+        <div style="margin-top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;" id="resetRow" hidden>
+          <button type="button" class="quiet" id="resetBtn">Reset the every-brand map to the file</button>
+          <span class="mut">Throws away the class and subclass changes made here (not the brand rows, kinds or required parts).</span>
+        </div>
+      </div>
+
+      <!-- all items -->
+      <div id="tabItems" hidden>
+        <p class="section-note">Every item and its kind. Changing the kind moves the item everywhere it is given. For a service, set the parts it can't happen without: the shop adds one from each group when the service is picked.</p>
+        <div class="bar">
+          <div><label class="f" for="itemKind">Kind</label><select id="itemKind"><option value="">All kinds</option><option value="service">Services</option><option value="connector">Connectors</option><option value="accessory">Accessories</option></select></div>
+          <div class="grow"><label class="f" for="itemFind">Find</label><input type="search" id="itemFind" placeholder="An item…"></div>
+        </div>
+        <div id="itemsBody"></div>
+      </div>
+
+      <!-- check a model -->
+      <div id="tabCheck" hidden>
+        <p class="section-note">Enter a model number to see exactly what a shopper is offered with it, worked out the way the checkout does it: the maps on this page, the rules in the file, kinds and required parts together.</p>
+        <form class="check-row" id="checkForm">
+          <div><label class="f" for="checkModel">Model number</label><input type="text" id="checkModel" autocomplete="off" spellcheck="false" style="min-width:220px;"></div>
+          <button type="submit">Check</button>
+        </form>
+        <div id="checkBody"></div>
+      </div>
+
+      <!-- rules in the file -->
+      <div id="tabRules" hidden>
+        <p class="section-note">These rules still live in <code>data/shop-addons.json</code> and apply on top of everything set on this page. They are shown here so the picture is complete; changing one is a change to the file.</p>
+        <div id="rulesBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="pickOverlay" role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+    <div class="modal">
+      <header><h3 id="pickTitle"></h3><p class="mut" id="pickSub" style="margin:4px 0 8px;"></p><input type="search" id="pickFind" placeholder="Find…" style="width:100%;"></header>
+      <div class="body" id="pickBody"></div>
+      <footer><button type="button" class="quiet" id="pickClose">Done</button></footer>
+    </div>
+  </div>
+
+  <script src="internal-shell.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const money = (n) => (n == null || !Number.isFinite(Number(n)) ? "" : Number(n).toLocaleString("en-US", { style: "currency", currency: "USD" }));
+    function setStatus(text, kind) { const el = $("status"); el.className = "status" + (text ? " show " + (kind || "ok") : ""); el.textContent = text || ""; }
+    async function api(path, init) {
+      const r = await fetch(path, { credentials: "same-origin", ...(init || {}) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(j.error || "Request failed."), { body: j, status: r.status });
+      return j;
+    }
+    const post = (body) => api("/api/shop/addon-map", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const KINDS = [["service", "Services", "service"], ["connector", "Connectors", "connector"], ["accessory", "Accessories", "accessory"]];
+    const KIND_WORD = { service: "Service", connector: "Connector", accessory: "Accessory" };
+
+    let D = null;                                   // the server's view
+    const S = { tab: "map", brand: "", category: "", find: "", ownOnly: true, emptyOnly: false, itemKind: "", itemFind: "", reqEdit: "", reqDraft: null, pick: null, armed: "" };
+
+    // ---------- the data, read the way the server lays it ----------
+    const item = (id) => D.items[id] || { id, name: id.replace(/^(misc|model):/, ""), kind: "connector", price: null, missing: true };
+    const clsOfSub = {};
+    const brandObj = () => D.brands.find((b) => b.key === S.brand) || null;
+    // What one row shows: chips with where each comes from and what its x does.
+    //   own  = set at this level (x removes it)         up  = from the class row of the same layer (x opts this level out)
+    //   all  = every brand gets it (brand view; x = this brand doesn't)      off = opted out here (restore)
+    function levelChips(scope, code) {
+      const cls = scope === "class" ? code : clsOfSub[code];
+      const classIds = D.map.class[cls] || [];
+      const subOwn = scope === "subclass" ? (D.map.subOwn[code] || []) : [];
+      const subEx = scope === "subclass" ? (D.map.subExcluded[code] || []).filter((id) => classIds.includes(id)) : [];
+      const everyone = scope === "class" ? classIds : [...classIds.filter((id) => !subEx.includes(id)), ...subOwn.filter((id) => !classIds.includes(id))];
+      const out = [];
+      if (!S.brand) {
+        if (scope === "class") for (const id of classIds) out.push({ id, how: "own" });
+        else {
+          for (const id of classIds) out.push(subEx.includes(id) ? { id, how: "off", restore: true } : { id, how: "up" });
+          for (const id of subOwn) if (!classIds.includes(id)) out.push({ id, how: "own" });
+        }
+        return out;
+      }
+      const B = D.brandMap[S.brand] || { class: {}, subclass: {} };
+      const bc = B.class[cls] || { add: [], exclude: [] };
+      const bs = scope === "subclass" ? (B.subclass[code] || { add: [], exclude: [] }) : { add: [], exclude: [] };
+      for (const id of [...new Set(everyone)]) {
+        if (scope === "class") out.push(bc.exclude.includes(id) ? { id, how: "off", restore: true } : { id, how: "all" });
+        else if (bs.exclude.includes(id)) out.push({ id, how: "off", restore: true });
+        else if (bc.exclude.includes(id)) out.push({ id, how: "off", note: "not for this brand, set on the class row" });
+        else out.push({ id, how: "all" });
+      }
+      if (scope === "class") { for (const id of bc.add) if (!everyone.includes(id)) out.push({ id, how: "own" }); }
+      else {
+        for (const id of bc.add) if (!everyone.includes(id)) out.push(bs.exclude.includes(id) ? { id, how: "off", restore: true } : { id, how: "up" });
+        for (const id of bs.add) if (!everyone.includes(id) && !bc.add.includes(id)) out.push({ id, how: "own" });
+      }
+      return out;
+    }
+    const offered = (chips) => chips.filter((c) => c.how !== "off");
+
+    // ---------- by class and brand ----------
+    function chipHtml(c, scope, code) {
+      const it = item(c.id);
+      const needs = it.kind === "service" ? (D.requires[c.id] || []).length : 0;
+      const label = it.source === "product" ? `${it.model}${it.name && it.name !== it.model ? " · " + it.name : ""}` : it.name;
+      const title = c.how === "own" ? "Set here" : c.how === "up" ? "Comes from the class row" : c.how === "all" ? "Every brand gets this" : c.note || "Taken away here";
+      const warn = it.unavailable ? ` (${it.unavailable}: not offered)` : it.source === "product" && !it.available ? " (none in stock: not offered on the shop)" : "";
+      const btn = c.how === "off" ? (c.restore ? `<button type="button" data-act="restore" data-scope="${scope}" data-code="${esc(code)}" data-id="${esc(c.id)}" title="Put it back" aria-label="Put ${esc(label)} back">↺</button>` : "")
+        : `<button type="button" data-act="remove" data-scope="${scope}" data-code="${esc(code)}" data-id="${esc(c.id)}" data-how="${c.how}" title="${c.how === "own" ? "Remove" : c.how === "all" ? "This brand doesn't get it here" : "Take it away for this subclass"}" aria-label="Remove ${esc(label)}">×</button>`;
+      return `<span class="chip ${c.how}${it.unavailable || it.missing ? " bad" : ""}" title="${esc(title + warn)}"><span class="t">${esc(label)}</span>${it.price != null ? `<span class="p">${money(it.price)}</span>` : ""}${needs ? `<span class="need" title="Can't happen without ${needs === 1 ? "one part" : needs + " parts"}: see All items">needs ${needs}</span>` : ""}${btn}</span>`;
+    }
+    function levelHtml(scope, code, name, sub) {
+      const chips = levelChips(scope, code);
+      const cols = KINDS.map(([kind, title]) => {
+        const mine = chips.filter((c) => item(c.id).kind === kind);
+        return `<div class="col"><div class="col-h">${title}</div><div class="chips">${mine.map((c) => chipHtml(c, scope, code)).join("")}<button type="button" class="addbtn" data-act="pick" data-scope="${scope}" data-code="${esc(code)}" data-kind="${kind}" aria-label="Add ${kind === "accessory" ? "an accessory" : "a " + kind} to ${esc(name)}">+ Add</button></div></div>`;
+      }).join("");
+      return `<div class="lvl ${scope === "class" ? "class-row" : ""}" data-level="${scope}:${esc(code)}"><div class="name"><b>${esc(name)}</b><span class="code">${scope === "class" ? "Merch Class" : "Subclass"} ${esc(code)}${sub ? " · " + sub : ""}</span></div>${cols}</div>`;
+    }
+    function renderMap() {
+      const b = brandObj();
+      $("ownOnlyWrap").hidden = !b;
+      $("legend").innerHTML = b
+        ? `<span class="chip all">Every brand gets it</span><span class="chip own">Added for ${esc(b.name)}</span><span class="chip up">From ${esc(b.name)}'s class row</span><span class="chip off"><span class="t">Not for ${esc(b.name)}</span></span><span>× takes an item away for this brand only.</span>`
+        : `<span class="chip own">Set on this row</span><span class="chip up">From the class row</span><span class="chip off"><span class="t">Taken away here</span></span><span>An item on a class row reaches every subclass under it.</span>`;
+      $("brandNote").textContent = b ? `Showing what ${b.name} models are offered. Grey items come from the every-brand map; change those with Brand set to "Every brand".` : "";
+      const q = S.find.trim().toLowerCase();
+      const makes = b && S.ownOnly && b.subclasses.length ? new Set(b.subclasses) : null;
+      const textOf = (chips) => chips.map((c) => { const it = item(c.id); return `${it.name} ${it.model || ""} ${it.code || ""}`; }).join(" ").toLowerCase();
+      const html = [];
+      for (const c of D.classes) {
+        if (S.category && c.category !== S.category) continue;
+        let subs = c.subclasses.filter((s) => !makes || makes.has(s.code));
+        if (makes && !subs.length) continue;
+        const classChips = levelChips("class", c.code);
+        const classHit = !q || `${c.code} ${c.name}`.toLowerCase().includes(q) || textOf(classChips).includes(q);
+        subs = subs.filter((s) => {
+          const chips = levelChips("subclass", s.code);
+          if (S.emptyOnly && offered(chips).length) return false;
+          return classHit || `${s.code} ${s.name}`.toLowerCase().includes(q) || textOf(chips).includes(q);
+        });
+        if (!subs.length && (S.emptyOnly || !classHit)) continue;
+        html.push(`<div class="cls">${levelHtml("class", c.code, c.name, "every subclass below")}${subs.map((s) => levelHtml("subclass", s.code, s.name, "")).join("")}</div>`);
+      }
+      $("mapBody").className = ""; $("mapBody").innerHTML = html.join("") || `<p class="mut">Nothing matches.</p>`;
+      $("resetRow").hidden = !D.seeded || Boolean(S.brand);
+      $("resetBtn").textContent = S.armed === "reset" ? "Yes, reset it" : "Reset the every-brand map to the file";
+      $("resetBtn").className = S.armed === "reset" ? "danger" : "quiet";
+    }
+
+    // ---------- all items ----------
+    function usedCount(id) {
+      let n = 0;
+      for (const ids of Object.values(D.map.class)) if (ids.includes(id)) n++;
+      for (const ids of Object.values(D.map.subOwn)) if (ids.includes(id)) n++;
+      for (const B of Object.values(D.brandMap)) for (const lvl of [B.class, B.subclass]) for (const e of Object.values(lvl)) if (e.add.includes(id)) n++;
+      return n;
+    }
+    const partName = (id) => item(id).name;
+    function reqHtml(id) {
+      const groups = D.requires[id] || [], edited = D.requiresEdited.includes(id);
+      if (S.reqEdit === id) {
+        const parts = Object.values(D.items).filter((x) => x.kind !== "service" && x.source !== "product").sort((a, b) => a.name.localeCompare(b.name));
+        return `<div class="req-edit" data-req="${esc(id)}">
+          <div class="mut" style="margin-bottom:4px;">Each line is one part the service needs. Where a line lists several, the shopper gets the first and can switch to another.</div>
+          ${S.reqDraft.map((g, gi) => `<div class="g"><span class="tag">Part ${gi + 1}</span>${g.map((pid) => `<span class="chip all"><span class="t">${esc(partName(pid))}</span><button type="button" data-act="req-del" data-g="${gi}" data-id="${esc(pid)}" aria-label="Remove ${esc(partName(pid))}">×</button></span>`).join(`<span class="mut">or</span>`)}
+            <select data-act="req-add" data-g="${gi}" aria-label="Add an alternative to part ${gi + 1}"><option value="">${g.length ? "+ or…" : "Choose a part…"}</option>${parts.filter((x) => !g.includes(x.id)).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.price != null ? " · " + money(x.price) : ""}</option>`).join("")}</select></div>`).join("")}
+          <div class="g"><button type="button" class="link" data-act="req-group">+ Add another part it needs</button></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;"><button type="button" data-act="req-save">Save</button><button type="button" class="quiet" data-act="req-cancel">Cancel</button>${edited ? `<button type="button" class="quiet" data-act="req-file" title="Throw away the change made here">Use the file's rule</button>` : ""}</div>
+        </div>`;
+      }
+      return `<div class="req">${groups.length ? groups.map((g) => `<span class="grp">${g.map((pid) => esc(partName(pid))).join(` <span class="mut">or</span> `)}</span>`).join("") : `<span class="mut">Needs nothing.</span>`}
+        ${edited ? `<span class="tag">changed here</span>` : ""} <button type="button" class="link" data-act="req-edit" data-id="${esc(id)}">Edit</button></div>`;
+    }
+    function renderItems() {
+      const q = S.itemFind.trim().toLowerCase();
+      const list = Object.values(D.items).filter((x) => (!S.itemKind || x.kind === S.itemKind) && (!q || `${x.name} ${x.model || ""} ${x.code || ""} ${x.id}`.toLowerCase().includes(q)))
+        .sort((a, b) => KINDS.findIndex((k) => k[0] === a.kind) - KINDS.findIndex((k) => k[0] === b.kind) || a.name.localeCompare(b.name));
+      const byRule = new Set(D.fileRules.variants.flatMap((v) => v.installs)); // a brand or model rule in the file hands these out
+      const src = (x) => x.source === "netsuite" ? "NetSuite service item" : x.source === "part" ? "Install part" : x.source === "epass-misc" ? `ePASS misc ${x.code}` : `Product ${x.model}`;
+      $("itemsBody").innerHTML = list.length ? `<table><thead><tr><th>Item</th><th>Kind</th><th>Price</th><th>From</th><th>Given at</th><th>Needs (services)</th></tr></thead><tbody>${list.map((x) => {
+        const n = usedCount(x.id);
+        return `<tr data-item="${esc(x.id)}"><td><b>${esc(x.source === "product" ? x.model : x.name)}</b>${x.source === "product" && x.name !== x.model ? `<div class="mut">${esc(x.name)}</div>` : ""}${x.unavailable ? `<div><span class="tag warn">${esc(x.unavailable)}: not offered</span></div>` : ""}</td>
+          <td>${x.fixedKind ? `Accessory <span class="mut">(a product always is)</span>` : `<select data-act="kind" data-id="${esc(x.id)}" aria-label="Kind of ${esc(x.name)}">${KINDS.map(([k]) => `<option value="${k}"${x.kind === k ? " selected" : ""}>${KIND_WORD[k]}</option>`).join("")}</select>${x.kind !== x.defaultKind ? ` <span class="tag" title="It started as a ${x.defaultKind}">moved</span>` : ""}`}</td>
+          <td class="num">${x.price != null ? money(x.price) : `<span class="mut">${x.source === "product" ? "in cart" : "none"}</span>`}</td>
+          <td class="mut">${esc(src(x))}</td><td class="num">${n ? `${n} place${n === 1 ? "" : "s"}` : ""}${byRule.has(x.id) ? `${n ? "<br>" : ""}<span class="mut">a rule in the file</span>` : n ? "" : `<span class="mut">nowhere</span>`}</td>
+          <td>${x.kind === "service" ? reqHtml(x.id) : ""}</td></tr>`;
+      }).join("")}</tbody></table>` : `<p class="mut">Nothing matches.</p>`;
+    }
+
+    // ---------- rules in the file ----------
+    function renderRules() {
+      const R = D.fileRules, names = (ids) => ids.map((id) => item(id).name).join(", ");
+      const subName = (code) => { for (const c of D.classes) { const s = c.subclasses.find((x) => x.code === code); if (s) return `${s.code} ${s.name}`; } return code; };
+      const v = R.variants.map((x) => `<div class="rule"><b>${esc(x.label)}</b><br>In ${esc(subName(x.subclass))}: ${x.brands.length ? esc(x.brands.join(", ")) : "any brand"}${x.modelPattern ? `, model numbers matching <code>${esc(x.modelPattern)}</code>` : ""} ${x.installs.length ? `take <b>${esc(names(x.installs))}</b> in place of the subclass's main installation.` : "follow the with-panel installation."} They keep the connectors and accessories set on this page.</div>`).join("");
+      const p = R.panelPairs.length ? `<div class="rule"><b>Panel or no panel, by the model's finish</b><br>Where a subclass offers both installs of a pair, NetSuite's finish picks one: a panel-ready model gets the with-panel install, any other finish the no-panel one, and an unknown finish is offered both.<ul style="margin:6px 0 0; padding-left:18px;">${R.panelPairs.map((pair) => `<li>${esc(item(pair[0]).name)} / ${esc(item(pair[1]).name)}</li>`).join("")}</ul></div>` : "";
+      $("rulesBody").innerHTML = (v + p) || `<p class="mut">No rules in the file.</p>`;
+    }
+
+    // ---------- check a model ----------
+    async function runCheck() {
+      const model = $("checkModel").value.trim(); if (!model) return;
+      $("checkBody").innerHTML = `<p class="mut" style="margin-top:12px;">Working it out…</p>`;
+      try {
+        const r = await api(`/api/shop/addon-map/preview?model=${encodeURIComponent(model)}`);
+        const li = (x) => `<li>${esc(x.name)}${x.price != null ? ` <span class="mut">${money(x.price)}</span>` : ""}${(x.requires || []).length ? `<div class="mut">Needs: ${x.requires.map((g) => esc(g.join(" or "))).join("; ")}</div>` : ""}</li>`;
+        const col = (title, list, empty) => `<div><h4>${title}</h4>${list.length ? `<ul>${list.map(li).join("")}</ul>` : `<span class="mut">${empty}</span>`}</div>`;
+        $("checkBody").innerHTML = `<p style="margin:14px 0 0;"><b>${esc([r.brand, r.itemModel].filter(Boolean).join(" "))}</b>${r.description ? ` · ${esc(r.description)}` : ""}<br><span class="mut">${r.onFile ? esc(r.merchSubclass || "No merch subclass on file") : "Agility has no record of this model number, so it is offered nothing."}${r.servicesKey ? ` · set ${esc(r.servicesKey)}` : ""}${r.brandServicesKey ? ` · brand rows ${esc(r.brandServicesKey)}` : ""}</span></p>
+          <div class="check-out">${col("Services", r.services, "None offered.")}${col("Connectors", r.connectors, "None offered.")}${col("Accessories", [...r.accessories, ...r.products.map((m) => ({ name: `${m} (product, when in stock)` }))], "None offered.")}</div>`;
+      } catch (e) { $("checkBody").innerHTML = `<p class="status show error">${esc(e.message)}</p>`; }
+    }
+
+    // ---------- the picker ----------
+    function levelName(scope, code) { if (scope === "class") { const c = D.classes.find((x) => x.code === code); return `${code} ${c ? c.name : ""}`; } for (const c of D.classes) { const s = c.subclasses.find((x) => x.code === code); if (s) return `${code} ${s.name}`; } return code; }
+    let pickSeq = 0;
+    async function renderPick() {
+      const P = S.pick; if (!P) return;
+      const b = brandObj();
+      const word = P.kind === "accessory" ? "an accessory" : "a " + P.kind;
+      $("pickTitle").textContent = `Add ${word} to ${levelName(P.scope, P.code)}`;
+      $("pickSub").textContent = `${b ? `For ${b.name} only.` : "For every brand."} ${P.scope === "class" ? "Every subclass in the class gets it." : "This subclass only."}`;
+      const here = new Set(offered(levelChips(P.scope, P.code)).map((c) => c.id));
+      const q = $("pickFind").value.trim().toLowerCase();
+      const hit = (t) => !q || t.toLowerCase().includes(q);
+      const row = (id, name, sub, price, extra) => `<div class="pick"><div>${esc(name)}${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div><div style="display:flex; gap:10px; align-items:center;"><span class="mut">${price != null ? money(price) : ""}</span>${here.has(id) ? `<span class="tag">already here</span>` : `<button type="button" data-act="pick-add" data-id="${esc(id)}"${extra || ""}>Add</button>`}</div></div>`;
+      const mine = Object.values(D.items).filter((x) => x.kind === P.kind && x.source !== "product" && !x.unavailable && hit(`${x.name} ${x.code || ""}`)).sort((a, b) => a.name.localeCompare(b.name));
+      const known = new Set(Object.keys(D.items));
+      const misc = D.misc.filter((m) => !known.has("misc:" + m.code) && hit(`${m.description} ${m.code}`)).sort((a, b) => (b.suggestedKind === P.kind) - (a.suggestedKind === P.kind) || String(a.description).localeCompare(String(b.description))).slice(0, q ? 60 : 12);
+      let html = "";
+      if (mine.length) html += `<div class="pick-h">${P.kind === "service" ? "Services" : P.kind === "connector" ? "Connectors" : "Accessories"}</div>` + mine.map((x) => row(x.id, x.name, x.source === "epass-misc" ? `ePASS misc ${x.code}` : "", x.price)).join("");
+      if (misc.length) html += `<div class="pick-h">ePASS misc charges not used yet (added as ${word})</div>` + misc.map((m) => row("misc:" + m.code, m.description || m.code, `ePASS misc ${m.code}${m.typeName ? " · " + m.typeName : ""}`, m.list)).join("");
+      if (!mine.length && !misc.length && P.kind !== "accessory") html += `<p class="mut" style="margin:12px 0;">Nothing matches. An item filed under another kind can be moved on the All items tab.</p>`;
+      $("pickBody").innerHTML = html + (P.kind === "accessory" ? `<div class="pick-h">Products by model number</div><div id="pickProducts" class="mut" style="padding:6px 0;">Looking…</div>` : "");
+      if (P.kind !== "accessory") return;
+      const mineSeq = ++pickSeq;
+      try {
+        const r = await api(`/api/shop/addon-map/products?brand=${encodeURIComponent(b ? b.name : "")}&q=${encodeURIComponent($("pickFind").value.trim())}`);
+        if (mineSeq !== pickSeq || !S.pick) return;
+        $("pickProducts").className = ""; $("pickProducts").innerHTML = r.products.length
+          ? r.products.map((p) => row("model:" + p.key, `${p.model}${p.description ? " · " + p.description : ""}`, `${p.brand}${p.subclass ? " · " + p.subclass : ""} · ${p.available ? p.available + " in stock" : "none in stock"}`, p.price, ` data-label="${esc(p.model)}"`)).join("") + (r.more ? `<p class="mut">${r.more} more: narrow the search.</p>` : "")
+          : `<p class="mut" style="margin:6px 0;">${q ? "No model matches." : b ? `Type a model number, or part of a description, to find a product. ${esc(b.name)}'s own accessory models show here when it has any.` : "Type a model number, or part of a description, to find a product."}</p>`;
+      } catch { if (mineSeq === pickSeq && $("pickProducts")) $("pickProducts").textContent = "The product search is unavailable right now."; }
+    }
+    function openPick(scope, code, kind) { S.pick = { scope, code, kind }; $("pickFind").value = ""; $("pickOverlay").classList.add("show"); renderPick(); $("pickFind").focus(); }
+    function closePick() { S.pick = null; $("pickOverlay").classList.remove("show"); }
+
+    // ---------- changes ----------
+    function adopt(d) {
+      D = d;
+      for (const c of D.classes) for (const s of c.subclasses) clsOfSub[s.code] = c.code;
+      $("lastChange").textContent = D.lastChange ? `Last change ${new Date(D.lastChange.at).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${D.lastChange.by ? " by " + D.lastChange.by : ""}.` : (D.seeded ? "" : "Nothing has been changed here yet: the shop is running on the map in the file.");
+    }
+    function render() {
+      for (const [tab, id] of [["map", "tabMap"], ["items", "tabItems"], ["check", "tabCheck"], ["rules", "tabRules"]]) $(id).hidden = S.tab !== tab;
+      document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === S.tab)));
+      if (S.tab === "map") renderMap(); else if (S.tab === "items") renderItems(); else if (S.tab === "rules") renderRules();
+    }
+    let saving = false;
+    async function change(body, done) {
+      if (saving) return; saving = true; setStatus("");
+      try { adopt(await post(body)); setStatus(done || "Saved. It is live on the shop.", "ok"); }
+      catch (e) { setStatus(e.message || "That change couldn't be saved.", "error"); }
+      saving = false; S.armed = ""; render(); if (S.pick) renderPick();
+    }
+    const brandFields = () => { const b = brandObj(); return b ? { brand: b.name, brandName: b.name } : {}; };
+
+    document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (!b) return; S.tab = b.dataset.tab; S.reqEdit = ""; render(); });
+    $("brand").addEventListener("change", (e) => { S.brand = e.target.value; S.armed = ""; render(); });
+    $("category").addEventListener("change", (e) => { S.category = e.target.value; render(); });
+    $("find").addEventListener("input", (e) => { S.find = e.target.value; renderMap(); });
+    $("ownOnly").addEventListener("change", (e) => { S.ownOnly = e.target.checked; renderMap(); });
+    $("emptyOnly").addEventListener("change", (e) => { S.emptyOnly = e.target.checked; renderMap(); });
+    $("itemKind").addEventListener("change", (e) => { S.itemKind = e.target.value; renderItems(); });
+    $("itemFind").addEventListener("input", (e) => { S.itemFind = e.target.value; renderItems(); });
+    $("checkForm").addEventListener("submit", (e) => { e.preventDefault(); runCheck(); });
+    $("pickClose").addEventListener("click", closePick);
+    $("pickOverlay").addEventListener("click", (e) => { if (e.target === $("pickOverlay")) closePick(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.pick) closePick(); });
+    let pickTimer = 0; $("pickFind").addEventListener("input", () => { clearTimeout(pickTimer); pickTimer = setTimeout(renderPick, 180); });
+    $("pickBody").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act=pick-add]"); if (!b || !S.pick) return;
+      const id = b.dataset.id, P = S.pick;
+      change({ op: "assign", ...brandFields(), scope: P.scope, code: P.code, itemId: id, ...(id.startsWith("misc:") ? { kind: P.kind } : {}), ...(b.dataset.label ? { label: b.dataset.label } : {}) }, `Added to ${levelName(P.scope, P.code)}.`);
+    });
+    $("resetBtn").addEventListener("click", () => { if (S.armed !== "reset") { S.armed = "reset"; return renderMap(); } change({ op: "reset" }, "The every-brand map is back to the file."); });
+    $("mapBody").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      const { act, scope, code, id, how, kind } = b.dataset;
+      if (act === "pick") return openPick(scope, code, kind);
+      if (act === "restore") return change({ op: "restore", ...brandFields(), scope, code, itemId: id }, "Put back.");
+      if (act === "remove") {
+        // taking an item off a whole class (every brand) reaches every subclass: ask once, on the button itself
+        const key = `${scope}:${code}:${id}`;
+        if (scope === "class" && how === "own" && !S.brand && S.armed !== key) { S.armed = key; b.textContent = "Remove from every subclass?"; b.style.cssText = "width:auto; height:auto; padding:2px 9px; border-radius:999px; background:#dc2626; color:#fff; font-size:12px;"; return; }
+        return change({ op: "remove", ...brandFields(), scope, code, itemId: id }, how === "own" ? "Removed." : "Taken away here.");
+      }
+    });
+    $("itemsBody").addEventListener("change", (e) => {
+      const el = e.target;
+      if (el.dataset.act === "kind") return change({ op: "kind", itemId: el.dataset.id, kind: el.value }, `${item(el.dataset.id).name} is now ${el.value === "accessory" ? "an accessory" : "a " + el.value}, everywhere it is given.`);
+      if (el.dataset.act === "req-add" && el.value) { S.reqDraft[Number(el.dataset.g)].push(el.value); renderItems(); }
+    });
+    $("itemsBody").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      const act = b.dataset.act;
+      if (act === "req-edit") { S.reqEdit = b.dataset.id; S.reqDraft = (D.requires[b.dataset.id] || []).map((g) => [...g]); if (!S.reqDraft.length) S.reqDraft = [[]]; return renderItems(); }
+      if (act === "req-cancel") { S.reqEdit = ""; return renderItems(); }
+      if (act === "req-group") { S.reqDraft.push([]); return renderItems(); }
+      if (act === "req-del") { const g = S.reqDraft[Number(b.dataset.g)]; g.splice(g.indexOf(b.dataset.id), 1); return renderItems(); }
+      if (act === "req-save") { const id = S.reqEdit; S.reqEdit = ""; return change({ op: "requires", installId: id, groups: S.reqDraft.filter((g) => g.length) }, "Saved. The shop adds those parts when the service is picked."); }
+      if (act === "req-file") { const id = S.reqEdit; S.reqEdit = ""; return change({ op: "requires", installId: id, groups: null }, "Back to the file's rule."); }
+    });
+
+    (async () => {
+      try {
+        adopt(await api("/api/shop/addon-map"));
+        $("brand").innerHTML = `<option value="">Every brand</option>` + D.brands.map((b) => `<option value="${esc(b.key)}">${esc(b.name)}${b.assigned ? ` (${b.assigned})` : ""}</option>`).join("");
+        $("category").innerHTML = `<option value="">All categories</option>` + D.categories.map((c) => `<option value="${esc(c.code)}">${esc(c.code)} ${esc(c.name)}</option>`).join("");
+        render();
+      } catch (e) { $("mapBody").textContent = ""; setStatus(e.status === 403 ? "This page needs the Online Shop Orders grant." : e.message || "Unable to load.", "error"); }
+    })();
+  </script>
+</body>
+</html>

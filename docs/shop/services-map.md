@@ -1,45 +1,70 @@
-# Installs & accessories by merch class
+# Services, connectors and accessories
 
-*Added 11/10. Which installs and install accessories the shop and the website offer with a product is set on Online Shop Orders — no file edit, no deploy.*
+*12/1. Andrew: "We want to own accessory and service relationships in Agility too with the ability to change which items are associated in the categories … by brand, by merch class or subclass 'services' which are the installation or labor component related, 'connectors' which are the generic and unbranded accessories that are required for connection, and then the 'accessories' that are either generic or branded and they can be related to any intersection of brand and class or subclass."*
+
+*This replaces the two sections added to Online Shop Orders on 11/10 (Installs & accessories by merch class, and by brand). Nothing they held was lost: the new page reads and writes the same two tables.*
 
 ## Where
 
-Online Shop Orders → **Installs & accessories by merch class** (`shop-orders.html#services`). Pick a **Merch Category** (15 Kitchen Appliances, 18 Appliance Cabinetry, 25 Laundry Appliances, 35 Plumbing, 85 Outdoor Living), or search for a class, subclass or item. Each Merch Class is a block: the class row on top, its subclasses underneath.
+**Services, Connectors & Accessories** (`shop-services.html`), in the menu under Sales and linked from Online Shop Orders. Anyone with the Online Shop Orders grant can open it; no new grant is needed. An address saved to the old sections (`shop-orders.html#services`, `#brands`) opens it.
 
-- **+ Assign to whole class** — every subclass in the class gets the item.
-- **+ Assign** on a subclass — that subclass only.
-- **✕ on an outlined chip** (an item that comes from the class) — drops it for that one subclass; it stays as a struck-through chip with **↺** to take it back.
-- **✕ on a filled chip** — removes the assignment (on a class row it asks first, since it affects every subclass).
-- *Only subclasses with nothing offered* lists what has no setup prompt at all.
+What is set here is what the Express shop's *Complete the setup* prompt offers, what the checkout page offers, and what `/api/shop/services` gives wilsonappliance.com. Every change is live at once, with no file edit and no deploy, and is on the audit record (`shop_addon_map_changed`).
 
-What can be assigned: the **NetSuite service items** (the 62 installs) and **install accessories** (11) already in `data/shop-addons.json`, and any **ePASS misc charge** in the feed that is active and has a list price. A misc charge is offered at its ePASS list price with its ePASS tax flags, as an *accessory* or an *install service* (chosen when assigning; the picker guesses from the description and labor minutes). If ePASS later marks it obsolete or it loses its price, the shop stops offering it and the chip is outlined red here.
+## Three kinds
+
+| Kind | What it is | On the shop |
+|---|---|---|
+| **Service** | The installation or labor. | *Installation services*. Counts as the installation: it replaces the "Uncrate, set in place" line and is what installation promo codes take from. |
+| **Connector** | A generic, unbranded part the connection needs: a cord, hoses, a kit. A service can require one. | *Required Install Accessories*. |
+| **Accessory** | Anything else that goes with the product, generic or branded. A product sold by model number is always one. | *Accessories* (for every brand) or *Made for your {brand}* (one brand's own). Never required. |
+
+The kind belongs to the item, not to where it is given. To begin with the 62 NetSuite service items are services and the 11 install parts are connectors; nothing is an accessory until something is filed as one.
+
+## The four tabs
+
+**By class and brand.** One block per Merch Class: the class row on top, its subclasses under it, and a column for each kind.
+
+- **Brand: Every brand.** An item on the class row reaches every subclass under it. On a subclass row, **+ Add** gives an item to that subclass only; **×** on an item that comes from the class row takes it away for that one subclass (it stays, struck through, with **↺** to put it back); **×** on the subclass's own item removes it. Removing an item from a class row asks once, on the button, because it reaches every subclass.
+- **Brand: one brand.** The same rows, showing what that brand's models are offered. Grey items are what every brand gets; **×** on one takes it away for this brand only. **+ Add** gives the brand an item of its own, at its class (all of the brand's subclasses there) or at one subclass. *Only what this brand makes* trims the page to the subclasses the brand has models in.
+- **+ Add** opens a picker for that column's kind: the items already of that kind, ePASS misc charges not used yet (added as that kind), and, for accessories, any product by model number.
+
+**All items.** Every item with its kind, price, where it comes from and how many places it is given. Change the kind in the list and the item moves everywhere it is given. For a service, **Edit** sets the parts it can't happen without: each line is one part; a line with several means "one of these", and the shopper gets the first and can switch. *Use the file's rule* throws the change away.
+
+**Check a model.** Type a model number to see exactly what a shopper is offered with it, worked out by the same code the checkout runs. Use it after a change.
+
+**Rules set in the file.** Three brand and model rules and the panel / no-panel pairs still live in `data/shop-addons.json` and apply on top. They are shown in words and are not edited here:
+
+- Bosch models starting `SHV` / `SGV` are panel-ready and take the with-panel dishwasher install.
+- Fisher & Paykel `DD…` models take the DishDrawer install.
+- Cove, Miele, Gaggenau and Thermador dishwashers take the pro dishwasher install.
+- Where a subclass offers both a no-panel and a with-panel install, NetSuite's finish picks one.
 
 ## How it resolves
 
-`effective(subclass) = class items − the subclass's drops + the subclass's own`, listed in the order assigned. That set is what the shop's *Complete the setup* prompt shows and what `/api/shop/services` `byKey` returns to the website for every model in the subclass. On top of it, unchanged:
+```
+every brand:  set(subclass) = class row  −  taken away on the subclass  +  the subclass's own
+one brand:    offered(model) = set(subclass)  −  taken away for the brand (its class row or its subclass row)
+                             + the brand's class row (unless taken away on its subclass row)  +  the brand's subclass row
+then:         the file's brand / model rule swaps the main installation, and the finish picks panel or no panel
+```
 
-- **Finish** — where a set has both a no-panel and a with-panel install, NetSuite's finish picks one (`…-std` / `…-panel`).
-- **Brand exceptions** (`variants` in the file) — DishDrawers and the pro-dishwasher brands swap the main install for their own; they keep anything added to the subclass here (a haul-away assigned to Dishwasher reaches a Miele too) and follow its accessories.
-- **Required pairings** (`requires` in the file) — which accessory an install can't happen without.
+Each item then lands in the list its kind says. A service's required parts are the file's unless the service was edited on All items.
+
+An ePASS misc charge is offered at its ePASS list price with its ePASS tax flag, for as long as ePASS has it active with a price; if it goes obsolete or loses its price the shop stops offering it and its chip is outlined in red. A product by model number is offered on the shop only while a sealed unit is in stock; the website's list carries it either way.
 
 ## Storage
 
-`shop_service_map (scope, code, item_id, mode, kind, updated_by, updated_at, seq)` — `scope` class / subclass, `mode` add / exclude, `item_id` an add-on id or `misc:<ePASS code>` (`lib/shop-service-map.js`). Until the first edit the table is empty and the shop runs on the file exactly as before. The first edit copies the file's map into the table (an item every subclass of a class already had becomes one class row) and from then on the table is the map; `loadShopData()` lays it over the file (`overlayAddons`). **Reset to defaults** empties the table. Every change and reset is audited (`shop_service_map_changed`, `shop_service_map_reset`). If the database can't be read, the shop falls back to the file rather than offering nothing.
+| Table | Holds |
+|---|---|
+| `shop_service_map (scope, code, item_id, mode, kind, label, …)` | The every-brand map: `scope` class / subclass, `mode` add / exclude. `item_id` is an add-on id, `misc:<ePASS code>` or, since 12/1, `model:<MODELKEY>` (`label` keeps the model number as written). Empty until the first change, which copies the file's map in. |
+| `shop_brand_service_map (brand_key, scope, code, item_id, mode, …)` | A brand's rows. `mode` is new (12/1): `exclude` means that brand does not get the item there. |
+| `shop_addon_kinds (item_id, kind)` | An item's kind once it has been changed: service / connector / accessory. |
+| `shop_service_requires (install_id, groups)` | A service's required parts once edited: `[[id, …], …]`, one of each group. Replaces the file's entry for that service. |
 
-Routes (behind the Shop Orders grant): `GET /api/shop/service-map`, `POST /api/shop/service-map` `{ scope, code, itemId, action: "add" | "remove", kind? }`, `POST /api/shop/service-map/reset`.
+`loadShopData()` lays them over the file in that order (`overlayAddons`, `overlayBrandLayer`, `finishAddons` in `lib/shop-service-map.js`). With no rows in the two new tables and no `exclude` rows, the shop's data is what it was before 12/1 plus an empty `accessories` list; that was checked answer for answer against the previous version. If the database can't be read the shop falls back to the file.
 
-## Layer two — by brand, down to the subclass
+Routes, behind the Online Shop Orders grant: `GET /api/shop/addon-map`; `POST /api/shop/addon-map` with `{ op: "assign" | "remove" | "restore", brand?, scope, code, itemId, kind?, label? }`, `{ op: "kind", itemId, kind }`, `{ op: "requires", installId, groups | null }` or `{ op: "reset" }` (the every-brand map back to the file); `GET /api/shop/addon-map/products?brand=&q=`; `GET /api/shop/addon-map/preview?model=`. They are deliberately not under `/api/shop/services`, which is public. The first editors' routes (`/api/shop/service-map`, `/api/shop/brand-map`) still answer for a page left open from before.
 
-Online Shop Orders → **Installs & accessories by brand** (`shop-orders.html#brands`). A second, independent layer: pick a **brand**, then add to one of its **Merch Classes** (every subclass, that brand only) or to a single **Subclass**. It only *adds* to what the class map gives — it never removes anything — so the two can be edited without thinking about each other.
+## For the website
 
-```
-offered(unit) = class map(subclass)  +  brand(brand, class)  +  brand(brand, subclass)
-```
-
-What can be added here, beyond service items and ePASS misc charges: an **accessory product by model number** — the LG pedestal and stacking kit with LG front-load washers, a maker's detergent with its dishwashers. The picker opens on the brand's own accessory-class models (pedestals, kits, panels, detergents, trim kits) with what's in stock first; searching finds any model in the NetSuite catalog, another maker's included (Affresh with Whirlpool washers). *Only what this brand makes* trims the list to the subclasses the brand has models in.
-
-**On the shop.** Brand installs join the install list; brand accessories and products appear in their own group, *Made for your LG*. A product is offered only while a **sealed unit is in stock** and priced; ticking it puts that unit in the cart as its own line (its price is an in-cart reveal like any unit's, fetched when the prompt opens). Out of stock, it simply isn't offered. Accessory products are carried in the catalog for this purpose even though accessory classes aren't on the storefront grid (`gridHidden`): they can be held, priced and ordered, they never show as tiles, they don't count toward "models in stock", and they get no *Uncrate, set in place* line. Their price is the ePASS RETAIL price or the override on the Express Assortment Catalog page, where they are listed as *accessory — sold from the setup prompt, not the grid*.
-
-**For the website.** The mapping is data whether or not the product can be bought today. `/api/shop/services` adds `addons.byBrand` — keyed by `brandServicesKey` (`"LG|2112"`), each `{ installs, connectors, products: [model numbers] }` — and `addons.products`, `model → { brand, description, inStock, available, inquireOnly }` for every product named. The stock lookup and handoff lines return each model's `brandServicesKey` (blank when the brand adds nothing). The site's cart shows `byKey[servicesKey]` plus `byBrand[brandServicesKey]`; an in-stock product goes down the purchase path (price and `addUrl` from the stock lookup, like any model), an out-of-stock one down the quote path.
-
-**Storage.** `shop_brand_service_map (brand_key, brand_name, scope, code, item_id, kind, label, …, seq)`; `item_id` is an add-on id, `misc:<code>` or `model:<MODELKEY>` (`label` keeps the model number as written). `loadShopData()` lays it over the add-on data after the class map (`overlayBrandLayer` → `addons.byBrand`, `addons.accessoryModels`). Routes behind the Shop Orders grant: `GET /api/shop/brand-map`, `POST /api/shop/brand-map` `{ brand, brandName, scope, code, itemId, action, kind?, label? }`, `GET /api/shop/brand-map/products?brand=&q=`. Changes are audited (`shop_brand_map_changed`).
+`/api/shop/services` gained `addons.accessories`, an `accessories` array (and sometimes `products`) on every `byKey` entry, and `accessories` and `exclude` on every `byBrand` entry. See `website-integration.md` sections 2b and 2c.

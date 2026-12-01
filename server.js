@@ -297,7 +297,8 @@ import { VENDORS as PO_ETA_VENDORS, FIELDS as PO_ETA_FIELDS, readVendorWorkbook,
 import { buildCatalogCheck, catalogCheckCsv, CATALOG_ISSUES } from "./lib/catalog-check.js";
 import { getCatalog, resolveModel, supplierLabel, shopBucketFor, shopAccessoryBucketFor, invalidateCatalog } from "./lib/catalog-resolver.js";
 import { listServiceMapRows, isSeeded as serviceMapSeeded, isMiscId, overlayAddons, serviceMapView, applyServiceMapOp, resetServiceMap,
-  listBrandMapRows, overlayBrandLayer, brandMapView, applyBrandMapOp, brandServicesKey, brandKeyOf } from "./lib/shop-service-map.js";
+  listBrandMapRows, overlayBrandLayer, brandMapView, applyBrandMapOp, brandServicesKey, brandKeyOf,
+  listAddonKinds, listServiceRequires, setAddonKind, setServiceRequires, finishAddons, applyAddonMapOp, addonMapView } from "./lib/shop-service-map.js";
 import { MERCH_SUBCLASSES, SUBCLASS_BY_EPASS_PROD, merchSubclassFor, merchClassFor, merchSubclassLabel, merchClassName, merchSubclassName, addonsBySubclass, buildAddonIndex, servicesKeyFor, panelReadyFor, isUnknownFinish } from "./lib/merch-classes.js";
 import { getInventoryIndex, searchInventory, inventoryModelDetail, invalidateInventoryIndex, UNIT_STATUS as INVENTORY_UNIT_STATUS, LIKELY_AVAILABLE_DAYS } from "./lib/inventory-lookup.js";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, READINESS_ITEMS, getProjectSettings, saveProjectSettings, syncProjectsFromFeed, listProjects, getProject, getProjectByToken, updateProject, addProjectNote, saveProjectReadiness, setProjectGeo } from "./lib/projects-postgres.js";
@@ -742,7 +743,7 @@ const FIRST_PARTY_HOSTS = new Set([DASHBOARD_HOST, ...DASHBOARD_HOST_ALIASES, SE
 // things cross-origin: the stock lookup and the cart handoff. Nothing else.
 const SHOP_PARTNER_ORIGINS = new Set(String(process.env.SHOP_PARTNER_ORIGINS || "wilsonappliance.com,www.wilsonappliance.com,wilsonappliancetestsite.netlify.app")
   .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
-const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services)(\/|$)/;
+const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability)(\/|$)/;
 app.use(cors((req, cb) => {
   const origin = req.headers.origin;
   if (!origin) return cb(null, { origin: true }); // same-origin / non-browser
@@ -856,6 +857,7 @@ const SHOP_PUBLIC_PATHS = new Set([
   "/shop-home.html",
   "/about", // About Wilson (11/20): the history, Why Wilson, reviews, visit
   "/terms", // Terms & Conditions (11/27): the terms a client signs, to read; where the return policy is stated
+  "/checkout", // the standalone checkout (11/30): a cart handed over by wilsonappliance.com, and nothing else on the page
   "/trade-partner", // Trade Partner registration (11/27): unlisted - no page links to it, it is not in the sitemap, and it is sent noindex
   "/public-shell.css",
   "/fonts/roboto-latin-wght-normal.woff2",
@@ -881,7 +883,10 @@ const SHOP_PUBLIC_API_PREFIXES = [
   "/api/trade-partner/", // the registration page's two calls: the program's rules, and filing a registration
   "/api/shop/reviews-summary", // the review rating the shop header shows (data/about-wilson.json, 11/20)
   "/api/shop/stock", // the public website's "in stock at Wilson?" lookup (CORS-allowed partner origins)
+  "/api/shop/availability", // what a ZIP can do: area, delivery fee, the days on offer (the website's delivery and pickup flags, 12/1)
   "/api/shop/handoff", // website -> shop cart handoff (POST makes a token, GET reads it)
+  "/api/shop/checkout", // the standalone checkout's one call: the cart worked out, priced and scheduled (11/30)
+  "/api/shop/submit-quote", // a cart of nothing but special-order lines, sent as a pricing request. It was missing here (found 11/30), so the shop's "Request pricing" answered "Authentication required."
   "/api/shop/quote-request", // website quote cart -> DIBS lead
   "/api/shop/services", // installation, connectors, delivery prices for the website's cart (Wilson's own prices, no ZIP needed)
   "/api/config",
@@ -1025,6 +1030,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/target-builder.html",
   "/shop-orders.html",
   "/shop-catalog.html",
+  "/shop-services.html", // Services, Connectors & Accessories (12/1): what goes with each kind of product, at every level
   "/shopper-profiles.html",
   "/dispatch.html",
   "/driver.html",
@@ -1136,6 +1142,7 @@ const JOB_CODE_PRESETS = {
       "/secret-menu.html",
       "/shop-orders.html",
       "/shop-catalog.html",
+      "/shop-services.html",
       "/spec-packages.html",
       "/event-rsvps.html",
       "/dashboard.html",
@@ -1295,6 +1302,7 @@ const PAGE_LABELS = {
   "/target-builder.html": "Target Builder",
   "/shop-orders.html": "Online Shop Orders",
   "/shop-catalog.html": "Express Assortment Catalog",
+  "/shop-services.html": "Services, Connectors & Accessories",
   "/shopper-profiles.html": "Shopper Profiles",
   "/dispatch.html": "Delivery Dispatch",
   "/driver.html": "Driver Run Sheet",
@@ -1458,6 +1466,7 @@ const PAGE_CATEGORIES = [
       "/inventory-lookup.html",
       "/shop-orders.html",
       "/shop-catalog.html",
+      "/shop-services.html",
       "/promo-builder.html",
       "/sales-order-health.html",
       "/sales-order-detail.html",
@@ -1721,6 +1730,7 @@ function buildSessionUser(user) {
 const PAGE_IMPLIED_BY = {
   "/closed-estimates.html": "/service-estimates.html",
   "/shop-catalog.html": "/shop-orders.html",
+  "/shop-services.html": "/shop-orders.html", // the editor that used to be two sections of Online Shop Orders
   "/site-walk.html": "/site-walk-office.html", // the phone page and the packet ride the Site Walks grant
   "/site-walk-report.html": "/site-walk-office.html",
   "/clearance.html": "/inventory-lookup.html" // retired 11/11 — the address forwards to Inventory Lookup, so that grant is what it takes to follow it
@@ -7674,6 +7684,10 @@ const SHOP_PICKUP_OFFER = {
   note: "Free — skip the delivery fee. We'll follow up through your preferred contact method to confirm your order is ready."
 };
 const SHOP_PICKUP_LATER_NOTE = "Clearance and outlet items must be picked up within 30 days.";
+// An order with a special-order line on it (the standalone checkout, 11/30) is delivered together, on a day a
+// consultant sets once everything has arrived.
+const SHOP_TOGETHER_NOTE = "Part of this order is on its way to us. A Wilson consultant will reach you by your preferred contact method to schedule one delivery once everything has arrived.";
+const SHOP_TOGETHER_PICKUP_NOTE = "Part of this order is on its way to us. We will reach you by your preferred contact method when everything is ready to pick up.";
 
 // ---- Closed days (Andrew 11/23: "Right now users can 'schedule' for thanksgiving day") ----
 // The days Wilson is closed: the company's paid holidays from the Time Off
@@ -7907,6 +7921,13 @@ async function loadShopData() {
       value.addons = overlayBrandLayer(value.addons, brandRows, misc);
     }
   } catch (err) { console.warn("Brand services map unreadable — brand layer skipped:", err.message); }
+  // Three kinds (12/1): every item goes in the list its kind says (service / connector / accessory), and the
+  // edited "can't happen without" rules replace the file's. With nothing changed this only adds an empty
+  // accessories list.
+  try {
+    const [kinds, requires] = await Promise.all([listAddonKinds(), listServiceRequires()]);
+    value.addons = finishAddons(value.addons, { kinds, requires });
+  } catch (err) { console.warn("Add-on kinds unreadable — using each item's own:", err.message); value.addons = finishAddons(value.addons); }
   shopDataCache = { at: Date.now(), value };
   return value;
 }
@@ -8672,7 +8693,7 @@ async function computeShopCatalogFresh() {
 
 function shopAddonById(addons) {
   const map = new Map();
-  for (const a of [...(addons.connectors || []), ...(addons.installs || [])]) {
+  for (const a of [...(addons.connectors || []), ...(addons.accessories || []), ...(addons.installs || [])]) {
     map.set(a.id, a);
   }
   return map;
@@ -8700,7 +8721,12 @@ const SHOP_UNCRATE_LINE = { id: "uncrate-set-in-place", name: "Uncrate, set in p
   description: "Appliance's exterior packaging may be removed and the product inspected. No interior packaging removed and no installation included" };
 // `promo` is a resolved promo-code record (lib/shop-promos-postgres) that
 // has already passed promoBlockReason for this shopper, or null.
-function priceShopCart(catalog, cart, fulfillment, promo = null) {
+// `extra` is the standalone checkout's (11/30), and the Express shop never sends it:
+//   special  special-order lines a card is taken for, already priced by the server (shopResolveCheckout):
+//            [{ key, model, shown, brand, description, qty, price }]. With any of them the order has no day:
+//            a consultant schedules one delivery (or says when to pick up) once everything has arrived.
+//   preview  a day not picked yet is not an error; the cart is priced and delivery comes back `needsDate`.
+function priceShopCart(catalog, cart, fulfillment, promo = null, extra = null) {
   const itemById = new Map(catalog.items.map((i) => [i.id, i]));
   const addonMap = shopAddonById(catalog.addons);
 
@@ -8710,7 +8736,8 @@ function priceShopCart(catalog, cart, fulfillment, promo = null) {
     if (!item || item.noPrice) return { unavailable: String(rawId) };
     items.push(item);
   }
-  if (!items.length) return { empty: true };
+  const special = Array.isArray(extra?.special) ? extra.special : [];
+  if (!items.length && !special.length) return { empty: true };
 
   // Every add-on belongs to the appliance it was picked for (itemId from the
   // page, 9/26); older carts without ties price the same, just unattributed.
@@ -8720,20 +8747,24 @@ function priceShopCart(catalog, cart, fulfillment, promo = null) {
     if (!addon) continue;
     const qty = Math.max(1, Math.min(20, Math.round(Number(raw?.qty) || 1)));
     const forItem = raw?.itemId != null && itemById.has(String(raw.itemId)) && items.some((i) => i.id === String(raw.itemId)) ? itemById.get(String(raw.itemId)) : null;
+    const forSpecial = !forItem && raw?.specialKey != null ? special.find((sp) => sp.key === String(raw.specialKey)) : null;
     addons.push({ id: addon.id, name: addon.name, type: addon.type, price: addon.price, qty, taxable: addon.taxable !== false,
-      ...(forItem ? { forItemId: forItem.id, forModel: forItem.model } : {}) });
+      ...(forItem ? { forItemId: forItem.id, forModel: forItem.model } : forSpecial ? { forSpecial: forSpecial.key, forModel: forSpecial.model } : {}) });
   }
   // Delivered appliances with no installation get "Uncrate, set in place" at
   // $0, so the order (and the warehouse) say what will happen at the door.
   if (fulfillment?.method !== "pickup") {
-    const tied = addons.some((a) => a.forItemId);
+    const tied = addons.some((a) => a.forItemId || a.forSpecial);
+    for (const sp of special) {
+      if (!addons.some((a) => a.type === "install" && a.forSpecial === sp.key)) addons.push({ ...SHOP_UNCRATE_LINE, qty: 1, taxable: false, forSpecial: sp.key, forModel: sp.model });
+    }
     for (const item of items) {
       const hasInstall = tied ? addons.some((a) => a.type === "install" && a.forItemId === item.id) : addons.some((a) => a.type === "install");
       if (!hasInstall && !item.gridHidden) addons.push({ ...SHOP_UNCRATE_LINE, qty: 1, taxable: false, forItemId: item.id, forModel: item.model }); // an accessory product (pedestal, kit, detergent) isn't uncrated and set in place
     }
   }
 
-  const itemsTotal = items.reduce((s, i) => s + i.price, 0);
+  const itemsTotal = items.reduce((s, i) => s + i.price, 0) + special.reduce((s, sp) => s + sp.price * sp.qty, 0);
   const addonsTotal = addons.reduce((s, a) => s + a.price * a.qty, 0);
 
   // Fulfillment: customer pickup skips scheduling and the delivery fee;
@@ -8742,18 +8773,25 @@ function priceShopCart(catalog, cart, fulfillment, promo = null) {
   let delivery;
   if (method === "pickup") {
     const requested = String(fulfillment?.date || "").trim();
-    if (requested === "later") {
+    if (special.length) {
+      // something is still on its way: no day to pick, and Wilson says when it is all ready
+      delivery = { ...SHOP_PICKUP_OFFER, later: true, together: true, pickupNote: SHOP_TOGETHER_PICKUP_NOTE };
+    } else if (requested === "later") {
       delivery = { ...SHOP_PICKUP_OFFER, later: true, pickupNote: SHOP_PICKUP_LATER_NOTE };
     } else {
       const choice = shopPickupDateChoices().find((c) => c.date === requested);
-      if (!choice) return { badSchedule: true };
-      delivery = { ...SHOP_PICKUP_OFFER, date: choice.date, dateLabel: choice.label };
+      if (!choice && !extra?.preview) return { badSchedule: true };
+      delivery = choice ? { ...SHOP_PICKUP_OFFER, date: choice.date, dateLabel: choice.label } : { ...SHOP_PICKUP_OFFER, date: null, dateLabel: "", needsDate: true };
     }
   } else if (shopDeliveryArea(fulfillment?.zip).area === "extended") {
     // The wider delivery area (Andrew 11/19): that ZIP's fee, and no day to pick - Wilson calls to schedule it,
     // and Shop Orders flags the order to schedule by hand. `fulfillment.zip` is the saved address's (shopFulfillmentFor).
     const zip = shopDeliveryArea(fulfillment.zip).zip;
     delivery = { ...SHOP_DELIVERY_OFFER, price: shopDeliveryFeeFor(zip), method: "delivery", date: null, dateLabel: "", zip, area: "extended", manualSchedule: true, scheduleNote: SHOP_CALL_TO_SCHEDULE_NOTE };
+  } else if (special.length) {
+    // Deliver together (Andrew 11/30): with a special-order line on the order nobody picks a day online.
+    const zip = cleanShopZip(String(fulfillment?.zip || "").slice(0, 5));
+    delivery = { ...SHOP_DELIVERY_OFFER, price: shopDeliveryFeeFor(fulfillment?.zip), method: "delivery", date: null, dateLabel: "", ...(zip ? { zip, area: shopDeliveryArea(zip).area } : {}), manualSchedule: true, together: true, scheduleNote: SHOP_TOGETHER_NOTE };
   } else {
     const requestedDate = String(fulfillment?.date || "").trim();
     // Express carts (all units installable by the warehouse team) choose
@@ -8763,8 +8801,8 @@ function priceShopCart(catalog, cart, fulfillment, promo = null) {
     const expressCart = items.every((i) => shopItemExpressEligible(i, catalog.express));
     const dateChoices = expressCart ? shopExpressDateChoices(catalog.express) : shopDeliveryDateChoices();
     const choice = dateChoices.find((c) => c.date === requestedDate);
-    if (!choice) return { badSchedule: true };
-    delivery = {
+    if (!choice && !extra?.preview) return { badSchedule: true };
+    delivery = !choice ? { ...SHOP_DELIVERY_OFFER, price: shopDeliveryFeeFor(fulfillment?.zip), method: "delivery", date: null, dateLabel: "", needsDate: true, ...(expressCart ? { express: true } : {}) } : {
       ...SHOP_DELIVERY_OFFER, price: shopDeliveryFeeFor(fulfillment?.zip), method: "delivery", date: choice.date, dateLabel: choice.label,
       ...(cleanShopZip(String(fulfillment?.zip || "").slice(0, 5)) ? { zip: cleanShopZip(String(fulfillment.zip).slice(0, 5)), area: shopDeliveryArea(fulfillment.zip).area } : {}),
       scheduleNote: choice.sameDay ? "Same-day: our warehouse team will call to coordinate arrival today." : SHOP_SCHEDULE_NOTE,
@@ -8797,6 +8835,7 @@ function priceShopCart(catalog, cart, fulfillment, promo = null) {
 
   return {
     items,
+    special,
     addons,
     delivery,
     promo: promo ? { ...publicPromo(promo), id: promo.id, discount } : null,
@@ -8807,7 +8846,7 @@ function priceShopCart(catalog, cart, fulfillment, promo = null) {
       ...(promo ? { discount, promo: { code: promo.code, description: promo.description, kind: promo.kind, value: promo.value } } : {}),
       fulfillment: method,
       deliveryDate: delivery.date || null,
-      ...(delivery.manualSchedule ? { deliverySchedule: "call" } : {}),
+      ...(delivery.manualSchedule ? { deliverySchedule: delivery.together ? "together" : "call" } : {}),
       taxRate: SHOP_TAX_RATE,
       tax,
       total,
@@ -9393,6 +9432,125 @@ async function shopDescribeModels(models, catalog) {
   });
 }
 const shopStockLimiter = rateLimit("shop-stock", 120, 10 * 60 * 1000);
+// ---------------------------------------------------------------------------
+// One rule for "what happens to this model", shared by the stock lookup and the checkout (12/1), so what the
+// website flags and what the checkout does can never disagree.
+//
+// An appliance that isn't in the building is one of:
+//   special  ordered in at the manufacturer's advertised price, with the card on file - in the online
+//            scheduling area only (or before a ZIP is known: the ZIP decides);
+//   quote    priced by a consultant: a brand quoted in person (specialist), a model Agility has no record of
+//            (unknown), a discontinued model, no advertised price on file (price), or a special order headed
+//            to the wider delivery area (area);
+//   gone     an open-box unit that was asked for and is no longer there - it can't be ordered in;
+//   paused   nothing is priced while the shop is paused.
+function shopOrderInRule({ inquireOnly = false, onFile = true, discontinued = false, price = null, tier = "", outlet = false, paused = false }) {
+  if (paused) return { kind: "paused", reason: "", price: null };
+  if (outlet) return { kind: "gone", reason: "", price: null };
+  if (inquireOnly) return { kind: "quote", reason: "specialist", price: null };
+  if (!onFile) return { kind: "quote", reason: "unknown", price: null };
+  if (discontinued) return { kind: "quote", reason: "discontinued", price: null };
+  if (price == null) return { kind: "quote", reason: "price", price: null };
+  if (tier === "extended") return { kind: "quote", reason: "area", price: null };
+  return { kind: "special", reason: "", price };
+}
+// The number a set of units may be shown at anywhere that isn't the cart - the manufacturer's advertising rules,
+// as the shop's own tiles follow them: the lowest price that may be advertised; else the advertised floor, with
+// the real price in the cart (`belowMap`); else no number at all (`priceInCart`).
+function shopAdvertisedPriceOf(units) {
+  const list = Array.isArray(units) ? units : [];
+  const advertisable = list.filter((i) => i.mapPublic);
+  if (advertisable.length) { const unit = advertisable.reduce((a, b) => (b.price < a.price ? b : a)); return { price: unit.price, belowMap: false, priceInCart: false, unit }; }
+  const floorOnly = list.filter((i) => Number.isFinite(i.mapFloor) && i.price < i.mapFloor);
+  if (floorOnly.length) { const unit = floorOnly.reduce((a, b) => (b.mapFloor < a.mapFloor ? b : a)); return { price: Math.round(unit.mapFloor * 100) / 100, belowMap: true, priceInCart: true, unit }; }
+  return { price: null, belowMap: false, priceInCart: true, unit: list[0] || null };
+}
+
+// Every model with something to sell today and its flags, in one call (12/1): the website's filters and its
+// build can't ask 50 models at a time. Sealed and open-box units only; a level, never a count; a price only
+// where it may be advertised. Worked out once per catalog build.
+//   GET /api/shop/stock/flags -> { asOf, count, paused, models: [{ model, displayModel?, flags, price?, outletPrice? }] }
+const shopFlagListMemo = new WeakMap();
+function shopFlagList(catalog, displayByItem) {
+  let list = shopFlagListMemo.get(catalog);
+  if (list) return list;
+  const byModel = new Map();
+  for (const i of catalog.items || []) {
+    if (i.noPrice || !Number.isFinite(i.price)) continue;
+    const key = normalizeModelKey(i.model);
+    if (!key) continue;
+    const m = byModel.get(key) || { key, model: String(i.model || "").trim(), sealed: [], open: [] };
+    (i.condition === "new" ? m.sealed : m.open).push(i);
+    byModel.set(key, m);
+  }
+  const paused = Boolean(catalog.paused);
+  list = [...byModel.values()].map((m) => {
+    const out = { model: m.model }, flags = [];
+    const displayModel = displayByItem?.get(m.key) || "";
+    if (displayModel) out.displayModel = displayModel; // the model number swap (Miele): the name the website knows it by
+    if (m.sealed.length) {
+      flags.push("in_stock");
+      if (m.sealed.length <= SHOP_STOCK_LOW_MAX) flags.push("low_stock");
+      if (!paused) {
+        const p = shopAdvertisedPriceOf(m.sealed);
+        if (p.price == null) flags.push("price_in_cart"); else { out.price = p.price; if (p.belowMap) flags.push("lower_in_cart"); }
+      }
+      if (m.sealed.every((i) => shopItemExpressEligible(i, catalog.express))) flags.push("same_day");
+    }
+    if (m.open.length) {
+      flags.push("open_box");
+      const p = paused ? null : shopAdvertisedPriceOf(m.open);
+      if (p && p.price != null && !p.belowMap) out.outletPrice = p.price;
+    }
+    return { ...out, flags };
+  }).sort((a, b) => a.model.localeCompare(b.model));
+  shopFlagListMemo.set(catalog, list);
+  return list;
+}
+app.get("/api/shop/stock/flags", shopStockLimiter, async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "public, max-age=120");
+    if (!shopCatalogCache) { refreshShopCatalogInBackground(); return res.json({ asOf: null, count: 0, models: [], warming: true }); }
+    const [catalog, sources] = await Promise.all([computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS }), shopDescribeSources()]);
+    const models = shopFlagList(catalog, sources.displayByItem);
+    return res.json({ asOf: catalog.feedAt || null, count: models.length, paused: Boolean(catalog.paused), models });
+  } catch (err) { console.error("Stock flags list failed:", err.message); return res.status(500).json({ error: "Stock list unavailable." }); }
+});
+
+// What a ZIP can do (12/1): which of the three areas it is, the delivery fee, and the days on offer today -
+// for the website's "delivering to 78620" line and its delivery and pickup flags. The same lists the shop
+// and the checkout schedule from, so a day shown on the website is a day the checkout offers.
+//   GET /api/shop/availability?zip=78620
+const shopAvailabilityLimiter = rateLimit("shop-availability", 120, 10 * 60 * 1000);
+app.get("/api/shop/availability", shopAvailabilityLimiter, async (req, res) => {
+  try {
+    const zip = cleanShopZip(String(req.query.zip || "").trim().slice(0, 5));
+    if (!zip) return res.status(400).json({ error: "Pass ?zip=78620 (a 5-digit ZIP code)." });
+    const where = shopDeliveryArea(zip);
+    const catalog = shopCatalogCache ? await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS }).catch(() => null) : (refreshShopCatalogInBackground(), null);
+    const paused = Boolean(catalog?.paused);
+    const day = (c) => ({ date: c.date, label: c.label, ...(c.sameDay ? { sameDay: true } : {}) });
+    const none = where.area === "none", express = where.area === "express";
+    const program = catalog?.express && shopExpressDaySet(catalog.express).size > 0 ? catalog.express : null; // the same-day install program, when it is on
+    res.setHeader("Cache-Control", "public, max-age=60");
+    return res.json({
+      zip, area: where.area, city: where.city || "",
+      canOrderOnline: !none && !paused, // in-stock models can be ordered for this ZIP
+      specialOrders: express && !paused, // ...and a card is taken for special orders too
+      delivery: none ? { available: false } : {
+        available: true, name: SHOP_DELIVERY_OFFER.name, fee: shopDeliveryFeeFor(zip), note: SHOP_DELIVERY_OFFER.note,
+        schedule: express ? "pick" : "call", // pick = the shopper picks a day; call = Wilson reaches out to set one
+        days: express ? shopDeliveryDateChoices().map(day) : [],
+        scheduleNote: express ? SHOP_SCHEDULE_NOTE : SHOP_CALL_TO_SCHEDULE_NOTE,
+        sameDay: express && program ? { days: shopExpressDateChoices(program).map(day), programDays: shopExpressDaysLabel(program), orderBy: shopHourLabel(program.cutoffHour), note: "For models flagged same_day." } : null
+      },
+      pickup: none ? { available: false } : { available: true, name: SHOP_PICKUP_OFFER.name, fee: 0, days: shopPickupDateChoices().map(day), note: SHOP_PICKUP_OFFER.note },
+      message: none ? shopOutsideAreaMessage(zip) : "",
+      paused
+    });
+  } catch (err) { console.error("Shop availability failed:", err.message); return res.status(500).json({ error: "Availability unavailable." }); }
+});
+
 // The whole in-stock list in one call (Gavin, 11/9: an "In Stock" filter
 // has to know every model in a category, not the 50 on screen). Model
 // numbers only — sealed ATS units, sellable online — no prices, no counts.
@@ -9438,27 +9596,83 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
     const shopBase = `https://${SHOP_PUBLIC_HOST}`;
     // pictures stored in Agility (unit / model photos) are site-relative — the website needs the full address
     const absImage = (u) => (u && String(u).startsWith("/") ? shopBase + u : u || "");
+    // Where it is going, when the site knows (12/1): `?zip=` judges every answer by that ZIP's area and adds
+    // when the model can arrive. Without one the answers are for the online scheduling area, which is what the
+    // checkout assumes until a ZIP is given.
+    const zipAsked = cleanShopZip(String(req.query.zip || "").trim().slice(0, 5));
+    const where = zipAsked ? shopDeliveryArea(zipAsked) : null;
+    const tier = where ? where.area : "";
+    const [sources, isKnown] = await Promise.all([shopDescribeSources(), shopKnownModelName(catalog)]);
+    const paused = Boolean(catalog.paused);
+    const canBuyHere = tier !== "none" && !paused;
+    const dayOf = (c) => (c ? { date: c.date, label: c.label, ...(c.sameDay ? { sameDay: true } : {}) } : null);
+    const days = where && !paused && tier !== "none" ? { standard: shopDeliveryDateChoices(), sameDay: shopExpressDateChoices(catalog.express), pickup: shopPickupDateChoices() } : null;
     const models = asked.map((model, idx) => {
       const d = described[idx];
-      const hit = d.units.length ? { items: d.units } : null;
+      const units = d.units;
       const brand = d.brand;
       const inquireOnly = d.inquireOnly;
+      const itemModel = d.itemModel || model;
       // itemModel / displayModel: the model number swap (Miele). `model` is what the site asked for.
       const base = { model, itemModel: d.itemModel, displayModel: d.displayModel, brand, description: d.description, product: d.product, servicesKey: d.servicesKey, brandServicesKey: d.brandServicesKey || "", panelReady: d.panelReady ?? null, merchClass: d.merchClass, merchSubclass: d.merchSubclass, inquireOnly };
-      // Brands not sold online are quoted in person — no number at all.
-      if (inquireOnly) return { ...base, inStock: false, available: 0, price: null, mapPrice: null, priceSource: null, priceInCart: false, addUrl: null, note: "Quoted in person — ask for a specialist." };
-      const mapPrice = mapPriceOf(model, d.itemModel, d.displayModel);
-      if (!hit) return { ...base, inStock: false, available: 0, newUnits: 0, outletUnits: 0, price: mapPrice, mapPrice, priceSource: mapPrice != null ? "map" : null, belowMap: false, priceInCart: false, addUrl: null };
-      const units = hit.items;
-      // ATS is sealed stock only (Andrew 11/9): open-box and display units
-      // sell in the outlet but never count as "available".
+      const record = sources.brandMap[String(itemModel).toUpperCase()] || sources.brandMap[normalizeModelKey(itemModel)] || {};
+      const onFile = isKnown(itemModel), discontinued = Boolean(record.discontinued);
+      const mapPrice = inquireOnly ? null : mapPriceOf(model, d.itemModel, d.displayModel);
+      // What can be sold right now: sealed units and open-box units, kept apart (12/1). An ordinary line at the
+      // checkout takes sealed units only, so the model's price is the sealed units' price; the open-box unit
+      // is an offer of its own (`outlet`). Before this, one open-box unit set the price of a model that also
+      // had sealed stock.
+      const sellable = paused ? [] : units.filter((i) => !i.noPrice && Number.isFinite(i.price));
+      const sealed = sellable.filter((i) => i.condition === "new"), open = sellable.filter((i) => i.condition !== "new");
       const newUnits = units.filter((i) => i.condition === "new").length;
-      const priced = units.filter((i) => Number.isFinite(i.price));
-      const advertisable = catalog.paused ? [] : priced.filter((i) => i.mapPublic);
-      const floorOnly = catalog.paused ? [] : priced.filter((i) => !i.mapPublic && Number.isFinite(i.mapFloor) && i.price < i.mapFloor);
-      let price = null, belowMap = false, priceInCart = true;
-      if (advertisable.length) { price = Math.min(...advertisable.map((i) => i.price)); priceInCart = false; }
-      else if (floorOnly.length) { price = Math.round(Math.min(...floorOnly.map((i) => i.mapFloor)) * 100) / 100; belowMap = true; priceInCart = true; }
+
+      // `offer`: what the checkout does with an ordinary line of this model (shopOrderInRule is the checkout's own rule).
+      const shown = sealed.length ? shopAdvertisedPriceOf(sealed) : null;
+      const rule = shown ? null : shopOrderInRule({ inquireOnly, onFile, discontinued, price: mapPrice, tier, paused });
+      const offer = shown ? { kind: "in_stock", price: shown.price, priceInCart: shown.priceInCart, belowMap: shown.belowMap, regularPrice: (shown.price != null && regularPriceToShow(shown.unit, shown.price)) || null, buyOnline: canBuyHere }
+        : rule.kind === "special" ? { kind: "special_order", price: rule.price, priceInCart: false, belowMap: false, regularPrice: null, buyOnline: canBuyHere }
+        : rule.kind === "paused" ? { kind: "paused", price: null, buyOnline: false }
+        : { kind: "quote", reason: rule.reason, price: null, buyOnline: false };
+      const openShown = open.length ? shopAdvertisedPriceOf(open) : null;
+      const outlet = openShown ? { units: open.length, price: openShown.price, priceInCart: openShown.priceInCart, belowMap: openShown.belowMap, buyOnline: canBuyHere } : null;
+      const sameDay = sealed.length > 0 && sealed.every((i) => shopItemExpressEligible(i, catalog.express));
+      const flags = [];
+      if (paused) { // while the shop is paused: what is there, nothing about price or buying
+        if (newUnits > 0) { flags.push("in_stock"); if (newUnits <= SHOP_STOCK_LOW_MAX) flags.push("low_stock"); }
+        if (units.some((i) => i.condition !== "new")) flags.push("open_box");
+      } else if (offer.kind === "in_stock") {
+        flags.push("in_stock");
+        if (sealed.length <= SHOP_STOCK_LOW_MAX) flags.push("low_stock");
+        if (offer.price == null) flags.push("price_in_cart"); else if (offer.belowMap) flags.push("lower_in_cart");
+        if (sameDay) flags.push("same_day");
+      } else if (offer.kind === "special_order") flags.push("special_order");
+      else if (offer.kind === "quote") flags.push(inquireOnly ? "not_sold_online" : "quote");
+      if (outlet) flags.push("open_box");
+      if (discontinued) flags.push("discontinued");
+      if (!onFile) flags.push("not_on_file");
+      // When it can arrive at that ZIP, for this model on its own (a cart of several follows its slowest line).
+      let availability = null;
+      if (where && !paused && (offer.kind === "in_stock" || offer.kind === "special_order")) {
+        if (tier === "none") availability = { delivery: { available: false }, pickup: { available: false } };
+        else if (offer.kind === "special_order") availability = { delivery: { available: true, schedule: "together", earliest: null }, pickup: { available: true, schedule: "together", earliest: null } };
+        else availability = {
+          delivery: tier === "extended" ? { available: true, schedule: "call", earliest: null } : { available: true, schedule: "pick", earliest: dayOf((sameDay ? days.sameDay : days.standard)[0]) },
+          pickup: { available: true, schedule: "pick", earliest: dayOf(days.pickup[0]) }
+        };
+      }
+      const more = {
+        offer, outlet, stockLevel: newUnits > SHOP_STOCK_LOW_MAX ? "in" : newUnits > 0 ? "low" : "none", onFile, discontinued, flags,
+        ...(where ? { availability } : {}),
+        checkoutUrl: offer.buyOnline ? `${shopBase}/checkout?add=${encodeURIComponent(itemModel)}` : null
+      };
+      // Brands not sold online are quoted in person — no number at all.
+      if (inquireOnly) return { ...base, inStock: false, available: 0, price: null, mapPrice: null, priceSource: null, priceInCart: false, addUrl: null, note: "Quoted in person — ask for a specialist.", ...more };
+      if (!units.length) return { ...base, inStock: false, available: 0, newUnits: 0, outletUnits: 0, price: mapPrice, mapPrice, priceSource: mapPrice != null ? "map" : null, belowMap: false, priceInCart: false, addUrl: null, ...more };
+      // ATS is sealed stock only (Andrew 11/9): open-box and display units
+      // sell in the outlet but never count as "available". The fields below are the lookup's first shape, kept
+      // for the pages built on it: `price` follows the sealed units when there are any, and is the open-box
+      // unit's only when that is all there is (`outletOnly`).
+      const top = shown || shopAdvertisedPriceOf(open);
       return {
         ...base,
         brand: units[0].brand || brand,
@@ -9470,19 +9684,21 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
         newUnits,
         outletUnits: units.filter((i) => i.condition === "open").length,
         outletOnly: newUnits === 0,
-        price,
+        price: top.price,
         // "shop" = Wilson's own price, advertisable; "map" = the advertised
         // floor (our price is lower in the cart); null = price in cart only.
-        priceSource: price == null ? null : belowMap ? "map" : "shop",
+        priceSource: top.price == null ? null : top.belowMap ? "map" : "shop",
         mapPrice,
-        belowMap,
-        priceInCart,
+        belowMap: top.belowMap,
+        priceInCart: top.priceInCart,
         expressEligible: units.some((i) => shopItemExpressEligible(i, catalog.express)),
-        addUrl: `${shopBase}/shop.html?add=${encodeURIComponent(d.itemModel || model)}`
+        addUrl: `${shopBase}/shop.html?add=${encodeURIComponent(d.itemModel || model)}`,
+        ...more
       };
     });
     res.setHeader("Cache-Control", "public, max-age=60");
-    return res.json({ asOf: catalog.feedAt || null, mapAsOf: mapLookup.fetchedAt || null, paused: Boolean(catalog.paused), shop: shopBase, models });
+    const area = where ? { zip: where.zip, area: tier, canOrderOnline: canBuyHere, specialOrders: tier === "express" && !paused, fee: tier === "none" ? null : shopDeliveryFeeFor(where.zip), message: tier === "none" ? shopOutsideAreaMessage(where.zip) : "" } : null;
+    return res.json({ asOf: catalog.feedAt || null, mapAsOf: mapLookup.fetchedAt || null, paused, shop: shopBase, area, models });
   } catch (err) { console.error("Shop stock lookup failed:", err.message); return res.status(500).json({ error: "Stock lookup unavailable." }); }
 });
 
@@ -9505,7 +9721,11 @@ app.post("/api/shop/handoff", shopHandoffLimiter, async (req, res) => {
     for (const it of raw.slice(0, 20)) {
       const model = String(it?.model || "").trim().slice(0, 40);
       const qty = Math.max(1, Math.min(10, Math.round(Number(it?.qty) || 1)));
-      if (model) items.push({ model, qty });
+      // The installs, connectors and accessories chosen on the website (11/30): ids from /api/shop/services,
+      // kept with the line for the standalone checkout. Prices are never taken from here.
+      // `outlet: true` asks for an open-box unit of the model instead of a sealed one.
+      const addons = shopCheckoutLines([{ model, qty, addons: it?.addons }])[0]?.addons || [];
+      if (model) items.push({ model, qty, addons, outlet: it?.outlet === true });
     }
     if (!items.length) return res.status(400).json({ error: "Send items: [{ model, qty }]." });
     // Every line travels (Gavin 11/9): in-stock lines sell as now; the rest
@@ -9517,16 +9737,18 @@ app.post("/api/shop/handoff", shopHandoffLimiter, async (req, res) => {
     const preview = items.map((it, i) => {
       const d = described[i];
       // itemModel: the number ePASS knows (the Miele swap) — what the shop is handed, so an in-stock unit is found.
-      return { model: it.model, itemModel: d.itemModel || it.model, displayModel: d.displayModel || "", qty: it.qty, brand: d.brand, description: d.description, product: d.product, servicesKey: d.servicesKey, brandServicesKey: d.brandServicesKey || "", merchSubclass: d.merchSubclass, inStock: d.inStock, available: d.available, inquireOnly: d.inquireOnly, special: !d.inStock };
+      return { model: it.model, itemModel: d.itemModel || it.model, displayModel: d.displayModel || "", qty: it.qty, addons: it.addons, ...(it.outlet ? { outlet: true } : {}), brand: d.brand, description: d.description, product: d.product, servicesKey: d.servicesKey, brandServicesKey: d.brandServicesKey || "", merchSubclass: d.merchSubclass, inStock: d.inStock, available: d.available, inquireOnly: d.inquireOnly, special: !d.inStock };
     });
     const sellable = preview;
     const zip = String(req.body?.zip || "").trim().slice(0, 10);
     const source = String(req.body?.source || "website").trim().slice(0, 40);
     const ref = String(req.body?.ref || "").trim().slice(0, 120);
-    const { token, expiresAt } = await createShopHandoff({ items: sellable.map(({ model, itemModel, qty, brand, description, product, servicesKey, brandServicesKey: bsk, inquireOnly, inStock }) => ({ model: itemModel || model, qty, brand, description, product, servicesKey, brandServicesKey: bsk, inquireOnly, inStock })), zip, source, ref, ip: req.ip });
-    const url = `https://${SHOP_PUBLIC_HOST}/shop.html?cart=${encodeURIComponent(token)}`;
+    const { token, expiresAt } = await createShopHandoff({ items: sellable.map(({ model, itemModel, qty, addons, outlet, brand, description, product, servicesKey, brandServicesKey: bsk, inquireOnly, inStock }) => ({ model: itemModel || model, qty, ...(addons?.length ? { addons } : {}), ...(outlet ? { outlet: true } : {}), brand, description, product, servicesKey, brandServicesKey: bsk, inquireOnly, inStock })), zip, source, ref, ip: req.ip });
+    // `view: "checkout"` sends the shopper to the standalone checkout; without it, the Express shop as before.
+    const checkoutUrl = `https://${SHOP_PUBLIC_HOST}/checkout?cart=${encodeURIComponent(token)}`;
+    const url = String(req.body?.view || "").trim().toLowerCase() === "checkout" ? checkoutUrl : `https://${SHOP_PUBLIC_HOST}/shop.html?cart=${encodeURIComponent(token)}`;
     res.setHeader("Cache-Control", "no-store");
-    return res.json({ token, url, expiresAt, items: preview });
+    return res.json({ token, url, checkoutUrl, expiresAt, items: preview });
   } catch (err) { console.error("Shop handoff create failed:", err.message); return res.status(500).json({ error: "Handoff unavailable." }); }
 });
 app.get("/api/shop/handoff/:token", async (req, res) => {
@@ -9537,6 +9759,289 @@ app.get("/api/shop/handoff/:token", async (req, res) => {
     return res.json({ items: h.items, source: h.source, zip: h.zip, createdAt: h.createdAt });
   } catch (err) { console.error("Shop handoff read failed:", err.message); return res.status(500).json({ error: "Handoff unavailable." }); }
 });
+
+// ---------------------------------------------------------------------------
+// The standalone checkout (Andrew 11/30: "it needs to be a standalone view that digests the selection from
+// WilsonAppliance.com and gets sent to agility checkout to schedule and process SETI with stripe").
+//
+// wilsonappliance.com owns the catalog and the cart; this owns everything after "Checkout": which units, what
+// they cost, when they can arrive, who the shopper is, the card on file and the order. The website sends model
+// numbers, quantities and the services picked (ids from /api/shop/services) - never a price - through the
+// handoff, and the shopper lands on /checkout?cart=TOKEN. See docs/shop/checkout.md.
+//
+// One model line can end up in three kinds of part:
+//   stock    sealed units in the building (or open-box units, for a line the website marked `outlet`), at the
+//            unit's own price - the same in-cart price the Express shop shows.
+//   special  not in the building. A card is taken for it at the manufacturer's advertised price, and only in the
+//            online scheduling (express) area. An order with one has no day to pick: it is delivered together,
+//            on a day a consultant sets once everything has arrived (priceShopCart's `extra.special`).
+//   quote    nothing is priced here - a brand quoted in person, a model with no advertised price or no record
+//            in Agility, a discontinued model, or a special order for the wider delivery area. It leaves as a
+//            quote request with the order (or alone, with no card, when nothing else is in the cart).
+// The three delivery tiers are the shop's own: express = order online and pick a day; extended = order what is
+// in stock, Wilson reaches out to schedule; none = call or text, nothing is sold here.
+function shopCheckoutLines(raw) {
+  const out = [], seen = new Map();
+  const whole = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || lo)));
+  for (const it of (Array.isArray(raw) ? raw : []).slice(0, 40)) {
+    const model = String(it?.model || "").trim().slice(0, 40);
+    if (!model) continue;
+    const qty = whole(it?.qty, 1, 10), outlet = it?.outlet === true;
+    const addons = [];
+    for (const a of (Array.isArray(it?.addons) ? it.addons : []).slice(0, 12)) {
+      const id = String(a?.id || "").trim().slice(0, 80);
+      if (id && !addons.some((x) => x.id === id)) addons.push({ id, qty: whole(a?.qty, 1, 20) });
+    }
+    const key = `${normalizeModelKey(model)}${outlet ? "|outlet" : ""}`;
+    const prior = seen.get(key);
+    if (prior) { // the same model twice is one line
+      prior.qty = Math.min(10, prior.qty + qty);
+      for (const a of addons) { const p = prior.addons.find((x) => x.id === a.id); if (p) p.qty = Math.min(20, p.qty + a.qty); else if (prior.addons.length < 12) prior.addons.push(a); }
+      continue;
+    }
+    if (out.length >= 20) break;
+    const line = { model, qty, addons, ...(outlet ? { outlet: true } : {}) };
+    seen.set(key, line);
+    out.push(line);
+  }
+  return out;
+}
+
+const SHOP_CHECKOUT_QUOTE_NOTES = {
+  specialist: "Quoted in person by a Wilson specialist.",
+  unknown: "Not a model on file - a consultant will confirm it can be ordered.",
+  discontinued: "Marked discontinued - a consultant will confirm what is available.",
+  price: "No advertised price on file - a consultant will price it.",
+  area: "Special order for the wider delivery area - a consultant will confirm price, timing and delivery."
+};
+
+// Work a list of lines out against the catalog as it stands right now. Nothing here is taken from the page but
+// the model numbers, quantities and add-on ids; `prefer` (unit ids the page was shown) only keeps a shopper on
+// the same units between calls.
+async function shopResolveCheckout({ lines, zip = "", catalog, prefer = [] }) {
+  const tier = zip ? shopDeliveryArea(zip).area : "";
+  const [described, sources, isKnown] = await Promise.all([shopDescribeModels(lines.map((l) => l.model), catalog), shopDescribeSources(), shopKnownModelName(catalog)]);
+  const mapLookup = await getShopMapFloorsFor([...lines.map((l) => l.model), ...described.map((d) => d.itemModel), ...described.map((d) => d.displayModel)])
+    .catch((err) => { console.error("Checkout advertised prices failed:", err.message); return { floors: {} }; });
+  const advertised = (...names) => { for (const n of names) { const v = n ? mapLookup.floors[normalizeModelKey(n)] : null; if (v != null) return v; } return null; };
+  const addonMap = shopAddonById(catalog.addons || {});
+  const index = shopServicesIndex(catalog.addons || {});
+  const requires = catalog.addons?.requires || {};
+  const preferSet = new Set((Array.isArray(prefer) ? prefer : []).slice(0, 60).map(String));
+  const taken = new Set();
+  const cart = { itemIds: [], addons: [] }, special = [], quote = [], view = [], outLines = [];
+  const used = {}, usedRequires = {};
+  const note = (id) => { const a = addonMap.get(id); if (a && !used[id]) used[id] = { id: a.id, name: a.name, price: a.price, type: a.type, taxable: a.taxable !== false, description: a.description || "" }; };
+  const absImage = (u) => (u && String(u).startsWith("/") ? `https://${SHOP_PUBLIC_HOST}${u}` : u || "");
+
+  lines.forEach((line, n) => {
+    const d = described[n];
+    const itemModel = d.itemModel || line.model;
+    const key = `${normalizeModelKey(itemModel)}${line.outlet ? "-outlet" : ""}`;
+    const shown = d.displayModel || itemModel;
+
+    // What may be added to this model: the class map's set plus what the brand adds (the Express shop's rule).
+    const base = index[d.servicesKey] || null, brandExtra = catalog.addons?.byBrand?.[d.brandServicesKey] || null;
+    const dropped = new Set(brandExtra?.exclude || []); // what this brand doesn't get from the class (12/1)
+    const idsOf = (...lists) => [...new Set(lists.flatMap((l) => l || []))].filter((id) => addonMap.has(id) && !dropped.has(id));
+    const offer = {
+      installs: idsOf(base?.installs, brandExtra?.installs),
+      connectors: idsOf(base?.connectors, brandExtra?.connectors),
+      accessories: idsOf(base?.accessories, brandExtra?.accessories)
+    };
+    const offered = new Set([...offer.installs, ...offer.connectors, ...offer.accessories]);
+    offered.forEach(note);
+
+    // What was picked. One installation per appliance at most; and an installation that can't happen without a
+    // part (data/shop-addons.json `requires`) brings the first offered alternative with it when none was picked.
+    const chosen = line.addons.filter((a) => addonMap.has(a.id)).map((a) => ({ id: a.id, qty: addonMap.get(a.id).type === "install" ? Math.min(a.qty, line.qty) : a.qty }));
+    const requiredFor = {};
+    for (const a of [...chosen]) {
+      if (addonMap.get(a.id).type !== "install") continue;
+      for (const group of requires[a.id] || []) {
+        const candidates = offered.size ? group.filter((id) => offered.has(id)) : group.filter((id) => addonMap.has(id));
+        if (!candidates.length) continue;
+        let have = chosen.find((c) => candidates.includes(c.id));
+        if (!have) { have = { id: candidates[0], qty: a.qty }; chosen.push(have); }
+        if (have.qty < a.qty) have.qty = a.qty;
+        requiredFor[have.id] = { install: a.id, alternatives: candidates };
+      }
+      if (requires[a.id]) usedRequires[a.id] = requires[a.id];
+    }
+    for (const id of offer.installs) if (requires[id]) usedRequires[id] = requires[id];
+    chosen.forEach((a) => note(a.id));
+
+    // Units: sealed stock for an ordinary line, open-box and display units for an outlet line; the ones this
+    // shopper was already shown first, then the lowest price.
+    const sellable = catalog.paused ? [] : d.units
+      .filter((u) => !u.noPrice && Number.isFinite(u.price) && !taken.has(u.id) && (line.outlet ? u.condition !== "new" : u.condition === "new"))
+      .sort((a, b) => (preferSet.has(String(b.id)) - preferSet.has(String(a.id))) || (a.price - b.price));
+    const units = sellable.slice(0, line.qty);
+    units.forEach((u) => taken.add(u.id));
+    const short = line.qty - units.length;
+
+    // What happens to the part that isn't in the building.
+    // shopOrderInRule is the one rule, shared with the stock lookup's `offer` (12/1).
+    const record = sources.brandMap[String(itemModel).toUpperCase()] || sources.brandMap[normalizeModelKey(itemModel)] || {};
+    const rest = short > 0
+      ? shopOrderInRule({ inquireOnly: d.inquireOnly, onFile: isKnown(itemModel), discontinued: Boolean(record.discontinued), price: d.inquireOnly ? null : advertised(line.model, d.itemModel, d.displayModel), tier, outlet: Boolean(line.outlet), paused: Boolean(catalog.paused) })
+      : { kind: "", reason: "", price: null };
+
+    // Each appliance on the line is a slot; a picked add-on is shared across the slots in order, so two washers
+    // with two installs get one each, and the share that falls on a quoted appliance is quoted with it.
+    const slots = [...units.map((u) => ({ kind: "stock", unit: u })), ...Array.from({ length: short }, () => ({ kind: rest.kind }))];
+    const restShare = {}, charged = {};
+    for (const a of chosen) {
+      slots.forEach((slot, j) => {
+        const share = Math.floor(a.qty / slots.length) + (j < a.qty % slots.length ? 1 : 0);
+        if (!share) return;
+        if (slot.kind === "stock") { cart.addons.push({ id: a.id, qty: share, itemId: slot.unit.id }); charged[a.id] = (charged[a.id] || 0) + share; }
+        else { restShare[a.id] = (restShare[a.id] || 0) + share; if (slot.kind === "special") charged[a.id] = (charged[a.id] || 0) + share; }
+      });
+    }
+    units.forEach((u) => cart.itemIds.push(u.id));
+    if (rest.kind === "special") {
+      special.push({ key, model: itemModel, shown, brand: d.brand || "", description: d.description || "", qty: short, price: rest.price });
+      for (const [id, qty] of Object.entries(restShare)) cart.addons.push({ id, qty, specialKey: key });
+    } else if (rest.kind === "quote") {
+      quote.push({ model: itemModel, qty: short, notes: SHOP_CHECKOUT_QUOTE_NOTES[rest.reason] || "",
+        addons: Object.entries(restShare).map(([id, qty]) => ({ id, name: addonMap.get(id).name, qty, price: addonMap.get(id).price })) });
+    }
+
+    // The page's view of the line. Units at the same price and condition read as one part.
+    const parts = [];
+    for (const u of units) {
+      const was = regularPriceToShow(u, u.price) || null;
+      const same = parts.find((p) => p.kind === "stock" && p.each === u.price && p.condition === u.condition && p.was === was);
+      if (same) { same.qty += 1; same.unitIds.push(u.id); }
+      else parts.push({ kind: "stock", qty: 1, each: u.price, was, condition: u.condition, unitIds: [u.id] });
+    }
+    if (short > 0) parts.push({ kind: rest.kind, qty: short, each: rest.price, ...(rest.reason ? { reason: rest.reason } : {}) });
+    view.push({
+      key, model: line.model, itemModel, shown, brand: d.brand || "", description: d.description || "", merchSubclass: d.merchSubclass || "",
+      image: absImage(units[0]?.image || d.image), qty: line.qty, ...(line.outlet ? { outlet: true } : {}),
+      parts,
+      services: chosen.map((a) => ({ id: a.id, qty: a.qty, charged: charged[a.id] || 0, ...(requiredFor[a.id] ? { requiredFor: requiredFor[a.id].install, alternatives: requiredFor[a.id].alternatives } : {}) })),
+      offer
+    });
+    outLines.push({ model: line.model, qty: line.qty, addons: chosen.map(({ id, qty }) => ({ id, qty })), ...(line.outlet ? { outlet: true } : {}) });
+  });
+
+  // What the shopper is agreeing to, in one short value: the page hands it back with the card step and the
+  // order, and a different one there means the stock, a price or the area changed in between. It is made from
+  // what the shopper sees (how many of each model, in which kind of part, at what price), not from unit ids:
+  // one sealed unit of a model stands in for another at the same price without the shopper being sent back.
+  const sig = crypto.createHash("sha256").update(JSON.stringify([view.map((v) => [v.key, v.parts.map((p) => [p.kind, p.qty, p.each, p.condition || "", p.reason || ""])]), tier])).digest("base64url").slice(0, 24);
+  return { tier, zip, lines: outLines, view, cart, special, quote, sig, addons: used, requires: usedRequires, paused: Boolean(catalog.paused) };
+}
+
+// A card step or an order that came from the standalone checkout carries `checkout: { lines, itemIds, sig,
+// total }`. The cart is worked out again from the lines - prices and units are the server's, every time.
+async function shopCheckoutCartFor(req, shopper, catalog) {
+  const c = req.body?.checkout;
+  if (!c || typeof c !== "object") return null;
+  const r = await shopResolveCheckout({ lines: shopCheckoutLines(c.lines), zip: shopCheckoutZip(shopper, req.body?.fulfillment), catalog, prefer: c.itemIds });
+  return { cart: r.cart, extra: { special: r.special }, quote: r.quote, sig: r.sig, shownSig: String(c.sig || ""), shownTotal: Number(c.total) };
+}
+// Not what the shopper was looking at? Then nothing is filed: the page shows the order as it is now. The page's
+// view comes from the cached catalog while the card step and the order are worked out fresh, so when the two
+// disagree the fresh catalog becomes the cached one - the page's next look shows what the server just saw.
+function shopCheckoutChanged(co, priced, catalog) {
+  if (!co) return null;
+  const same = priced && co.shownSig === co.sig && Number.isFinite(co.shownTotal) && Math.abs(co.shownTotal - priced.totals.total) < 0.005;
+  if (same) return null;
+  if (catalog) shopCatalogCache = { at: Date.now(), promise: Promise.resolve(catalog) };
+  return { changed: true, error: "Something in your order changed while you were checking out - what is in stock, or a price. Please look over the updated order below." };
+}
+// Special-order lines as one entry per appliance, for a promo code's per-line split (promoOrderRecord).
+const shopSpecialAsItems = (special) => (Array.isArray(special) ? special : []).flatMap((sp) => Array.from({ length: sp.qty }, () => ({ id: `special:${sp.key}`, model: sp.model, serial: "", price: sp.price })));
+
+// PUBLIC: the checkout page's one call. Send the handoff token (first load) or the lines as the page holds them
+// (every change after), with the ZIP, the delivery choice and a promo code; get back the order as it stands.
+//   POST /api/shop/checkout { handoff?, lines?, token?, zip?, fulfillment?: { method, date }, promo?, itemIds? }
+const shopCheckoutLimiter = rateLimit("shop-checkout", 300, 10 * 60 * 1000);
+app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    const b = req.body && typeof req.body === "object" ? req.body : {};
+    const handoff = String(b.handoff || "").trim().slice(0, 80);
+    let lines = shopCheckoutLines(b.lines), source = "", handoffZip = "";
+    if (!Array.isArray(b.lines) && handoff) {
+      const h = await getShopHandoff(handoff, { markOpened: true });
+      if (!h) return res.status(404).json({ expired: true, error: "That cart link has expired. Please pick the items again on wilsonappliance.com." });
+      if (h.orderNumber) return res.json({ ok: true, placed: true, orderNumber: h.orderNumber, lines: [], view: [] });
+      lines = shopCheckoutLines(h.items); source = h.source; handoffZip = h.zip;
+    }
+    if (!lines.length) return res.json({ ok: true, empty: true, lines: [], view: [] });
+
+    const shopper = b.token ? await getShopperByToken(b.token).catch(() => null) : null;
+    const method = b.fulfillment?.method === "pickup" ? "pickup" : "delivery";
+    const zip = shopCheckoutZip(shopper, { method, zip: b.zip || handoffZip });
+    const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS });
+    const r = await shopResolveCheckout({ lines, zip, catalog, prefer: b.itemIds });
+
+    const blocked = r.paused ? { kind: "paused", message: "Online checkout is briefly paused while we refresh inventory. Please try again soon, or call 512-894-0907 or text us." }
+      : r.tier === "none" ? { kind: "area", message: shopOutsideAreaMessage(zip) } : null;
+    const canPay = !blocked && (r.cart.itemIds.length > 0 || r.special.length > 0);
+
+    let priced = null, promoError = "";
+    if (canPay) {
+      const fulfillment = { method, date: String(b.fulfillment?.date || "").slice(0, 12), zip };
+      const extra = { special: r.special, preview: true };
+      priced = priceShopCart(catalog, r.cart, fulfillment, null, extra);
+      if (!priced.totals) priced = null;
+      else if (b.promo) {
+        const pr = await resolveShopPromo({ code: b.promo, priced, shopper });
+        if (pr.error) promoError = pr.error;
+        else if (pr.promo) priced = priceShopCart(catalog, r.cart, fulfillment, pr.promo, extra);
+      }
+    }
+
+    // When it can arrive. `pick` = the shopper picks a day; `call` = the wider area, Wilson reaches out;
+    // `together` = something is on order, a consultant schedules once it is all here; `quote` = nothing to schedule yet.
+    let schedule = { mode: "quote" };
+    if (priced) {
+      const d = priced.delivery;
+      if (method === "pickup") {
+        schedule = d.together ? { mode: "together", note: SHOP_TOGETHER_PICKUP_NOTE }
+          : { mode: "pick", days: shopPickupDateChoices(), later: true, laterNote: SHOP_PICKUP_LATER_NOTE, note: SHOP_PICKUP_OFFER.note, picked: d.later ? "later" : d.date || "" };
+      } else if (d.together) schedule = { mode: "together", note: SHOP_TOGETHER_NOTE };
+      else if (d.manualSchedule) schedule = { mode: "call", note: SHOP_CALL_TO_SCHEDULE_NOTE };
+      else {
+        const express = priced.items.every((i) => shopItemExpressEligible(i, catalog.express));
+        schedule = { mode: "pick", days: express ? shopExpressDateChoices(catalog.express) : shopDeliveryDateChoices(), note: express ? shopExpressNote(catalog.express) : SHOP_SCHEDULE_NOTE, picked: d.date || "" };
+      }
+    }
+
+    return res.json({
+      ok: true,
+      handoff, source,
+      zip, tier: r.tier, zipFromAddress: method !== "pickup" && shopperHasDeliveryAddress(shopper),
+      ...(blocked ? { blocked } : {}),
+      lines: r.lines, view: r.view, addons: r.addons, requires: r.requires,
+      cart: { itemIds: r.cart.itemIds }, sig: r.sig,
+      canPay, quoteOnly: !blocked && !canPay && r.quote.length > 0, quote: r.quote,
+      method, schedule,
+      delivery: { name: SHOP_DELIVERY_OFFER.name, price: zip ? shopDeliveryFeeFor(zip) : SHOP_DELIVERY_OFFER.price, note: SHOP_DELIVERY_OFFER.note },
+      pickup: { name: SHOP_PICKUP_OFFER.name, price: 0 },
+      uncrate: { name: SHOP_UNCRATE_LINE.name, description: SHOP_UNCRATE_LINE.description },
+      totals: priced ? priced.totals : null,
+      promo: priced?.promo ? { code: priced.promo.code, description: priced.promo.description || "", discount: priced.promo.discount } : null,
+      ...(promoError ? { promoError } : {}),
+      shopper: shopper ? { ...shopperProfilePayload(shopper), hasAddress: shopperHasDeliveryAddress(shopper) } : null
+    });
+  } catch (err) {
+    console.error("Shop checkout view failed:", err.message);
+    return res.status(500).json({ error: "We couldn't load your order just now. Please try again, or call 512-894-0907." });
+  }
+});
+// The page itself: nothing but the order (no storefront around it), never indexed.
+app.get("/checkout", (req, res) => {
+  res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+  res.setHeader("Cache-Control", "no-cache");
+  return res.sendFile(path.join(__dirname, "checkout.html"), (err) => { if (err && !res.headersSent) res.status(404).send("Not found."); });
+});
+
 
 // ---------------------------------------------------------------------------
 // Website quote request → DIBS (Andrew 11/9). The website's quote cart —
@@ -9694,7 +10199,7 @@ const SHOP_SERVICES_BY_CATEGORY = {
 function shopServicesByCategory(addons) {
   const index = shopServicesIndex(addons);
   const out = {};
-  for (const [name, key] of Object.entries(SHOP_SERVICES_BY_CATEGORY)) if (index[key] && ((index[key].installs || []).length || (index[key].connectors || []).length)) out[name] = key;
+  for (const [name, key] of Object.entries(SHOP_SERVICES_BY_CATEGORY)) if (index[key] && ((index[key].installs || []).length || (index[key].connectors || []).length || (index[key].accessories || []).length)) out[name] = key;
   return out;
 }
 app.get("/api/shop/services", async (req, res) => {
@@ -9717,10 +10222,14 @@ app.get("/api/shop/services", async (req, res) => {
       addons: {
         connectors: (addons.connectors || []).map(pick),
         installs: (addons.installs || []).map(pick),
-        byKey: shopServicesIndex(addons), // keyed by each model's servicesKey from the stock lookup
+        accessories: (addons.accessories || []).map(pick), // the third kind (12/1): goes with the product, never required
+        // keyed by each model's servicesKey from the stock lookup; every entry has the three lists, and `products`
+        // (model numbers) when an accessory product is given to that class or subclass for every brand
+        byKey: Object.fromEntries(Object.entries(shopServicesIndex(addons)).map(([k, e]) => [k, { ...e, accessories: e.accessories || [], ...(e.products ? { products: e.products.map((p) => p.model) } : {}) }])),
         byCategory: shopServicesByCategory(addons), // "Category|Type" or "Category" (website names) -> servicesKey, for models with no key of their own
         requires: addons.requires || {},
-        byBrand: Object.fromEntries(Object.entries(addons.byBrand || {}).map(([k, e]) => [k, { installs: e.installs, connectors: e.connectors, products: e.products.map((p) => p.model) }])), // keyed by brandServicesKey; add to byKey's set, never replaces it
+        // keyed by brandServicesKey: what the brand adds to byKey's set, and `exclude` (12/1) - ids that brand does not get from it
+        byBrand: Object.fromEntries(Object.entries(addons.byBrand || {}).map(([k, e]) => [k, { installs: e.installs, connectors: e.connectors, accessories: e.accessories || [], products: e.products.map((p) => p.model), exclude: e.exclude || [] }])),
         products // model -> { brand, description, inStock, available } for every product byBrand names
       },
       delivery: { id: SHOP_DELIVERY_OFFER.id, name: SHOP_DELIVERY_OFFER.name, price: SHOP_DELIVERY_OFFER.price, note: SHOP_DELIVERY_OFFER.note, scheduleNote: SHOP_SCHEDULE_NOTE },
@@ -10162,29 +10671,122 @@ app.post("/api/shop/brand-map", requirePagePermission("/shop-orders.html"), asyn
 // Product picker: with a search, any model in the NetSuite catalog (so a
 // third-party detergent can go with a maker's washers); with none, the
 // chosen brand's own accessory-class models. In-stock ones first.
+async function shopProductSearch({ brand, q: rawQ }) {
+  const bk = brandKeyOf(brand);
+  const q = String(rawQ || "").trim().toUpperCase().slice(0, 60);
+  const qk = normalizeModelKey(q);
+  const words = q.split(/\s+/).filter(Boolean);
+  const ctx = await shopBrandMapContext();
+  const out = [];
+  for (const [key, { model, ns }] of ctx.byKey) {
+    const mine = Boolean(bk) && brandKeyOf(ns.brand) === bk;
+    const sub = merchSubclassFor(ns, ns.prod); const cls = merchClassFor(ns, ns.prod);
+    const accessory = SHOP_ACCESSORY_CLASS_CODES.has(cls) || SHOP_ACCESSORY_SUBCLASS_CODES.has(sub);
+    if (q) { const hay = `${model} ${ns.brand || ""} ${ns.description || ""}`.toUpperCase(); if (!(qk && key.includes(qk)) && !words.every((w) => hay.includes(w))) continue; }
+    else if (bk ? !mine || !accessory : !accessory) continue; // no search: the brand's own accessory models; with no brand, every accessory model
+    const st = ctx.stock.get(key);
+    out.push({ key, model, brand: ns.brand || "", description: ns.description || "", subclass: sub ? merchSubclassLabel(sub) : "", available: st?.available || 0, price: st?.price ?? null,
+      rank: (st?.available ? 0 : 4) + (mine ? 0 : 2) + (accessory ? 0 : 1) + (qk && key.startsWith(qk) ? -8 : 0) });
+    if (out.length > 4000) break;
+  }
+  out.sort((a, b) => a.rank - b.rank || a.model.localeCompare(b.model));
+  return { products: out.slice(0, 60).map(({ rank, ...p }) => p), more: Math.max(0, out.length - 60) };
+}
 app.get("/api/shop/brand-map/products", requirePagePermission("/shop-orders.html"), async (req, res) => {
+  try { res.setHeader("Cache-Control", "no-store"); return res.json(await shopProductSearch({ brand: req.query.brand, q: req.query.q })); }
+  catch (err) { console.error("Brand map products failed:", err.message); return res.status(500).json({ error: "Unable to search products." }); }
+});
+
+// ---------------------------------------------------------------------------
+// Services, connectors and accessories: one editor for every level (Andrew 12/1: "by brand, by merch class or
+// subclass 'services' ... 'connectors' ... and then the 'accessories' ... related to any intersection of brand and
+// class or subclass"). The page is shop-services.html; it rides the Online Shop Orders grant. It reads and writes
+// the same two tables the first two editors did, plus an item's kind, a service's required parts and a brand's
+// opt-outs (lib/shop-service-map.js). Every change is live on the shop, the checkout and the website's services
+// list at once. NOT under /api/shop/services: everything beneath that address is public.
+//   GET  /api/shop/addon-map
+//   POST /api/shop/addon-map { op: "assign" | "remove" | "restore", brand?, brandName?, scope, code, itemId, kind?, label? }
+//                            { op: "kind", itemId, kind }
+//                            { op: "requires", installId, groups | null }
+//                            { op: "reset" }
+//   GET  /api/shop/addon-map/products?brand=&q=
+//   GET  /api/shop/addon-map/preview?model=      what one model is offered, worked out the way the checkout does it
+const SHOP_SERVICES_PAGE = "/shop-services.html";
+async function shopAddonMapPayload() {
+  shopDataCache = { at: 0, value: null };
+  const [{ addons, addonsFile }, rows, brandRows, misc, kinds, requires, ctx] = await Promise.all([
+    loadShopData(), listServiceMapRows().catch(() => []), listBrandMapRows().catch(() => []), listEpassMiscCharges().catch(() => []),
+    listAddonKinds().catch(() => ({})), listServiceRequires().catch(() => ({})), shopBrandMapContext()]);
+  const brands = new Map();
+  for (const ns of Object.values(ctx.brandMap)) {
+    if (ns.source !== "netsuite" || !ns.brand) continue;
+    const k = brandKeyOf(ns.brand); if (!k) continue;
+    const b = brands.get(k) || { key: k, name: ns.brand, subclasses: new Set() };
+    const sub = merchSubclassFor(ns, ns.prod); if (sub) b.subclasses.add(sub);
+    brands.set(k, b);
+  }
+  const productInfo = (key) => { const hit = ctx.byKey.get(key); const st = ctx.stock.get(key); return hit || st ? { model: hit?.model || key, brand: hit?.ns?.brand || "", description: hit?.ns?.description || "", available: st?.available || 0, price: st?.price ?? null } : null; };
+  return addonMapView({ addonsFile, addons, rows, brandRows, misc, kinds, requires, brands: [...brands.values()].map((b) => ({ ...b, subclasses: [...b.subclasses] })), productInfo });
+}
+app.get("/api/shop/addon-map", requirePagePermission("/shop-orders.html", SHOP_SERVICES_PAGE), async (req, res) => {
+  try { res.setHeader("Cache-Control", "no-store"); return res.json(await shopAddonMapPayload()); }
+  catch (err) { console.error("Add-on map failed:", err.message); return res.status(500).json({ error: "Unable to load services, connectors and accessories." }); }
+});
+app.post("/api/shop/addon-map", requirePagePermission("/shop-orders.html", SHOP_SERVICES_PAGE), async (req, res) => {
   try {
-    const bk = brandKeyOf(req.query.brand);
-    const q = String(req.query.q || "").trim().toUpperCase().slice(0, 60);
-    const qk = normalizeModelKey(q);
-    const words = q.split(/\s+/).filter(Boolean);
-    const ctx = await shopBrandMapContext();
-    const out = [];
-    for (const [key, { model, ns }] of ctx.byKey) {
-      const mine = brandKeyOf(ns.brand) === bk;
-      const sub = merchSubclassFor(ns, ns.prod); const cls = merchClassFor(ns, ns.prod);
-      const accessory = SHOP_ACCESSORY_CLASS_CODES.has(cls) || SHOP_ACCESSORY_SUBCLASS_CODES.has(sub);
-      if (q) { const hay = `${model} ${ns.brand || ""} ${ns.description || ""}`.toUpperCase(); if (!(qk && key.includes(qk)) && !words.every((w) => hay.includes(w))) continue; }
-      else if (!mine || !accessory) continue;
-      const st = ctx.stock.get(key);
-      out.push({ key, model, brand: ns.brand || "", description: ns.description || "", subclass: sub ? merchSubclassLabel(sub) : "", available: st?.available || 0, price: st?.price ?? null,
-        rank: (st?.available ? 0 : 4) + (mine ? 0 : 2) + (accessory ? 0 : 1) + (qk && key.startsWith(qk) ? -8 : 0) });
-      if (out.length > 4000) break;
-    }
-    out.sort((a, b) => a.rank - b.rank || a.model.localeCompare(b.model));
+    const b = req.body && typeof req.body === "object" ? req.body : {};
+    const op = String(b.op || "");
+    const by = req.authUser?.email || "";
+    const cut = (v, n) => String(v ?? "").slice(0, n);
+    let detail;
+    if (["assign", "remove", "restore"].includes(op)) {
+      const { addonsFile } = await loadShopData();
+      await applyAddonMapOp({ brand: b.brand, brandName: b.brandName, scope: b.scope, code: b.code, itemId: b.itemId, action: op, kind: b.kind, label: b.label, by }, addonsFile);
+      detail = { change: op, brand: cut(b.brandName || b.brand, 60), scope: cut(b.scope, 10), code: cut(b.code, 10), itemId: cut(b.itemId, 120), ...(b.kind ? { kind: cut(b.kind, 12) } : {}) };
+    } else if (op === "kind") {
+      await setAddonKind({ itemId: b.itemId, kind: String(b.kind || ""), by });
+      detail = { change: "kind", itemId: cut(b.itemId, 120), kind: cut(b.kind, 12) };
+    } else if (op === "requires") {
+      await setServiceRequires({ installId: b.installId, groups: b.groups === null ? null : b.groups, by });
+      detail = { change: "requires", installId: cut(b.installId, 120), groups: b.groups === null ? "file" : (Array.isArray(b.groups) ? b.groups.length : 0) };
+    } else if (op === "reset") {
+      detail = { change: "reset", removed: await resetServiceMap() };
+    } else return res.status(400).json({ error: "Unknown change." });
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "shop_addon_map_changed", targetUserId: null, detail }).catch(() => {});
+    // The answer is drawn first (product stock in it may be the catalog from a moment ago, which is fine for an
+    // editor), then the shop's catalog is dropped and rebuilt behind the scenes so the next shopper has the change.
+    const payload = await shopAddonMapPayload();
+    invalidateShopCatalog();
+    refreshShopCatalogInBackground();
+    return res.json({ ok: true, ...payload });
+  } catch (err) { return res.status(400).json({ error: err.message || "Unable to save." }); }
+});
+app.get("/api/shop/addon-map/products", requirePagePermission("/shop-orders.html", SHOP_SERVICES_PAGE), async (req, res) => {
+  try { res.setHeader("Cache-Control", "no-store"); return res.json(await shopProductSearch({ brand: req.query.brand, q: req.query.q })); }
+  catch (err) { console.error("Add-on map products failed:", err.message); return res.status(500).json({ error: "Unable to search products." }); }
+});
+// The check for a change made on the page: what one model number is offered, from the same code the checkout runs
+// (the class and brand maps, the file's brand and finish rules, kinds and required parts, all applied).
+app.get("/api/shop/addon-map/preview", requirePagePermission("/shop-orders.html", SHOP_SERVICES_PAGE), async (req, res) => {
+  try {
     res.setHeader("Cache-Control", "no-store");
-    return res.json({ products: out.slice(0, 60).map(({ rank, ...p }) => p), more: Math.max(0, out.length - 60) });
-  } catch (err) { console.error("Brand map products failed:", err.message); return res.status(500).json({ error: "Unable to search products." }); }
+    const model = String(req.query.model || "").trim().slice(0, 40);
+    if (!model) return res.status(400).json({ error: "Enter a model number." });
+    if (shopCatalogRefreshing) await shopCatalogRefreshing; // a change just saved is being built in
+    const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS });
+    const r = await shopResolveCheckout({ lines: [{ model, qty: 1, addons: [] }], zip: "", catalog });
+    const [d] = await shopDescribeModels([model], catalog);
+    const v = r.view[0];
+    const A = catalog.addons || {};
+    const products = [...new Set([...(shopServicesIndex(A)[d.servicesKey]?.products || []), ...(A.byBrand?.[d.brandServicesKey]?.products || [])].map((p) => p.model))];
+    const item = (id) => ({ id, name: r.addons[id]?.name || id, price: r.addons[id]?.price ?? null });
+    return res.json({
+      model, itemModel: v.itemModel, brand: v.brand, description: v.description, merchSubclass: v.merchSubclass,
+      onFile: Boolean(d.brand || d.description || d.units.length), servicesKey: d.servicesKey || "", brandServicesKey: d.brandServicesKey || "",
+      services: v.offer.installs.map((id) => ({ ...item(id), requires: (r.requires[id] || []).map((g) => g.filter((x) => r.addons[x]).map((x) => r.addons[x].name)).filter((g) => g.length) })),
+      connectors: v.offer.connectors.map(item), accessories: v.offer.accessories.map(item), products
+    });
+  } catch (err) { console.error("Add-on map preview failed:", err.message); return res.status(500).json({ error: "Unable to work that model out." }); }
 });
 
 app.get("/api/shop/stock-models", requirePagePermission("/shop-orders.html", "/shop-catalog.html"), async (req, res) => {
@@ -10288,10 +10890,15 @@ app.post("/api/shop/setup-intent", rateLimit("shop-setup-intent", 30, 60 * 60 * 
 
     const catalog = await computeShopCatalog();
     if (catalog.paused) return res.status(503).json({ error: "Online checkout is briefly paused while we refresh inventory. Please try again soon or call the store." });
-    let priced = priceShopCart(catalog, req.body?.cart, shopFulfillmentFor(req.body?.fulfillment, shopper));
+    // The standalone checkout (11/30) sends its lines, not unit ids: the server picks the units and prices any
+    // special-order line itself (shopCheckoutCartFor). The Express shop sends `cart` and none of this applies.
+    const co = await shopCheckoutCartFor(req, shopper, catalog);
+    const cart = co ? co.cart : req.body?.cart;
+    let priced = priceShopCart(catalog, cart, shopFulfillmentFor(req.body?.fulfillment, shopper), null, co?.extra || null);
     if (priced.badSchedule) {
-      return res.status(400).json({ error: "Please pick a day for your delivery or pickup — the option you selected is no longer available." });
+      return res.status(400).json({ error: "Please pick a day for your delivery or pickup — the option you selected is no longer available.", ...(co ? { changed: true } : {}) });
     }
+    if (co && (priced.empty || priced.unavailable)) return res.status(409).json(shopCheckoutChanged(co, null, catalog));
     if (priced.empty) return res.status(400).json({ error: "Your cart is empty." });
     if (priced.unavailable) {
       return res.status(409).json({ error: "An item in your cart was just claimed by another buyer. Refresh to see what's still available." });
@@ -10301,7 +10908,9 @@ app.post("/api/shop/setup-intent", rateLimit("shop-setup-intent", 30, 60 * 60 * 
     // silent drop that changes the total under the shopper.
     const promoRes = await resolveShopPromo({ code: req.body?.promo, priced, shopper });
     if (promoRes.error) return res.status(400).json({ error: promoRes.error, promoRejected: true });
-    if (promoRes.promo) priced = priceShopCart(catalog, req.body?.cart, shopFulfillmentFor(req.body?.fulfillment, shopper), promoRes.promo);
+    if (promoRes.promo) priced = priceShopCart(catalog, cart, shopFulfillmentFor(req.body?.fulfillment, shopper), promoRes.promo, co?.extra || null);
+    const coChanged = shopCheckoutChanged(co, priced, catalog);
+    if (coChanged) return res.status(409).json(coChanged);
 
     const customerConfig = {
       name: `${shopper.firstName} ${shopper.lastName}`,
@@ -10343,7 +10952,7 @@ app.post("/api/shop/setup-intent", rateLimit("shop-setup-intent", 30, 60 * 60 * 
       await setShopperStripeCustomerId({ id: shopper.id, stripeCustomerId: customer.id }).catch(() => {});
     }
 
-    const itemSummary = priced.items.map((i) => `${i.model} (${i.serial})`).join(", ").slice(0, 480);
+    const itemSummary = [...priced.items.map((i) => `${i.model} (${i.serial})`), ...(priced.special || []).map((sp) => `${sp.model} x${sp.qty} (special order)`)].join(", ").slice(0, 480);
     const setupIntentConfig = {
       customer: customer.id,
       payment_method_types: ["card"],
@@ -12650,10 +13259,13 @@ app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 
 
     const catalog = await computeShopCatalog();
     if (catalog.paused) return res.status(503).json({ error: "Online checkout is briefly paused while we refresh inventory. Please try again soon or call the store." });
-    let priced = priceShopCart(catalog, req.body?.cart, shopFulfillmentFor(req.body?.fulfillment, shopper));
+    const co = await shopCheckoutCartFor(req, shopper, catalog); // the standalone checkout's lines (11/30); null for the Express shop
+    const cart = co ? co.cart : req.body?.cart;
+    let priced = priceShopCart(catalog, cart, shopFulfillmentFor(req.body?.fulfillment, shopper), null, co?.extra || null);
     if (priced.badSchedule) {
-      return res.status(400).json({ error: "Please pick a day for your delivery or pickup — the option you selected is no longer available." });
+      return res.status(400).json({ error: "Please pick a day for your delivery or pickup — the option you selected is no longer available.", ...(co ? { changed: true } : {}) });
     }
+    if (co && (priced.empty || priced.unavailable)) return res.status(409).json(shopCheckoutChanged(co, null, catalog));
     if (priced.empty) return res.status(400).json({ error: "Your cart is empty." });
     if (priced.unavailable) {
       return res.status(409).json({ error: "An item in your cart was just claimed by another buyer. Refresh to see what's still available." });
@@ -12662,7 +13274,9 @@ app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 
     // capped code goes to whoever files first.
     const promoRes = await resolveShopPromo({ code: req.body?.promo, priced, shopper });
     if (promoRes.error) return res.status(400).json({ error: promoRes.error, promoRejected: true });
-    if (promoRes.promo) priced = priceShopCart(catalog, req.body?.cart, shopFulfillmentFor(req.body?.fulfillment, shopper), promoRes.promo);
+    if (promoRes.promo) priced = priceShopCart(catalog, cart, shopFulfillmentFor(req.body?.fulfillment, shopper), promoRes.promo, co?.extra || null);
+    const coChanged = shopCheckoutChanged(co, priced, catalog);
+    if (coChanged) return res.status(409).json(coChanged);
 
     const card = setupIntent.payment_method?.card || {};
     const cardSummary = card.brand
@@ -12686,11 +13300,12 @@ app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 
         address: shopper.address
       },
       items: priced.items,
+      special: priced.special || [], // special-order lines a card was taken for (the standalone checkout)
       addons: priced.addons,
       delivery: priced.delivery,
       // The ePASS misc code / NetSuite item / per-line split ride on the
       // stored order only; the shopper's response below gets priced.totals.
-      totals: priced.promo ? { ...priced.totals, promo: { ...priced.totals.promo, ...promoOrderRecord(promoRes.promo, { items: priced.items, addons: priced.addons, discount: priced.promo.discount }) } } : priced.totals,
+      totals: { ...(priced.promo ? { ...priced.totals, promo: { ...priced.totals.promo, ...promoOrderRecord(promoRes.promo, { items: [...priced.items, ...shopSpecialAsItems(priced.special)], addons: priced.addons, discount: priced.promo.discount }) } } : priced.totals), ...(co ? { origin: "checkout" } : {}) },
       lockConflicts: [],
       stripeCustomerId: String(setupIntent.customer || ""),
       setupIntentId,
@@ -12704,7 +13319,7 @@ app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 
     // Special-order lines in the same cart (website handoff, 11/9): not
     // charged, filed as one quote request that names this order.
     let quoteReference = "";
-    const special = shopQuoteLinesFromBody(req.body?.special, { max: 20 });
+    const special = shopQuoteLinesFromBody(co ? co.quote : req.body?.special, { max: 20 }); // from the standalone checkout these are worked out by the server
     if (special.length) {
       try {
         const f = req.body?.fulfillment || {};
@@ -12737,11 +13352,13 @@ app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 
       detail: {
         orderNumber: order.orderNumber,
         items: priced.items.length,
+        ...(co ? { origin: "checkout", specialOrder: (priced.special || []).reduce((n, sp) => n + sp.qty, 0) } : {}),
         total: priced.totals.total,
         ...(priced.promo ? { promo: priced.promo.code, discount: priced.promo.discount, epassMiscCode: promoRes.promo?.epassMiscCode || "" } : {}),
         fulfillment: priced.totals.fulfillment,
         deliveryDate: priced.totals.deliveryDate,
         ...(priced.delivery.manualSchedule ? { scheduleByHand: true, zip: priced.delivery.zip } : {}),
+        ...(priced.delivery.together ? { together: true } : {}),
         conflicts: lockConflicts.length
       }
     }).catch(() => {});
@@ -12752,8 +13369,10 @@ app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 
       orderNumber: order.orderNumber,
       customerName: `${shopper.firstName} ${shopper.lastName}`,
       total: priced.totals.total,
-      models: priced.items.map((i) => i.model),
-      fulfillment: priced.delivery.method === "pickup"
+      models: [...priced.items.map((i) => i.model), ...(priced.special || []).map((sp) => `${sp.model} (special order)`)],
+      fulfillment: priced.delivery.together
+        ? (priced.delivery.method === "pickup" ? "Customer pickup — includes special-order items; reach the client when everything is ready" : "Deliver together — includes special-order items; schedule one delivery with the client once everything has arrived")
+        : priced.delivery.method === "pickup"
         ? (priced.delivery.later ? "Customer pickup — will schedule later" : `Customer pickup requested ${priced.delivery.dateLabel}`)
         : (priced.delivery.sameDay
             ? `SAME-DAY DELIVERY & INSTALL requested — TODAY (${priced.delivery.date})`
@@ -12803,7 +13422,7 @@ app.get("/api/shop-orders", requirePagePermission("/shop-orders.html"), async (r
       for (const o of orders) {
         const pr = o.totals?.promo;
         const now = pr?.code && !pr.epassMiscCode ? byCode.get(pr.code) : null;
-        if (now?.epassMiscCode) o.totals.promo = { ...pr, ...promoOrderRecord({ ...now, kind: pr.kind || now.kind }, { items: o.items, addons: o.addons, discount: o.totals.discount }), fromCode: true };
+        if (now?.epassMiscCode) o.totals.promo = { ...pr, ...promoOrderRecord({ ...now, kind: pr.kind || now.kind }, { items: [...(o.items || []), ...shopSpecialAsItems(o.special)], addons: o.addons, discount: o.totals.discount }), fromCode: true };
       }
     }
     const snapshotAgeHours = snapshot?.uploadedAt
@@ -13120,7 +13739,7 @@ app.post("/api/shop-orders/:id/unclaim", requirePagePermission("/shop-orders.htm
       orderNumber: order.orderNumber,
       customerName: `${order.customer?.firstName || ""} ${order.customer?.lastName || ""}`.trim() || "Web customer",
       total: order.totals?.total,
-      models: (order.items || []).map((i) => i.model)
+      models: [...(order.items || []).map((i) => i.model), ...(order.special || []).map((sp) => `${sp.model} (special order)`)]
     }).catch((err) => console.error("Unclaim re-push failed:", err.message));
 
     return res.json({ ok: true, order });

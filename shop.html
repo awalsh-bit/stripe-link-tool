@@ -3130,7 +3130,8 @@
     const item = (state.catalog.items || []).find((i) => i.id === itemId) || state.cart.special.find((l) => l.key === itemId);
     const map = addonMapFor(item);
     const accessories = item && !isSpecialKey(item.id) ? accessoryUnitsFor(map, item) : [];
-    if (!item || !map || (!map.connectors?.length && !map.installs?.length && !map.brandConnectors?.length && !accessories.length)) return false;
+    const generic = item && !isSpecialKey(item.id) ? accessoryUnitsFor(map, item, "genericProducts").filter((u) => !accessories.includes(u)) : [];
+    if (!item || !map || (!map.connectors?.length && !map.installs?.length && !map.accessories?.length && !map.brandConnectors?.length && !accessories.length && !generic.length)) return false;
     state.pendingAddonItem = item;
     $("addonLead").textContent = `Installation and required accessories for your ${item.brand} ${item.model}${item.panelReady ? " (panel-ready)" : ""}:`;
     const list = $("addonList");
@@ -3160,15 +3161,15 @@
     // Matching accessory products — real units, added to the cart as their own
     // lines. Their prices are an in-cart reveal like any other unit's, so they
     // are fetched now that the appliance is in the cart.
-    if (map.brandConnectors?.length) renderGroup(`Made for your ${item.brand}`, map.brandConnectors, state.addons.connectors || []);
-    if (accessories.length) {
-      if (!map.brandConnectors?.length) {
+    const renderUnits = (title, units, headShown) => {
+      if (!units.length) return;
+      if (!headShown) {
         const head = document.createElement("div");
         head.className = "addon-head";
-        head.textContent = `Made for your ${item.brand}`;
+        head.textContent = title;
         list.appendChild(head);
       }
-      for (const unit of accessories) {
+      for (const unit of units) {
         const row = document.createElement("label");
         row.className = "addon-row";
         row.innerHTML = `
@@ -3177,7 +3178,17 @@
           <span class="addon-price" data-price-for="${esc(unit.id)}">${unit.price != null && unit.mapPublic ? money(unit.price) : "…"}</span>`;
         list.appendChild(row);
       }
-      fetch("/api/shop/cart-prices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemIds: accessories.map((u) => u.id) }) })
+    };
+    // Accessories (12/1): what goes with the product without being needed to connect it, for every brand...
+    renderGroup("Accessories", map.accessories || [], state.addons.accessories || []);
+    renderUnits("Accessories", generic, Boolean((map.accessories || []).some((id) => (state.addons.accessories || []).some((x) => x.id === id))));
+    // ...and what this brand adds of its own.
+    const brandPool = [...(state.addons.connectors || []), ...(state.addons.accessories || [])];
+    const brandShown = (map.brandConnectors || []).some((id) => brandPool.some((x) => x.id === id));
+    if (map.brandConnectors?.length) renderGroup(`Made for your ${item.brand}`, map.brandConnectors, brandPool);
+    renderUnits(`Made for your ${item.brand}`, accessories, brandShown);
+    if (accessories.length || generic.length) {
+      fetch("/api/shop/cart-prices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemIds: [...accessories, ...generic].map((u) => u.id) }) })
         .then((r) => r.json()).then((data) => {
           for (const [id, price] of Object.entries(data.prices || {})) { const el = list.querySelector(`[data-price-for="${CSS.escape(id)}"]`); if (el) el.textContent = money(price); }
           for (const el of list.querySelectorAll("[data-price-for]")) if (el.textContent === "…") el.textContent = "Price in cart";
@@ -3200,19 +3211,26 @@
     const base = a.byKey?.[String(item.servicesKey || item.subclass || "")] || a.byProduct?.[item.product] || null;
     // Layer two (11/10): what this BRAND adds for the subclass — its pedestal,
     // stacking kit, detergent. Adds to the class set, never replaces it.
+    // Three kinds (12/1): services (installs), connectors (the parts the connection needs) and accessories.
+    // `genericProducts` are accessory products given to the class or subclass for every brand.
     const extra = a.byBrand?.[item.brandServicesKey];
-    if (!extra) return base;
+    if (!extra) return base ? { ...base, accessories: base.accessories || [], genericProducts: base.products || [], products: [] } : base;
     const merge = (x, y) => [...new Set([...(x || []), ...(y || [])])];
+    // What this brand does not get from the class (`exclude`) comes out first.
+    const dropped = new Set(extra.exclude || []);
+    const keep = (ids) => (ids || []).filter((id) => !dropped.has(id));
+    const classParts = [...keep(base?.connectors), ...keep(base?.accessories)];
     // Brand installs join the install list; brand accessories and products get
     // their own "Made for your …" group — a detergent isn't a required install part.
-    return { installs: merge(base?.installs, extra.installs), connectors: base?.connectors || [], brandConnectors: (extra.connectors || []).filter((id) => !(base?.connectors || []).includes(id)), products: extra.products || [] };
+    return { installs: merge(keep(base?.installs), extra.installs), connectors: keep(base?.connectors), accessories: keep(base?.accessories), genericProducts: base?.products || [],
+      brandConnectors: [...(extra.connectors || []), ...(extra.accessories || [])].filter((id) => !classParts.includes(id)), products: extra.products || [] };
   }
   // A brand's accessory products that can leave with the order: one sealed,
   // in-stock unit per model that isn't already in the cart (and isn't the
   // appliance itself). Out-of-stock ones simply aren't offered here.
-  function accessoryUnitsFor(map, forItem) {
+  function accessoryUnitsFor(map, forItem, list = "products") {
     const out = [];
-    for (const p of map?.products || []) {
+    for (const p of map?.[list] || []) {
       if (forItem && normKey(forItem.model) === p.key) continue;
       const unit = (state.catalog?.items || []).find((i) => normKey(i.model) === p.key && i.condition === "new" && !i.noPrice && !state.cart.itemIds.includes(i.id));
       if (unit) out.push(unit);
@@ -3415,7 +3433,7 @@
 
 
   function addonInfo(id) {
-    const pools = [...(state.addons?.connectors || []), ...(state.addons?.installs || [])];
+    const pools = [...(state.addons?.connectors || []), ...(state.addons?.accessories || []), ...(state.addons?.installs || [])];
     return pools.find((a) => a.id === id);
   }
 

@@ -54,6 +54,70 @@ How to read each model:
 | `expressEligible` | Qualifies for the same-day install program. |
 | `servicesKey`, `brandServicesKey`, `panelReady`, `merchClass`, `merchSubclass` | Which installation services and install accessories go with this model — see 2b and 2c. Treat the two keys as opaque strings. |
 
+### What to follow: `offer`, `outlet`, `flags` (added 12/1)
+
+Every model in the answer now also says, in one place, what the checkout will do with it. These are the fields to build on; the ones above are kept as they were for the pages already using them.
+
+```json
+{ "model": "JVM3160RFSS",
+  "offer":  { "kind": "in_stock", "price": 399, "priceInCart": false, "belowMap": false, "regularPrice": null, "buyOnline": true },
+  "outlet": { "units": 1, "price": 329, "priceInCart": false, "belowMap": false, "buyOnline": true },
+  "stockLevel": "low", "onFile": true, "discontinued": false,
+  "flags": ["in_stock", "low_stock", "open_box"],
+  "checkoutUrl": "https://shop.wilsonappliance.com/checkout?add=JVM3160RFSS" }
+```
+
+**`offer`** is the new item: what an ordinary cart line of this model gets at the checkout. It comes from the same rule the checkout runs, so the two cannot disagree.
+
+| `offer.kind` | Means | `offer.price` |
+|---|---|---|
+| `in_stock` | Sealed units are in the building and sold online. | Wilson's price when it may be advertised. `null` with `priceInCart: true` when it may not ("See price in cart"). With `belowMap: true` the number is the advertised floor and the real price is lower in the cart. `regularPrice` is the price to strike through, when there is one. |
+| `special_order` | Not in stock. It can be ordered in, and the checkout takes a card for it in the online scheduling area. | The manufacturer's advertised price. This is the price the checkout charges. |
+| `quote` | Priced by a consultant. `reason` says why: `specialist` (a brand quoted in person), `price` (no advertised price on file), `unknown` (Agility has no record of the model), `discontinued`, or `area` (a special order for a ZIP in the wider delivery area). | Always `null`. |
+| `paused` | The shop is briefly paused. Show stock, no prices, no buy button. | `null` |
+
+`buyOnline` is true when a card can be taken online for it: `in_stock` and `special_order`, unless the ZIP given is outside both delivery areas. `checkoutUrl` is there exactly when `buyOnline` is.
+
+**`outlet`** is the open-box offer, separate from the new item, or `null`. It has its own price. To sell it, send the line to the checkout with `outlet: true` (section 2a). Showing it is optional: a site that shows new items only can ignore it.
+
+**The price fix (12/1).** A model with both sealed and open-box units used to return the lower of the two as `price`, which could be the open-box unit's, while the cart sold a sealed unit at its own price. `price` now follows the sealed units whenever there are any, and the open-box unit's price is in `outlet`. Where open-box is all there is (`outletOnly: true`) the first-shape `price` is still that unit's, as before; `offer` describes the new item (a special order or a quote).
+
+**`flags`** are short keys for chips and filters. Any of:
+
+| Flag | Chip it stands for |
+|---|---|
+| `in_stock` | In Stock |
+| `low_stock` | Low Stock (one to three sealed units; `stockLevel` is `in`, `low` or `none`, never a count) |
+| `price_in_cart` | See price in cart |
+| `lower_in_cart` | The price shown is the advertised floor; ours is lower in the cart |
+| `same_day` | Qualifies for the same-day install program |
+| `special_order` | Special Order |
+| `quote` | Request a Quote |
+| `not_sold_online` | A brand quoted in person |
+| `open_box` | An open-box unit is available |
+| `discontinued` | Marked discontinued in Wilson's catalog |
+| `not_on_file` | Agility has no record of this model number (`onFile: false`) |
+
+### With a ZIP: `&zip=78620` (added 12/1)
+
+Add the shopper's ZIP and every answer is judged by where the order is going. The top of the answer gains `area`, and each model gains `availability`.
+
+```json
+"area": { "zip": "78620", "area": "express", "canOrderOnline": true, "specialOrders": true, "fee": 49.95, "message": "" }
+
+"availability": {
+  "delivery": { "available": true, "schedule": "pick", "earliest": { "date": "2026-12-03", "label": "Thursday, December 3" } },
+  "pickup":   { "available": true, "schedule": "pick", "earliest": { "date": "2026-12-01", "label": "Tuesday, December 1" } } }
+```
+
+| `area.area` | What changes |
+|---|---|
+| `express` (the online scheduling area) | Nothing: this is also what the answer assumes when no ZIP is sent. |
+| `extended` (the wider delivery area) | `special_order` becomes `quote` with `reason: "area"`. In-stock delivery has `schedule: "call"` and no day: Wilson reaches out to set one. |
+| `none` | `buyOnline` is false for everything, `checkoutUrl` is null, delivery and pickup are both unavailable, and `area.message` is the call-or-text sentence to show. `offer` still says what is in stock and at what price. |
+
+`schedule` is `pick` (the shopper picks a day; `earliest` is the first one on offer, with `sameDay: true` when it is today), `call` (Wilson sets the day), or `together` (a special order: one delivery once it has arrived, no day yet). `availability` is `null` for a quote. It describes that model on its own; a cart of several follows its slowest line. A ZIP that isn't five digits is ignored.
+
 ### The model number swap (Miele)
 
 A Miele is a material number in ePASS and NetSuite (`12496980`) and a model name everywhere a person sees it (`G 5892 SCVi SL`). Agility uses the same rule as Inventory Lookup: when NetSuite's *Display Name* for an item is different from its item number, that name is the model people know.
@@ -74,6 +138,45 @@ Never in this response: unit ids, serials, cost, location, or anything about a c
 ### 1b. Everything in stock, in one call — `GET /api/shop/stock/in-stock`
 
 For an "Availability → In Stock" filter the site needs the whole list, not 50 at a time. This returns every model number with sealed stock sellable online right now — no prices, no counts — as `{ asOf, count, models: ["WM4000HWA", …] }`. Same origins as the stock lookup, no rate limit (it's served from a precomputed snapshot), cacheable for two minutes; the list changes at most every 15 minutes with the ePASS feed. Match on the model number with spacing, dashes and case removed. `warming: true` with an empty list means the server just restarted and hasn't built its first snapshot yet (under a minute); treat it as "unknown," not "nothing in stock."
+
+### 1c. Flags for the whole catalog, in one call — `GET /api/shop/stock/flags` (added 12/1)
+
+For chips and filters across a whole category or a build step, where 50 models at a time is not enough. Every model with a unit to sell right now, with the same flags as the lookup:
+
+```json
+{ "asOf": "2026-12-01T14:02:11.000Z", "count": 1184, "paused": false,
+  "models": [
+    { "model": "JVM3160RFSS", "price": 399, "outletPrice": 329, "flags": ["in_stock", "low_stock", "open_box"] },
+    { "model": "SHE53C85N", "flags": ["in_stock", "low_stock", "price_in_cart"] },
+    { "model": "12496980", "displayModel": "G 5892 SCVi SL", "price": 2199, "flags": ["in_stock"] } ] }
+```
+
+Flags here are `in_stock`, `low_stock`, `price_in_cart`, `lower_in_cart`, `same_day` and `open_box`. `price` is the sealed units' price and is present only when it may be advertised; `outletPrice` likewise for the open-box unit. A level, never a count. `displayModel` is the name the website knows a swapped model by (Miele). A model that isn't in the list has nothing in the building: ask the lookup for its `offer`. Same origins as the lookup, cacheable for two minutes; `warming: true` with an empty list means the server just restarted (treat as unknown). While `paused` is true the prices and price flags are left out.
+
+### 1d. What a ZIP can do — `GET /api/shop/availability?zip=78620` (added 12/1)
+
+For the "Delivering to 78620" line and anything that depends on where the shopper is, without naming a model.
+
+```json
+{ "zip": "78620", "area": "express", "city": "Dripping Springs",
+  "canOrderOnline": true, "specialOrders": true,
+  "delivery": { "available": true, "name": "White Glove Delivery + Haul Away", "fee": 49.95, "note": "…",
+                "schedule": "pick",
+                "days": [ { "date": "2026-12-03", "label": "Thursday, December 3" }, … ],
+                "scheduleNote": "You'll receive a 4-hour arrival window two business days before your selected day.",
+                "sameDay": { "days": [ { "date": "2026-12-01", "label": "Today — same-day delivery & install", "sameDay": true }, … ],
+                             "programDays": "Monday–Saturday", "orderBy": "11 AM", "note": "For models flagged same_day." } },
+  "pickup": { "available": true, "name": "Customer Pickup", "fee": 0, "days": [ … ], "note": "…" },
+  "message": "", "paused": false }
+```
+
+| `area` | `canOrderOnline` | `specialOrders` | Delivery | Pickup |
+|---|---|---|---|---|
+| `express` | yes | yes | `schedule: "pick"` with the days on offer | the pickup days on offer |
+| `extended` | yes | no (they become quotes) | that ZIP's own `fee`, `schedule: "call"`, no days | the pickup days on offer |
+| `none` | no | no | `available: false` | `available: false`; show `message` |
+
+`city` is filled in when the ZIP is on the delivery list with one, and blank otherwise. The days are the same lists the checkout schedules from, including closed days and holidays, so a day shown on the website is a day the checkout offers. They move through the day (same-day and same-day pickup have cutoffs), so do not hold them longer than a minute. `sameDay` applies only to models flagged `same_day` and is `null` when the program is off or the ZIP is outside the scheduling area. 120 calls per 10 minutes per address; a missing or short ZIP answers `400`.
 
 ## 2. Hand a cart to the shop — `POST https://shop.wilsonappliance.com/api/shop/handoff`
 
@@ -98,7 +201,7 @@ Up to 20 lines, 10 of each; `zip`, `source` and `ref` are optional (`ref` is wha
 - If the cart holds both kinds, checkout runs as today for the in-stock lines (card on file, team confirms) and the special-order lines leave as **one quote request that names the order number**. If the cart is special-order only, the button reads **Request pricing**: the shopper still signs in or registers (that profile is the customer on the quote), no card step, and the request is filed on its own.
 - Either way the quote goes to DIBS: a claimable flag on every consultant's dashboard and an unclaimed row on the Quote Follow-Up board, with the add-ons, delivery choice and the shopper's profile attached. The customer gets nothing automated; the consultant who claims it calls.
 
-One boundary stays: the shop's ZIP gate. A shopper outside the delivery area can't enter the shop at all, so **out-of-area quotes should still go through the quote request below**, not the handoff. Inside the area, send everything to the handoff.
+The shop no longer has a ZIP gate at the door (11/19): the ZIP is asked in the cart, and there are three areas (section 1d). A shopper whose ZIP is outside both delivery areas cannot check out or request pricing from the shop or the checkout, so **quotes for a ZIP with `area: "none"` should still go through the quote request below**, not the handoff. Everywhere else, send everything to the handoff.
 
 If a model sold between the website and the click, it simply arrives as a special-order line and the cart says so. When the order (or the quote) is filed, the handoff row records what it became, so "did the website cart convert?" is a query, not a guess.
 
@@ -108,6 +211,63 @@ Why a token rather than a long URL: the list and its options never live in an ad
 
 Also available from earlier: `?dept=`, `?sub=`, `?brand=`, `?q=` deep links (see landing.md).
 
+## 2a. Send the cart straight to checkout — `view: "checkout"` (11/30)
+
+The website's cart can go to a checkout page of its own instead of the Express shop: nothing but the order, when it can arrive, who the shopper is and the card on file. It is the same handoff call with three additions.
+
+```
+POST /api/shop/handoff          Content-Type: application/json
+{ "view": "checkout",
+  "items": [
+    { "model": "WM4000HWA", "qty": 1,
+      "addons": [ { "id": "washer-standard-install", "qty": 1 },
+                  { "id": "washer-fill-hoses-5ft-stainless", "qty": 1 } ] },
+    { "model": "SHP78CM5N", "qty": 2 },
+    { "model": "JVM3160RFSS", "qty": 1, "outlet": true } ],
+  "zip": "78620", "source": "website", "ref": "cart-8f2a" }
+
+200 → { "token": "k3Jx…",
+        "url":         "https://shop.wilsonappliance.com/checkout?cart=k3Jx…",
+        "checkoutUrl": "https://shop.wilsonappliance.com/checkout?cart=k3Jx…",
+        "expiresAt": "…", "items": [ … as before, each with its addons … ] }
+```
+
+| Field | What it does |
+|---|---|
+| `view: "checkout"` | `url` points at the checkout. Leave it out and `url` is the Express shop, exactly as before. `checkoutUrl` is returned either way. |
+| `items[].addons` | The installation and parts the shopper picked on the website: `id` from `/api/shop/services` and a `qty`. **Ids and quantities only.** A price or a name sent with them is dropped, and so is an id Agility doesn't know. |
+| `items[].outlet` | `true` asks for an open-box unit of that model instead of a sealed one. Use it only where the site is offering the open-box unit. |
+
+Send the shopper to `url` as an ordinary page navigation. It cannot be shown inside a frame on the website: Agility's pages refuse to load in one. Limits, origins, the 7-day life of a token and `zip` / `source` / `ref` are the same as section 2.
+
+**What the checkout does with each line.** Agility decides this when the page opens and again at the card step and at the order, so the website never has to.
+
+| The line is… | The shopper sees | What happens |
+|---|---|---|
+| **In stock** (sealed units in the building) | "In stock" and Wilson's own price, the same in-cart price the Express shop shows | Sold. The unit is held the moment the order is placed. |
+| **Not in stock**, with an advertised price on file, and the delivery ZIP is in the online scheduling area | "Special order" and the manufacturer's advertised price (the stock lookup's `mapPrice`) | Sold at that price with the card on file. |
+| **Not priced online**: `inquireOnly` brands, no advertised price, a model Agility has no record of, a discontinued model, or a special order headed to the wider delivery area | "Priced by a consultant", no price | Leaves as a quote request with the order (or alone, with no card step, when nothing else is in the cart). |
+
+Asking for more than is in stock splits the line: two asked and one in the building is one "In stock" and one "Special order".
+
+**Three areas, by the ZIP the order is going to** (the shopper's saved delivery address once they have one; the ZIP typed on the page before that, and for pickup):
+
+| Area | What can be ordered | How it is scheduled |
+|---|---|---|
+| Online scheduling area | In stock and special order | In stock only: the shopper picks a delivery day (or a pickup day). Anything on special order: no day is picked. The whole order is **delivered together**, on a day a consultant sets with the client once everything has arrived. |
+| Wider delivery area (a ZIP with a fee on Online Shop Orders) | In stock only; special orders become consultant quotes | No day is picked. Wilson reaches out to schedule. That ZIP's own delivery fee applies. |
+| Outside both | Nothing | The page says to call or text. No card step. |
+
+**Services.** What arrives in `addons` is shown under its appliance and priced from Agility's list. An installation that can't happen without a part (`requires`, section 2c step 2) brings the first offered alternative when none was sent, and the shopper can switch to another. One installation per appliance at most. The shopper can add or remove services on the checkout page too, so the website does not have to ask if it would rather not. Delivered appliances with no installation get the "Uncrate, set in place" line at no charge. Accessory products sold by model number (section 2c, "Made for your LG") are sent as lines of their own.
+
+**The shopper, the card and the order** are the Express shop's own: the same profile (a shopper already signed in to the shop is signed in here), the same card-on-file step (nothing is charged; a consultant confirms the order and the final total first), the same order on Online Shop Orders, with the special-order lines listed and the order marked *Deliver together*. The handoff row records the order number it became. Opening the same link again after that says the cart was already sent.
+
+**What to show on the website so it matches the checkout.** Follow `offer` from the stock lookup (section 1): it is worked out by the checkout's own rule. `in_stock` with a `price`: that price. `in_stock` with `priceInCart`: "See price in cart". `special_order`: `offer.price`, which is what the checkout charges. `quote`: no price. For the open-box unit, `outlet.price`, and send that line with `outlet: true`. Send the shopper's ZIP with the lookup (`&zip=`) once the site knows it, so a special order headed to the wider area already reads as a quote.
+
+**Without a handoff.** `https://shop.wilsonappliance.com/checkout?add=MODEL,MODEL*2` opens the same checkout from a plain link (texts, ads, a "Buy now" button). No services, no record.
+
+**To test** on the staging site: post a handoff with `view: "checkout"` and open `url`. The models, the quantities and the services should be on the page; change the ZIP to one in the wider area and one outside both to see the other two answers.
+
 ## 2b. Services & delivery prices for the website's own cart — `GET /api/shop/services`
 
 The website's cart (the quote path, and any address the Express shop won't sell to) should show the same installation, connector and delivery prices the shop does, regardless of ZIP. This returns them — Wilson's own prices, so they're public — from the same file the shop checkout uses:
@@ -116,12 +276,14 @@ The website's cart (the quote path, and any address the Express shop won't sell 
 { "addons": {
     "connectors": [ { "id": "dryer-vent-kit", "name": "Dryer Vent Kit", "price": 27.95, "taxable": true, "description": "", "durationMin": null }, … ],
     "installs":   [ { "id": "washer-standard-install", "name": "Washer - Standard Install", "price": 79.95, "taxable": true, "description": "", "durationMin": 30 }, … ],
+    "accessories": [ { "id": "dryer-steam-kit", "name": "Dryer Steam Kit", "price": 24.95, "taxable": true, "description": "", "durationMin": null }, … ],
     "byKey":      { "2112": { "installs": ["washer-standard-install", "washer-condo-install", "stacking-kit-add-on-install"],
-                              "connectors": ["washer-fill-hoses-5ft-rubber", "washer-fill-hoses-5ft-stainless", "washer-fill-hoses-10ft-stainless"] },
-                    "1330-panel": { "installs": ["dishwasher-with-panel-install"], "connectors": ["dishwasher-install-kit", "universal-nema-5-15-cord"] }, … },
+                              "connectors": ["washer-fill-hoses-5ft-rubber", "washer-fill-hoses-5ft-stainless", "washer-fill-hoses-10ft-stainless"],
+                              "accessories": [] },
+                    "1330-panel": { "installs": ["dishwasher-with-panel-install"], "connectors": ["dishwasher-install-kit", "universal-nema-5-15-cord"], "accessories": [] }, … },
     "byCategory": { "Washers|Front Load": "2112", "Washers": "2112", "Dishwashers": "1330", … },
     "requires":   { "washer-standard-install": [ ["washer-fill-hoses-5ft-stainless", "washer-fill-hoses-10ft-stainless"] ], … },
-    "byBrand":    { "LG|2112": { "installs": [], "connectors": [], "products": ["WDP6W"] } },
+    "byBrand":    { "LG|2112": { "installs": [], "connectors": [], "accessories": [], "products": ["WDP6W"], "exclude": [] } },
     "products":   { "WDP6W": { "model": "WDP6W", "brand": "LG", "description": "…", "merchSubclass": "Front Load Pedestals and Risers",
                                "inStock": true, "available": 3, "inquireOnly": false } } },
   "delivery": { "id": "white-glove-delivery", "name": "White Glove Delivery + Haul Away", "price": 49.95, "regularPrice": 89.95, "note": "…", "scheduleNote": "…" },
@@ -130,7 +292,11 @@ The website's cart (the quote path, and any address the Express shop won't sell 
   "taxRate": 0.0825, "taxNote": "…", "areaNote": "…" }
 ```
 
-(`byBrand` and `products` are empty until a brand addition is made on Online Shop Orders; the LG pedestal above is an illustration of the shape.)
+(`byBrand` and `products` are empty until a brand row is made in Agility; the LG pedestal above is an illustration of the shape.)
+
+**Three kinds (12/1).** Every item is a **service** (`installs`: the installation or labor), a **connector** (`connectors`: a generic part the connection needs) or an **accessory** (`accessories`: anything else that goes with the product). The kind belongs to the item and Wilson can change it, so an id can move from one list to another; look ids up at the moment they are shown. `addons.accessories` and the `accessories` array on every `byKey` and `byBrand` entry are new and start empty. A `byKey` entry may also carry `products`: accessory products (model numbers) given to that class or subclass for every brand.
+
+**What a brand does not get (12/1).** `byBrand[…].exclude` lists ids that brand is not offered even though the `byKey` set has them (a brand that takes its own installation instead of the standard one). Take those ids out of the `byKey` lists before adding the brand's own. It starts empty.
 
 How to use it: take a model's `servicesKey` from the stock lookup (also on every handoff line) and show `byKey[servicesKey].installs` and `.connectors` as the choices for that line. **Treat `servicesKey` as an opaque string.** (Since 11/10 it is the NetSuite merchandise subclass code, e.g. `2112`, sometimes with a refinement suffix — `1330-std`, `1330-panel`, `1330-pro`, `1330-drawer` — chosen on our side from the model's finish and brand so a stainless dishwasher is offered only the standard install, a panel-ready built-in only the "with panel" install, a Cove or Miele the pro install, a Fisher & Paykel DishDrawer the drawer install. Every key, plain or suffixed, is in `byKey`; the stock lookup also returns the readable `merchClass` / `merchSubclass` names and `panelReady` (`true` / `false` / `null` when NetSuite has no finish on file). Older product-code keys are still answered by `byKey` through the changeover.)
 
@@ -149,8 +315,9 @@ Outside the delivery area the prices still show; the quote is simply flagged "ou
 | Kind | Where it is in the response | What it is | Price and tax |
 |---|---|---|---|
 | **Installation service** | `addons.installs[]` | Labor by Wilson's install team ("Dishwasher - Standard Install"). Carries `durationMin`. | Wilson's price. `taxable` is per item: labor on freestanding product is taxed, built-in labor is not. |
-| **Install accessory** ("connector") | `addons.connectors[]` | The part an install uses: cord, fill hoses, gas kit, vent kit, water line. | Wilson's price, taxable. |
-| **Accessory product** | `addons.byBrand[…].products`, described in `addons.products` | A real model with its own stock: a pedestal, a stacking kit, the maker's detergent. | Priced and stocked like any model — through the stock lookup, never from this list. |
+| **Connector** (install accessory) | `addons.connectors[]` | The generic part an install uses: cord, fill hoses, gas kit, vent kit, water line. | Wilson's price, taxable. |
+| **Accessory** (12/1) | `addons.accessories[]` | Anything else that goes with the product and is never needed to connect it. Empty until Wilson files something as one. | Wilson's price; `taxable` per item. |
+| **Accessory product** | `products` on a `byBrand` entry (that brand) or a `byKey` entry (every brand), described in `addons.products` | A real model with its own stock: a pedestal, a stacking kit, the maker's detergent. | Priced and stocked like any model — through the stock lookup, never from this list. |
 | **Uncrate, set in place** | `uncrate` | A $0 line that says what happens at the door when no installation was chosen. | $0, not taxed. |
 | **Delivery / pickup** | `delivery`, `pickup` | Once per cart. | Delivery is taxed; pickup is free. |
 
@@ -165,20 +332,21 @@ Agility works out one `servicesKey` per model and the site only looks the key up
 3. **Finish.** Where a subclass has both a no-panel and a with-panel install (dishwashers, built-in refrigeration, columns, undercounter, ice machines, warming drawers), NetSuite's Primary Finish decides: "Panel Ready", "Panel Required" or "Integrated" → the with-panel install only (`…-panel`); any real finish → the no-panel install only (`…-std`); no finish on file, or a placeholder → the plain key, which offers both and lets the shopper say.
 4. Otherwise the plain subclass code.
 
-What each subclass offers is edited on **Online Shop Orders → Installs & accessories by merch class** (a whole class, one subclass, or a drop for one subclass), and **Installs & accessories by brand** adds a second layer for one brand (see `services-map.md`). Until someone edits there, the shop runs on `data/shop-addons.json`. Either way the result is what `byKey` and `byBrand` return.
+What each subclass offers is edited in Agility on **Services, Connectors & Accessories** (a whole class, one subclass, or a drop for one subclass; and the same for one brand, including taking an item away for that brand), along with each item's kind and each service's required parts (see `services-map.md`). Until someone edits there, the shop runs on `data/shop-addons.json`. Either way the result is what `byKey`, `byBrand` and `requires` return.
 
 ### Step 1 — what to offer on one cart line
 
 For each appliance line:
 
 1. **Find the key.** Use the line's `servicesKey` (stock lookup, handoff response). If it is blank, look up `addons.byCategory["Category|Type"]`, then `addons.byCategory["Category"]`, using the site's own category and Type names. Still nothing → this line has no add-ons; go straight to the uncrate rule below.
-2. **Base set.** `base = addons.byKey[key]` → `{ installs: [ids], connectors: [ids] }`.
-3. **Brand additions.** `brand = addons.byBrand[line.brandServicesKey]` → `{ installs, connectors, products }`. Usually there is none. It only ever adds; it never removes anything from the base set.
-4. **Show three groups, in this order** (these are the shop's headings):
+2. **Base set.** `base = addons.byKey[key]` → `{ installs: [ids], connectors: [ids], accessories: [ids], products?: [models] }`.
+3. **The brand's rows.** `brand = addons.byBrand[line.brandServicesKey]` → `{ installs, connectors, accessories, products, exclude }`. Usually there is none. First take every id in `brand.exclude` out of the three base lists (12/1); then the brand's own lists add to what is left.
+4. **Show four groups, in this order** (these are the shop's headings; a group with nothing in it is not shown):
    - **Installation services** — `base.installs`, then any `brand.installs` not already listed.
    - **Required Install Accessories** — `base.connectors`.
-   - **Made for your {brand}** — `brand.connectors` that are not already in `base.connectors`, then `brand.products` (accessory products, below).
-5. **Resolve each id** against `addons.installs` and `addons.connectors` for its name and price. An id that is in neither list is skipped silently — that is how a misc charge ePASS has retired drops out. If every group comes up empty, there is nothing to ask.
+   - **Accessories** (12/1) — `base.accessories`, then `base.products` (accessory products for every brand).
+   - **Made for your {brand}** — `brand.connectors` and `brand.accessories` that are not already in the base lists, then `brand.products` (accessory products, below).
+5. **Resolve each id** against `addons.installs`, `addons.connectors` and `addons.accessories` for its name and price. An id that is in neither list is skipped silently — that is how a misc charge ePASS has retired drops out. If every group comes up empty, there is nothing to ask.
 
 Keep the order the arrays come in; it is the order Wilson assigned them, the usual choice first. Each row is a checkbox with the name and the price. Nothing is ticked to begin with. The shop's lead-in reads "Installation and required accessories for your {brand} {model}", with "(panel-ready)" after the model when the line's `panelReady` is `true`, and the two buttons are **No thanks** and **Add selected**.
 
@@ -261,7 +429,8 @@ Outside the delivery area the same prices are shown; a consultant settles delive
 | Path | What happens to the add-ons |
 |---|---|
 | **Quote request** (`POST /api/shop/quote-request`) | Send them on each line: `items[].addons: [{ "id", "name", "qty", "price" }]`, plus `fulfillment: { "method": "delivery" \| "pickup" }` for the cart. Up to 12 add-ons per line, quantity 1–20. Agility stores them **as sent** — name and price included — so the consultant sees what the shopper picked at the price the site showed, and adds them into the estimate on the lead. Nothing is charged. |
-| **Handoff to the shop** (`POST /api/shop/handoff`) | The handoff carries **models and quantities only**. Add-ons chosen on the website do not travel; the shop asks its own "Complete the setup" question when the cart arrives, and prices everything itself. So for in-stock lines headed to the shop, the site does not need to ask at all — and if it does, the shopper is asked twice. *As built today the shop opens that question for one appliance when several arrive together (the last one added); special-order lines keep an "Add installation" button in the cart, in-stock lines do not.* |
+| **Handoff to the checkout** (`POST /api/shop/handoff` with `view: "checkout"`, section 2a) | Send them on each line: `items[].addons: [{ "id", "qty" }]`. Ids and quantities only: Agility prices them from its own list, adds a required part that is missing, and shows them under their appliance. Nothing else about them needs to be repeated on the checkout page. |
+| **Handoff to the Express shop** (`POST /api/shop/handoff`, no `view`) | The handoff carries **models and quantities only**. Add-ons chosen on the website do not travel; the shop asks its own "Complete the setup" question when the cart arrives, and prices everything itself. So for in-stock lines headed to the shop, the site does not need to ask at all — and if it does, the shopper is asked twice. *As built today the shop opens that question for one appliance when several arrive together (the last one added); special-order lines keep an "Add installation" button in the cart, in-stock lines do not.* |
 | **Special-order lines inside the shop** | Same prompt, same pairing rules. Their add-ons are shown with prices but are **quoted, not charged**: they are left out of the card total and leave with the quote request for that line. |
 | **In-stock order in the shop** | Add-ons are sent as `{ id, qty, itemId }`. Agility ignores any id it does not know, takes every price from its own list (never from the page), adds the uncrate lines, and computes tax and total as above. |
 

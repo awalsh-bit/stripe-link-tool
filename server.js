@@ -276,7 +276,20 @@ import {
   listRevenuePerformanceSources
 } from "./lib/revenue-performance-postgres.js";
 import { finishedTicketsFromFeed, salespersonNamesFromFeed, ticketsByMonth, openOrderTicketsFromFeed, compareTickets, modelDiscountsFromFeed } from "./lib/epass-feed-finished.js";
-import { replaceEpassSoldSerials, listSoldSerialsByModel, listSoldSerialsForModel, getEpassSoldSerialsMeta, listSoldSerialMonths, commissionLinesFromFeed, listSoldUnitsForTicket, listSoldSerialOptions, listSoldSerialDetail, insertHistorySoldSerials } from "./lib/epass-sold-serials-postgres.js";
+import { listModelReplacements, createReplacementIndex, setModelReplacement, removeModelReplacement, replacementKey } from "./lib/model-replacements.js";
+import { listSkillsets, listSkillsetItems, saveSkillset, orderSkillsets, removeSkillset, assignSkillset, codeSkillsetResolver, serviceLinkResolver, listServiceCodeLinks, setServiceCodeLink, clearServiceCodeLink, serviceKey, miscItemId, MISC_ITEM_PREFIX, NS_ITEM_PREFIX } from "./lib/skillsets.js";
+import {
+  buildStops as buildCapacityStops, computeDay as computeCapacityDay, jobFit as capacityJobFit, personDay as personCapacityDay, crewDay as crewCapacityDay,
+  orderWork as capacityOrderWork, onsiteMinutes as capacityOnsiteMinutes, transitionFor as capacityTransitionFor, isDay as isCapacityDay, addDays as capacityAddDays,
+  eachDay as capacityEachDay, clockText as capacityClockText, toMin as capacityToMin, WEEK as CAPACITY_WEEK, DEFAULT_POLICY as CAPACITY_DEFAULT_POLICY, ONSITE_METHODS as CAPACITY_ONSITE_METHODS,
+  assignTrucks as assignCapacityTrucks, boxPoints as capacityBoxPoints
+} from "./lib/capacity-engine.js";
+import {
+  getCapacityPolicy, saveCapacityPolicy, resetCapacityPolicy, listCapacityPeople, saveCapacityPerson, removeCapacityPerson, listCrews, saveCrew, orderCrews, removeCrew,
+  listCrewDays, setCrewDay, clearCrewDay, listAdjustments, addAdjustment, removeAdjustment, listHolds, listHoldHistory, getHold, placeHold, releaseHold, setHoldTicket,
+  releaseHoldsNowScheduled, capacityFeedStamp, readScheduledOrders, readOpenOrder, readServiceCodes, setCrewTruck, unpairTruck, setCrewDayTruck, setTruckPoints, changesCrew as capacityChangesCrew
+} from "./lib/capacity-postgres.js";
+import { listModelMasterBrands, findModelMasterByKeys, findModelMasterBySku, searchModelMaster, replaceEpassSoldSerials, listSoldSerialsByModel, listSoldSerialsForModel, getEpassSoldSerialsMeta, listSoldSerialMonths, commissionLinesFromFeed, listSoldUnitsForTicket, listSoldSerialOptions, listSoldSerialDetail, insertHistorySoldSerials } from "./lib/epass-sold-serials-postgres.js";
 import { traceCommissionTicket, baseTicketOf, isTicketNumber } from "./lib/commission-ticket-trace.js";
 // Site walks (Cayden, handoff v0.9.85): the pre-delivery site walk tool. lib/site-walk-*.js are his, as delivered.
 import { registerSiteWalkRoutes } from "./lib/site-walk-routes.js";
@@ -368,11 +381,11 @@ import {
 } from "./lib/builder-accounts-postgres.js";
 import {
   DEFAULT_CONFIG as DISPATCH_DEFAULT_CONFIG, getDispatchConfig, saveDispatchConfig, resetDispatchConfig,
-  importDispatchTrack, listDispatchWork, getDispatchWork, updateDispatchWork, updateServiceLocation, dispatchSummary
+  importDispatchTrack, listDispatchWork, getDispatchWork, updateDispatchWork, updateServiceLocation, dispatchSummary, classifyLine
 } from "./lib/dispatch-postgres.js";
 import {
   AVAILABILITY as FLEET_AVAILABILITY, VEHICLE_CLASSES as FLEET_VEHICLE_CLASSES, RENEWAL_KINDS as FLEET_RENEWAL_KINDS, PAID_VIA as FLEET_PAID_VIA,
-  syncFleetFromSamsara, fleetOverview, getFleetVehicle, createFleetVehicle, updateFleetVehicle, addServiceEntry, deleteServiceEntry, getServiceInvoicePhoto,
+  syncFleetFromSamsara, fleetOverview, listFleetVehicles, getFleetVehicle, createFleetVehicle, updateFleetVehicle, addServiceEntry, deleteServiceEntry, getServiceInvoicePhoto,
   setRenewalDocument, removeRenewalDocument, getRenewalDocument, isRenewalDocType,
   savePlan, deletePlan, seedDefaultPlansIfEmpty, saveRenewal, deleteRenewal, searchReceiptsForFleet
 } from "./lib/fleet-postgres.js";
@@ -533,6 +546,7 @@ import {
 } from "./lib/speedqueen-truckload-postgres.js";
 import {
   parseWrittenModelsWorkbook, parseWrittenModelsFromEpass, parseNetsuiteItemsCsv, saveWrittenModelsSnapshot, replaceNetsuiteItems,
+  mergeNetsuiteItemFacts, listNetsuiteItemFacts, getNetsuiteItemFacts, netsuiteItemFactCounts, getItemFactsVersion, itemMinutes as capacityItemMinutes, itemPoints as capacityItemPoints,
   buildWrittenModelsBoard, getWrittenModelsSettings, setWrittenModelsSetting, getInventoryPosition, setWrittenLineHandled, DEFAULT_SUPPLIER_MAP as BRAND_SUPPLIER_DEFAULTS } from "./lib/written-models.js";
 import {
   buildServiceCommissionBoard, listServiceCompPlans, upsertServiceCompPlan, addServiceCompCredit, deleteServiceCompCredit,
@@ -979,6 +993,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/builder-prospect-manager.html",
   "/trade-partners.html",
   "/dispatch-work.html",
+  "/capacity.html", // Capacity (12/2): how much delivery and install work each day can still take; Dispatch has it through its own pages
   "/fleet.html",
   "/hr-phone-screen.html",
   "/hr-candidates.html",
@@ -1019,6 +1034,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/credit-applications.html",
   "/sales-order-health.html",
   "/brand-sales.html",
+  "/model-replacements.html", // Model Replacements (12/1): a retired model -> the model that took its place; rides the Brand Sales grant
   "/lead-report.html",
   "/quote-follow-up.html",
   "/epass-uploads.html",
@@ -1143,6 +1159,7 @@ const JOB_CODE_PRESETS = {
       "/shop-orders.html",
       "/shop-catalog.html",
       "/shop-services.html",
+      "/capacity.html",
       "/spec-packages.html",
       "/event-rsvps.html",
       "/dashboard.html",
@@ -1259,6 +1276,7 @@ const PAGE_LABELS = {
   "/builder-prospect-manager.html": "Builder Prospect Manager",
   "/trade-partners.html": "Trade Partners",
   "/dispatch-work.html": "Dispatch Work",
+  "/capacity.html": "Capacity",
   "/fleet.html": "Fleet Management",
   "/hr-phone-screen.html": "Phone Screen",
   "/hr-candidates.html": "Candidates",
@@ -1292,6 +1310,7 @@ const PAGE_LABELS = {
   "/sales-order-health.html": "Sales Order Health Report",
   "/lead-report.html": "DIBS Lead Report",
   "/brand-sales.html": "Brand Sales",
+  "/model-replacements.html": "Model Replacements",
   "/quote-follow-up.html": "Quote Follow-Up",
   "/epass-uploads.html": "ePASS Upload Center",
   "/service-estimates.html": "Service Estimate Approvals",
@@ -1441,7 +1460,7 @@ const PAGE_CATEGORIES = [
   {
     key: "delivery",
     label: "Delivery",
-    pages: ["/dispatch-work.html", "/fleet.html", "/dispatch.html", "/driver.html"]
+    pages: ["/dispatch-work.html", "/capacity.html", "/fleet.html", "/dispatch.html", "/driver.html"]
   },
   {
     key: "installation",
@@ -1467,10 +1486,12 @@ const PAGE_CATEGORIES = [
       "/shop-orders.html",
       "/shop-catalog.html",
       "/shop-services.html",
+      "/capacity.html",
       "/promo-builder.html",
       "/sales-order-health.html",
       "/sales-order-detail.html",
       "/brand-sales.html",
+      "/model-replacements.html",
       "/lead-report.html",
       "/builder-prospects.html",
       "/builder-prospect-manager.html",
@@ -1731,6 +1752,8 @@ const PAGE_IMPLIED_BY = {
   "/closed-estimates.html": "/service-estimates.html",
   "/shop-catalog.html": "/shop-orders.html",
   "/shop-services.html": "/shop-orders.html", // the editor that used to be two sections of Online Shop Orders
+  "/model-replacements.html": "/brand-sales.html", // the pointers the Brand Sales YoY compare counts with
+  "/capacity.html": ["/dispatch-work.html", "/dispatch.html"], // Dispatch runs the capacity engine; anyone else is granted Capacity itself
   "/site-walk.html": "/site-walk-office.html", // the phone page and the packet ride the Site Walks grant
   "/site-walk-report.html": "/site-walk-office.html",
   "/clearance.html": "/inventory-lookup.html" // retired 11/11 — the address forwards to Inventory Lookup, so that grant is what it takes to follow it
@@ -1741,7 +1764,8 @@ function canAccessPathForUser(user, pathname) {
     return false;
   }
 
-  if (PAGE_IMPLIED_BY[pathname] && canAccessPathForUser(user, PAGE_IMPLIED_BY[pathname])) {
+  // one page, or any of several
+  if (PAGE_IMPLIED_BY[pathname] && [].concat(PAGE_IMPLIED_BY[pathname]).some((page) => canAccessPathForUser(user, page))) {
     return true;
   }
 
@@ -6732,7 +6756,7 @@ function shopPageUnit(catalog, key) {
     .filter((i) => normalizeModelKey(i.model) === key && !i.gridHidden)
     .sort((a, b) => (a.condition === "open") - (b.condition === "open"))[0];
   return u
-    ? { price: u.price, noPrice: !!u.noPrice, mapPublic: !!u.mapPublic, mapFloor: u.mapFloor ?? null, mapRegular: u.mapRegular ?? null, source: u.source || "clearance", stockLevel: u.stockLevel || "", condition: u.condition || "", serialType: u.serialType || "", hideStockBadge: !!u.hideStockBadge }
+    ? { price: u.price, noPrice: !!u.noPrice, mapPublic: !!u.mapPublic, mapFloor: u.mapFloor ?? null, mapRegular: u.mapRegular ?? null, source: u.source || "clearance", stockLevel: u.stockLevel || "", condition: u.condition || "", serialType: u.serialType || "", hideStockBadge: !!u.hideStockBadge, closeout: !!u.closeout }
     : null;
 }
 
@@ -8203,6 +8227,14 @@ function shopSortItems(items) {
 
 // ALL = sealed stock → "New in Box"; OPEN and DISPLAY both sell as
 // "Open Box". Other pools (SPECIAL/SVC/RTV) get no condition claim.
+// CLOSEOUT (Andrew 12/1: "the unique price ALL items should be called
+// closeout in Inventory Lookup and on our website shop. And be defined as
+// ATS"): a sealed (ALL) unit sold from the closeout list at its own Unique
+// Sell Price. It is still condition "new" - sealed, counted as available,
+// taken by an ordinary line at the checkout - and carries `closeout: true`
+// so every card, the cart, the checkout and the website say "Closeout"
+// where they said "New in Box". ePASS's Reserve Exclusive flag does not
+// take it off sale (the closeout list never looked at that flag).
 function shopConditionOf(serialType) {
   const t = String(serialType || "").toUpperCase();
   if (t === "ALL") return "new";
@@ -8244,7 +8276,11 @@ function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = 
     if (String(u.serialType || "").toUpperCase() !== "ALL") continue;
     const model = String(u.model || u.sku || "").trim();
     if (String(u.writtenTo || "").trim() || String(u.reserved || "").trim()) { // written on / ordered for an invoice, or reserved in ePASS
-      const hk = normalizeModelKey(model); if (hk) heldByModel.set(hk, (heldByModel.get(hk) || 0) + 1);
+      const hk = normalizeModelKey(model);
+      // A closeout the list is selling (12/1) sits on Reserve Exclusive in ePASS and is for sale all the same:
+      // it is not "held", it is on the store as a closeout.
+      const onCloseoutList = !String(u.writtenTo || "").trim() && clearanceUnitKeys.has(hk + "|" + String(u.serial || "").trim().toUpperCase());
+      if (hk && !onCloseoutList) heldByModel.set(hk, (heldByModel.get(hk) || 0) + 1);
       continue;
     }
     const serial = String(u.serial || "").trim().toUpperCase();
@@ -8579,6 +8615,7 @@ async function computeShopCatalogFresh() {
       serial,
       serialType,
       condition: shopConditionOf(serialType),
+      ...(shopConditionOf(serialType) === "new" ? { closeout: true } : {}), // a sealed unit at its own price: a closeout
       image: images[normalizeModelKey(item.model)] || "",
       photoActual: false,
       price: Math.round(price * 100) / 100,
@@ -9496,6 +9533,7 @@ function shopFlagList(catalog, displayByItem) {
         if (p.price == null) flags.push("price_in_cart"); else { out.price = p.price; if (p.belowMap) flags.push("lower_in_cart"); }
       }
       if (m.sealed.every((i) => shopItemExpressEligible(i, catalog.express))) flags.push("same_day");
+      if (m.sealed.some((i) => i.closeout)) flags.push("closeout"); // sealed units at their own closeout price (12/1)
     }
     if (m.open.length) {
       flags.push("open_box");
@@ -9635,11 +9673,19 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
         : { kind: "quote", reason: rule.reason, price: null, buyOnline: false };
       const openShown = open.length ? shopAdvertisedPriceOf(open) : null;
       const outlet = openShown ? { units: open.length, price: openShown.price, priceInCart: openShown.priceInCart, belowMap: openShown.belowMap, buyOnline: canBuyHere } : null;
+      // Closeouts (12/1): sealed units at their own price. They are part of the sealed count and an ordinary
+      // line at the checkout takes them (lowest price first); `closeout` says how many there are and what they
+      // may be shown at, and `offer.closeout` that the offer's own price is a closeout's.
+      const closeouts = sealed.filter((i) => i.closeout);
+      const closeoutShown = closeouts.length ? shopAdvertisedPriceOf(closeouts) : null;
+      const closeout = closeoutShown ? { units: closeouts.length, price: closeoutShown.price, priceInCart: closeoutShown.priceInCart, belowMap: closeoutShown.belowMap, buyOnline: canBuyHere } : null;
+      if (offer.kind === "in_stock" && shown.unit?.closeout) offer.closeout = true;
       const sameDay = sealed.length > 0 && sealed.every((i) => shopItemExpressEligible(i, catalog.express));
       const flags = [];
       if (paused) { // while the shop is paused: what is there, nothing about price or buying
         if (newUnits > 0) { flags.push("in_stock"); if (newUnits <= SHOP_STOCK_LOW_MAX) flags.push("low_stock"); }
         if (units.some((i) => i.condition !== "new")) flags.push("open_box");
+        if (units.some((i) => i.closeout)) flags.push("closeout");
       } else if (offer.kind === "in_stock") {
         flags.push("in_stock");
         if (sealed.length <= SHOP_STOCK_LOW_MAX) flags.push("low_stock");
@@ -9648,6 +9694,7 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
       } else if (offer.kind === "special_order") flags.push("special_order");
       else if (offer.kind === "quote") flags.push(inquireOnly ? "not_sold_online" : "quote");
       if (outlet) flags.push("open_box");
+      if (closeout) flags.push("closeout");
       if (discontinued) flags.push("discontinued");
       if (!onFile) flags.push("not_on_file");
       // When it can arrive at that ZIP, for this model on its own (a cart of several follows its slowest line).
@@ -9661,7 +9708,7 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
         };
       }
       const more = {
-        offer, outlet, stockLevel: newUnits > SHOP_STOCK_LOW_MAX ? "in" : newUnits > 0 ? "low" : "none", onFile, discontinued, flags,
+        offer, outlet, closeout, stockLevel: newUnits > SHOP_STOCK_LOW_MAX ? "in" : newUnits > 0 ? "low" : "none", onFile, discontinued, flags,
         ...(where ? { availability } : {}),
         checkoutUrl: offer.buyOnline ? `${shopBase}/checkout?add=${encodeURIComponent(itemModel)}` : null
       };
@@ -9912,9 +9959,9 @@ async function shopResolveCheckout({ lines, zip = "", catalog, prefer = [] }) {
     const parts = [];
     for (const u of units) {
       const was = regularPriceToShow(u, u.price) || null;
-      const same = parts.find((p) => p.kind === "stock" && p.each === u.price && p.condition === u.condition && p.was === was);
+      const same = parts.find((p) => p.kind === "stock" && p.each === u.price && p.condition === u.condition && p.was === was && !!p.closeout === !!u.closeout);
       if (same) { same.qty += 1; same.unitIds.push(u.id); }
-      else parts.push({ kind: "stock", qty: 1, each: u.price, was, condition: u.condition, unitIds: [u.id] });
+      else parts.push({ kind: "stock", qty: 1, each: u.price, was, condition: u.condition, ...(u.closeout ? { closeout: true } : {}), unitIds: [u.id] });
     }
     if (short > 0) parts.push({ kind: rest.kind, qty: short, each: rest.price, ...(rest.reason ? { reason: rest.reason } : {}) });
     view.push({
@@ -10403,6 +10450,7 @@ async function buildShopHomeStats(catalog) {
       ...(was ? { was } : {}),
       category: m.category, categoryLabel: catLabel(m.category),
       condition: "new", serialType: u.serialType || "", source: u.source || "clearance", stockLevel: u.stockLevel || null, hideStockBadge: !!u.hideStockBadge,
+      ...(u.closeout ? { closeout: true } : {}),
       photoActual: !!u.photoActual,
       ...(Array.isArray(u.images) && u.images.length > 1 ? { images: u.images } : {}),
       badge: u.badge || "", badgeStyle: u.badgeStyle || "red",
@@ -10463,6 +10511,7 @@ app.get("/api/shop/catalog", async (req, res) => {
         category: i.category,
         description: i.description,
         condition: i.condition,
+        ...(i.closeout ? { closeout: true } : {}), // a sealed unit at its own price: the card says "Closeout" (12/1)
         serialType: i.serialType || "",
         image: i.image,
         photoActual: !!i.photoActual,
@@ -10789,6 +10838,631 @@ app.get("/api/shop/addon-map/preview", requirePagePermission("/shop-orders.html"
   } catch (err) { console.error("Add-on map preview failed:", err.message); return res.status(500).json({ error: "Unable to work that model out." }); }
 });
 
+// ---------------------------------------------------------------------------
+// Skillsets and the capacity engine (Andrew 12/2: "now that we have schedule, we need to build the capacity
+// engine ... I don't want the route board yet, I want to build the capacity engine only to start"; the same day,
+// the truck layer: "time, crew skillset, and vehicle are the parameters").
+//
+// What it answers: for each date, how much more delivery and install work fits: in minutes of crew time and in
+// Points of truck space, overall and for each skillset. Nothing here plans a route or calls a map.
+//
+//   supply   people's days from Work Schedules less approved Time Off, the store's closed days, the crews Dispatch
+//            keeps on capacity.html (lib/capacity-postgres.js) and the truck each crew has (Fleet Management's
+//            vehicles and their Capacity points), plus or minus Dispatch's adjustments
+//   demand   scheduled open orders in the 15-minute ePASS pull, as stops (lib/capacity-engine.js), plus holds
+//   an item  its minutes and its Points come off the NetSuite item record (lib/written-models.js). An ePASS
+//            charge code is tied to its NetSuite service by lib/skillsets.js's links.
+//   skillsets  named on Services, Connectors & Accessories (lib/skillsets.js): one per service, several per person
+//
+// Agility never writes a date to ePASS. Someone finds room here, puts the date on the order in ePASS, and the next
+// pull counts it. A hold keeps the room in between and ends at midnight.
+//
+//   GET  /api/skillsets                 skillsets, every service with the one it calls for, every ePASS code with its service
+//   POST /api/skillsets                 { op: "save", id?, name, group } | { op: "remove", id } | { op: "order", ids }
+//                                       { op: "assign", itemIds, skillsetId }          ("" takes the skillset away)
+//                                       { op: "link", code, service } ("" = none of them) | { op: "unlink", code } (back to the match file)
+//   GET  /api/capacity?from=&to=        each day in the range
+//   GET  /api/capacity/day?date=        one day: crews and their trucks, booked stops, holds, adjustments
+//   POST /api/capacity/find             { ticket } | { minutes, points, zip, skillsets } -> the days it fits
+//   POST /api/capacity/holds            { op: "place", day, minutes, points, skillsets, ticket, label, note, force, forceReason }
+//                                       { op: "release", id, reason } | { op: "ticket", id, ticket }
+//   POST /api/capacity/adjustments      { op: "add", day, scope, crewId, skillsetId, minutes, reason } | { op: "remove", id }
+//   GET  /api/capacity/setup            crews, trucks, people, settings and what the engine is reading
+//   POST /api/capacity/crews            { op: "save" | "remove" | "order" | "day" | "day-clear", ... }
+//   POST /api/capacity/trucks           { op: "pair", vehicleId, crewId } | { op: "points", vehicleId, points } | { op: "day", day, crewId, vehicle }
+//   POST /api/capacity/people           { op: "save", code, skillsets, canDrive } | { op: "remove", code }
+//   POST /api/capacity/items            { op: "paste", text } | { op: "lookup", model }
+//   POST /api/capacity/settings         { policy } | { reset: true }
+// Seeing the calendar, finding a date and placing a hold take the Capacity grant (Dispatch has it through its own
+// pages). Crews, trucks, people, adjustments, settings and forcing a hold onto a full day are Dispatch's.
+// ---------------------------------------------------------------------------
+const CAPACITY_PAGE = "/capacity.html";
+const CAPACITY_DISPATCH_PAGES = ["/dispatch-work.html", "/dispatch.html"];
+const requireCapacity = requirePagePermission(CAPACITY_PAGE, ...CAPACITY_DISPATCH_PAGES);
+const capacityCanManage = (user) => Boolean(user) && (isExecutiveUser(user) || CAPACITY_DISPATCH_PAGES.some((p) => canAccessPathForUser(user, p)));
+const requireCapacityManager = (req, res, next) => (!req.authUser ? res.status(401).json({ error: "Authentication required." }) : capacityCanManage(req.authUser) ? next() : res.status(403).json({ error: "Only Dispatch can change this." }));
+const capacityMe = (req) => ({ email: String(req.authUser?.email || req.authUser?.username || "").toLowerCase(), name: String(req.authUser?.displayName || "") });
+const capacityAudit = (req, action, detail) => recordAudit({ ip: req.ip, actorUserId: req.authUser?.kind === "db" ? req.authUser.id : null, action, targetUserId: null, detail }).catch(() => {});
+const capacityToday = () => new Date().toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE });
+const capacityFail = (res, err, fallback) => { if (!err.status) console.error(`${fallback}:`, err.message); return res.status(err.status || 400).json({ error: err.message || fallback, ...(err.fit ? { fit: err.fit } : {}) }); };
+const capacityDateText = (iso) => new Date(iso + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+const capacityDuration = (min) => { const m = Math.max(0, Math.round(min)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
+const capacityPointsText = (p) => { const x = Math.round(Number(p) * 10) / 10; return `${x} point${x === 1 ? "" : "s"}`; };
+const CAPACITY_SKILL_CLASSES = new Set(["INSTALL", "SURVEY", "DELIVERY"]);
+const CAPACITY_MAX_RANGE_DAYS = 70;
+const capacityRound1 = (n) => Math.round(n * 10) / 10;
+
+// The ePASS code -> NetSuite service matches the list starts from (the rows marked Sure in the draft match file).
+let capacityLinkSeeds = null;
+async function capacityServiceLinkSeeds() {
+  if (capacityLinkSeeds) return capacityLinkSeeds;
+  try {
+    const fs = await import("fs/promises");
+    const raw = JSON.parse(await fs.readFile(path.join(__dirname, "data", "epass-service-links.json"), "utf8"));
+    capacityLinkSeeds = Object.fromEntries(Object.entries(raw.links || {}).map(([code, name]) => [String(code).trim().toUpperCase(), String(name || "").trim()]).filter(([code, name]) => code && name));
+  } catch { capacityLinkSeeds = {}; }
+  return capacityLinkSeeds;
+}
+// The item list's minutes, Points and dimensions, kept in memory until the list changes (and re-read every ten
+// minutes regardless, in case another copy of the server took the upload).
+let capacityItemsCache = { version: 0, at: 0, value: null };
+async function capacityItemFacts() {
+  const version = getItemFactsVersion();
+  if (capacityItemsCache.value && capacityItemsCache.version === version && Date.now() - capacityItemsCache.at < 10 * 60 * 1000) return capacityItemsCache.value;
+  const rows = await listNetsuiteItemFacts().catch((err) => { console.error("Capacity item facts failed:", err.message); return []; });
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  // NetSuite's service items, one per name (the list files an item under its number and under its display name)
+  const services = new Map();
+  for (const r of rows) {
+    if (!/^service/i.test(r.type)) continue;
+    const key = serviceKey(r.name);
+    if (!key) continue;
+    const s = services.get(key) || { key, name: r.name, minutes: null, aliases: new Set() };
+    if (r.minutes != null && s.minutes == null) s.minutes = r.minutes;
+    for (const k of [r.key, serviceKey(r.model)]) if (k && k !== key) s.aliases.add(k);
+    services.set(key, s);
+  }
+  capacityItemsCache = { version, at: Date.now(), value: { byKey, services: [...services.values()].map((s) => ({ ...s, aliases: [...s.aliases] })) } };
+  return capacityItemsCache.value;
+}
+
+// What the pull holds is read once per pull (it only changes when a new bundle lands): the service-code master
+// and the scheduled orders with their lines.
+let capacityCodesCache = { key: "", value: null }, capacityOrdersCache = { key: "", value: null };
+async function capacityContext() {
+  const [saved, skillsets, assignments, config, stamp, shop, items, chosen, seeds] = await Promise.all([
+    getCapacityPolicy(), listSkillsets(), listSkillsetItems(), getDispatchConfig(), capacityFeedStamp(), loadShopData().catch(() => null), capacityItemFacts(), listServiceCodeLinks().catch(() => new Map()), capacityServiceLinkSeeds()]);
+  const known = new Set(skillsets.map((s) => s.id));
+  // a default skillset that has since been removed stops applying
+  const policy = { ...saved.policy, defaultSkillset: known.has(saved.policy.defaultSkillset) ? saved.policy.defaultSkillset : "" };
+  const codesKey = `${stamp.receivedAt}|${policy.unitsColumn}`;
+  if (capacityCodesCache.key !== codesKey || !capacityCodesCache.value) capacityCodesCache = { key: codesKey, value: await readServiceCodes(policy.unitsColumn) };
+  const ordersKey = `${stamp.receivedAt}|${policy.departments.join(",")}`;
+  if (capacityOrdersCache.key !== ordersKey || !capacityOrdersCache.value) capacityOrdersCache = { key: ordersKey, value: await readScheduledOrders(policy.departments) };
+  const master = capacityCodesCache.value, feed = capacityOrdersCache.value;
+  // Every NetSuite service. The shop's services are NetSuite service items too (data/shop-addons.json was made
+  // from them); a skillset is kept under the shop's id for those and under ns:KEY for the rest. Minutes are the
+  // item record's, or the shop file's own figure until an item list with the Time column has been uploaded.
+  const services = [], seen = new Set();
+  for (const a of shop?.addons?.installs || []) {
+    if (String(a.id).startsWith(MISC_ITEM_PREFIX)) continue;   // an ePASS charge sold on the shop: it is a code, not a NetSuite service
+    const key = serviceKey(a.name), ns = items.services.find((s) => s.key === key || s.aliases.includes(key));
+    services.push({ key, name: a.name, itemId: a.id, inShop: true, price: a.price ?? null, minutes: ns?.minutes ?? (Number(a.durationMin) > 0 ? Number(a.durationMin) : null), minutesFrom: ns?.minutes != null ? "netsuite" : Number(a.durationMin) > 0 ? "file" : "", aliases: ns ? [ns.key, ...ns.aliases].filter((k) => k !== key) : [] });
+    seen.add(key); if (ns) { seen.add(ns.key); ns.aliases.forEach((k) => seen.add(k)); }
+  }
+  for (const s of items.services) if (!seen.has(s.key)) services.push({ key: s.key, name: s.name, itemId: NS_ITEM_PREFIX + s.key, inShop: false, price: null, minutes: s.minutes, minutesFrom: s.minutes != null ? "netsuite" : "", aliases: s.aliases });
+  const linkOf = serviceLinkResolver({ chosen, seeds, services, codes: master.codes.map((c) => ({ code: c.code, name: c.description })) });
+  const codeSkill = codeSkillsetResolver({ assignments, linkOf });
+  const zipMiles = (zip) => { const r = shopDeliveryZipMap.get(String(zip || "").trim().slice(0, 5)); return r && r.miles != null && Number.isFinite(Number(r.miles)) ? Number(r.miles) : null; };
+  const item = (model) => items.byKey.get(serviceKey(model)) || null;
+  const serviceMinutes = (code) => { const m = linkOf(code)?.service?.minutes; return m == null ? null : m; };
+  const ctx = { config, classify: classifyLine, master: new Map(master.codes.map((c) => [c.code, c])), codeSkill, policy, zipMiles, item, serviceMinutes };
+  const stopsByDate = buildCapacityStops(feed, ctx);
+  // A hold whose order now carries a date in ePASS has done its job. A date that has already passed does not
+  // count as one: that order is being given a new date, which is what a hold is for.
+  const today = capacityToday();
+  const scheduled = new Map(feed.orders.filter((o) => o.scheduleDate >= today).map((o) => [o.code, o.scheduleDate]));
+  const released = await releaseHoldsNowScheduled(scheduled).catch((err) => { console.error("Capacity hold release failed:", err.message); return []; });
+  for (const h of released) recordAudit({ ip: "", actorUserId: null, action: "capacity_hold_released", targetUserId: null, detail: { id: h.id, day: h.day, ticket: h.ticket, by: "ePASS feed", reason: h.releaseReason } }).catch(() => {});
+  return { policy, policySaved: saved, skillsets, known, assignments, config, master, feed, stamp, ctx, stopsByDate, scheduled, codeSkill, linkOf, services, chosen, seeds, items };
+}
+const capacityFeedInfo = (C) => {
+  const at = C.stamp.receivedAt ? Date.parse(C.stamp.receivedAt) : NaN;
+  const minutesOld = Number.isFinite(at) ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null;
+  return { receivedAt: C.stamp.receivedAt, minutesOld, stale: minutesOld == null || minutesOld > 45, scheduledOrders: C.feed.orders.length };
+};
+// Service codes on scheduled work, today onward, that no skillset covers yet.
+function capacityNoSkillCodes(C, today) {
+  const seen = new Map();
+  for (const [date, stops] of C.stopsByDate) if (date >= today) for (const s of stops) for (const v of s.services) if (!v.skillset) seen.set(v.code, { code: v.code, description: v.description || C.ctx.master.get(v.code)?.description || "", orders: (seen.get(v.code)?.orders || 0) + 1 });
+  return [...seen.values()].sort((a, b) => b.orders - a.orders || a.code.localeCompare(b.code));
+}
+// Fleet Management's vehicles as the engine needs them. The truck's size is its Capacity points there.
+const capacityTruck = (v) => ({ id: v.id, name: v.name || "", code: v.epassCode || "", vehicleClass: v.vehicleClass || "", points: Number(v.capacityPoints) || 0, maxCrew: Number(v.maxCrew) || 0, availability: v.availability || "available", availabilityNote: v.availabilityNote || "", active: v.active !== false });
+// Who is working and in what: the roster with each person's schedule, the crews, the trucks, and everything
+// Dispatch set for the dates.
+async function capacitySupply(from, to) {
+  const [org, timeOff, roster, crews, crewDays, adjustments, holds, vehicles] = await Promise.all([
+    loadOrgContext(), listApprovedPtoBetween(from, to).catch(() => []), listCapacityPeople(), listCrews(), listCrewDays(from, to), listAdjustments(from, to), listHolds(from, to),
+    listFleetVehicles().catch((err) => { console.error("Capacity could not read the fleet:", err.message); return []; })]);
+  const offBy = new Map();
+  for (const t of timeOff) { const k = String(t.employeeCode || "").trim().toUpperCase(); if (!offBy.has(k)) offBy.set(k, []); offBy.get(k).push({ startDate: t.startDate, endDate: t.endDate, startTime: t.startTime, endTime: t.endTime }); }
+  const people = roster.map((p) => {
+    const entry = org.people.get(p.code) || null;
+    return { ...p, name: entry?.name || p.code, title: entry?.commissionPlan || "", department: entry?.department || "", gone: !entry || entry.archived === true, state: entry ? scheduleStateFor(entry, org) : null };
+  });
+  const by = (rows, key) => { const m = new Map(); for (const r of rows) { const k = key(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
+  const trucks = new Map(vehicles.map((v) => [v.id, capacityTruck(v)]));
+  // Truck space is checked once any crew has a truck with a size. Until then only time is, as before the truck layer.
+  const spaceOn = crews.some((c) => c.vehicleId && (trucks.get(c.vehicleId)?.points || 0) > 0);
+  return { org, people, crews, trucks, spaceOn, crewDays: new Map(crewDays.map((d) => [`${d.crewId}|${d.day}`, d])), adjustments: by(adjustments, (a) => a.day), holds: by(holds, (h) => h.day), offBy };
+}
+// One date, ready for the math. holds can be handed in (the ones read under the lock when a hold is being placed).
+function capacityDayInput(date, S, C, holds = null) {
+  const people = new Map();
+  for (const p of S.people) {
+    const day = p.gone ? { works: false, why: "no longer in the directory" } : personCapacityDay(p.state, date, (S.offBy.get(p.code) || []).filter((t) => t.startDate <= date && t.endDate >= date), C.policy);
+    people.set(p.code, { name: p.name, skills: p.skillsets.filter((s) => C.known.has(s)), canDrive: p.canDrive, day });
+  }
+  const closed = shopClosedMap.get(date)?.label || "";
+  // A crew Dispatch re-staffed for the day takes its people first, so someone moved onto it is not also counted where they usually work.
+  // A row that only swaps the truck is not a change to the crew.
+  const taken = new Set(), built = new Map();
+  const queue = S.crews.map((crew) => { const row = S.crewDays.get(`${crew.id}|${date}`) || null; return { crew, row, change: capacityChangesCrew(row) ? row : null }; });
+  const restaffed = (q) => Boolean(q.change && !q.change.off && q.change.members.length);
+  for (const q of [...queue.filter(restaffed), ...queue.filter((x) => !restaffed(x))]) built.set(q.crew.id, closed ? null : crewCapacityDay(q.crew, q.change, date, people, C.policy, taken));
+  const crews = S.crews.map((c) => built.get(c.id)).filter(Boolean);
+  if (S.spaceOn) assignCapacityTrucks(crews, { standing: new Map(S.crews.map((c) => [c.id, c.vehicleId])), changes: new Map(queue.filter((q) => q.row?.vehicle).map((q) => [q.crew.id, q.row.vehicle])), trucks: S.trucks, date, today: capacityToday(), policy: C.policy });
+  const adjustments = (S.adjustments.get(date) || []).filter((a) => a.scope !== "skillset" || C.known.has(a.skillsetId));
+  const blockers = (holds || S.holds.get(date) || []).map((h) => ({ ...h, skillsets: h.skillsets.filter((s) => C.known.has(s)) }));
+  return { date, closed, crews, stops: C.stopsByDate.get(date) || [], blockers, adjustments, skillsets: C.skillsets, spaceOn: S.spaceOn, policy: C.policy };
+}
+const capacityRange = (q, today, policy) => {
+  const from = isCapacityDay(q.from) ? String(q.from) : today;
+  let to = isCapacityDay(q.to) && String(q.to) >= from ? String(q.to) : capacityAddDays(from, 27);
+  if (to > capacityAddDays(from, CAPACITY_MAX_RANGE_DAYS - 1)) to = capacityAddDays(from, CAPACITY_MAX_RANGE_DAYS - 1);
+  return { from, to, horizon: capacityAddDays(today, policy.horizonDays) };
+};
+
+// ---- skillsets, and which NetSuite service each ePASS code is ---------------------------------------------------
+const requireSkillsets = requirePagePermission("/shop-orders.html", SHOP_SERVICES_PAGE, ...CAPACITY_DISPATCH_PAGES);
+async function skillsetsPayload() {
+  const today = capacityToday();
+  const [C, roster] = await Promise.all([capacityContext(), listCapacityPeople().catch(() => [])]);
+  const onOrders = new Map();
+  for (const [date, stops] of C.stopsByDate) if (date >= today) for (const s of stops) for (const v of s.services) onOrders.set(v.code, (onOrders.get(v.code) || 0) + 1);
+  const std = C.config.install_standards || {}, del = C.config.delivery_types || {};
+  // Agility's own minutes for a code, as the engine uses them when NetSuite has none
+  const standardOf = (c, cls) => { if (cls === "DELIVERY") return Number((del[c.code] || del.default || {}).minutes) || 0; const own = std[c.code.replace(/-F$/, "")]; return own != null ? Number(own) || 0 : c.minutes > 0 ? c.minutes : Number(std.default ?? 30) || 0; };
+  const rows = [];
+  // the NetSuite services: a skillset is set here
+  const codesOf = new Map();
+  const epass = [];
+  const sold = new Set((await loadShopData().catch(() => null))?.addons?.installs?.map((a) => String(a.id)).filter((id) => id.startsWith(MISC_ITEM_PREFIX)).map((id) => id.slice(MISC_ITEM_PREFIX.length).toUpperCase()) || []);
+  for (const c of C.master.codes) {
+    const id = miscItemId(c.code);
+    const cls = classifyLine({ model: c.code, description: c.description, qty: 1, amount: c.list > 0 ? c.list : 1, productCode: "" }, C.config.line_rules || []).cls;
+    const used = onOrders.get(c.code) || 0;
+    if (!sold.has(c.code) && (!CAPACITY_SKILL_CLASSES.has(cls) || (c.obsolete && !used && !C.assignments[id] && !C.chosen.has(c.code)))) continue;
+    const link = C.linkOf(c.code), hit = C.codeSkill(c.code);
+    if (link?.service) { if (!codesOf.has(link.service.itemId)) codesOf.set(link.service.itemId, []); codesOf.get(link.service.itemId).push(c.code); }
+    epass.push({ id, name: c.description || c.code, source: "epass", code: c.code, kind: cls === "DELIVERY" ? "delivery" : cls === "SURVEY" ? "survey" : "install", skillset: C.assignments[id] || "",
+      // the NetSuite service this code is: how that was decided, and whether NetSuite's list has it
+      link: link ? (link.via === "none" ? { via: "none" } : { key: link.service?.key || link.key, name: link.service?.name || link.name, via: link.via, onFile: Boolean(link.service) }) : null,
+      follows: !C.assignments[id] && hit?.via === "service" ? { skillset: hit.id, itemId: hit.from, name: hit.service } : null,
+      minutes: link?.service?.minutes ?? null, standard: standardOf(c, cls), onOrders: used, obsolete: c.obsolete === true });
+  }
+  for (const s of C.services) rows.push({ id: s.itemId, name: s.name, source: s.inShop ? "shop" : "netsuite", code: "", price: s.price, skillset: C.assignments[s.itemId] || "", follows: null, link: null, minutes: s.minutes, minutesFrom: s.minutesFrom, codes: (codesOf.get(s.itemId) || []).sort(), onOrders: (codesOf.get(s.itemId) || []).reduce((a, code) => a + (onOrders.get(code) || 0), 0), obsolete: false });
+  rows.push(...epass);
+  const used = new Map(), held = new Map();
+  for (const r of rows) { const id = r.skillset || r.follows?.skillset || ""; if (id) used.set(id, (used.get(id) || 0) + 1); }
+  for (const p of roster) for (const id of p.skillsets) held.set(id, (held.get(id) || 0) + 1);
+  return {
+    skillsets: C.skillsets.map((s) => ({ ...s, services: used.get(s.id) || 0, people: held.get(s.id) || 0 })), services: rows,
+    netsuiteServices: C.services.map((s) => ({ key: s.key, name: s.name, minutes: s.minutes })).sort((a, b) => a.name.localeCompare(b.name)),
+    feed: capacityFeedInfo(C), defaultSkillset: C.policy.defaultSkillset,
+    openWithout: epass.filter((r) => r.onOrders && !r.skillset && !r.follows).length,
+    unlinked: epass.filter((r) => r.onOrders && !(r.link && r.link.via !== "none" && r.link.onFile)).length
+  };
+}
+app.get("/api/skillsets", requireSkillsets, async (req, res) => {
+  try { res.setHeader("Cache-Control", "no-store"); return res.json(await skillsetsPayload()); }
+  catch (err) { console.error("Skillsets failed:", err.message); return res.status(500).json({ error: "Unable to load the skillsets." }); }
+});
+app.post("/api/skillsets", requireSkillsets, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, op = String(b.op || ""), by = capacityMe(req).email;
+    let detail;
+    if (op === "save") { const s = await saveSkillset({ id: String(b.id || ""), name: b.name, group: b.group }, by); detail = { change: b.id ? "renamed" : "added", id: s.id, name: s.name, group: s.group }; }
+    else if (op === "remove") { const s = await removeSkillset(String(b.id || "")); if (!s) return res.status(404).json({ error: "That skillset is no longer there." }); detail = { change: "removed", id: s.id, name: s.name, services: s.services }; }
+    else if (op === "order") { await orderSkillsets(b.ids, by); detail = { change: "order" }; }
+    else if (op === "assign") {
+      const ids = (Array.isArray(b.itemIds) ? b.itemIds : []).map((x) => String(x || "").trim()).filter((x) => /^[\w:.\-/ ]{1,160}$/.test(x));
+      const r = await assignSkillset(ids, String(b.skillsetId || ""), by);
+      detail = { change: r.skillsetId ? "assigned" : "cleared", skillsetId: r.skillsetId, services: ids.slice(0, 40), count: ids.length };
+    } else if (op === "link") {
+      // which NetSuite service an ePASS code is; an empty service says it is none of them
+      const code = String(b.code || "").trim().toUpperCase(), want = String(b.service || "").trim();
+      if (!code) return res.status(400).json({ error: "Choose an ePASS code." });
+      let name = "";
+      if (want) {
+        const C = await capacityContext();
+        const svc = C.services.find((s) => s.key === want || s.key === serviceKey(want) || s.aliases.includes(serviceKey(want)));
+        if (!svc) return res.status(400).json({ error: "That is not a NetSuite service on file." });
+        name = svc.name;
+      }
+      const l = await setServiceCodeLink(code, name, by);
+      detail = { change: name ? "linked" : "marked as no NetSuite service", code: l.code, service: name };
+    } else if (op === "unlink") {
+      const code = String(b.code || "").trim().toUpperCase();
+      await clearServiceCodeLink(code);
+      detail = { change: "link put back to the match file", code };
+    } else return res.status(400).json({ error: "Unknown change." });
+    capacityAudit(req, "skillsets_changed", detail);
+    return res.json({ ok: true, ...(await skillsetsPayload()) });
+  } catch (err) { return res.status(err.status || 400).json({ error: err.message || "Unable to save." }); }
+});
+
+// ---- the calendar ------------------------------------------------------------------------------------------------
+app.get("/api/capacity", requireCapacity, async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    const today = capacityToday();
+    const C = await capacityContext();
+    const { from, to, horizon } = capacityRange(req.query, today, C.policy);
+    const S = await capacitySupply(from, to);
+    const days = capacityEachDay(from, to).map((d) => {
+      const day = computeCapacityDay(capacityDayInput(d, S, C));
+      return { ...day, crews: day.crews.map(({ id, name, runs, off, short, budget, start, end, members, changed, truck, space }) => ({ id, name, runs, off, short, budget, start, end, changed, people: (members || []).filter((m) => m.in).length, truck: truck ? { name: truck.name, points: truck.points, usable: truck.usable } : null, space: space || 0 })) };
+    });
+    return res.json({
+      today, from, to, horizon, feed: capacityFeedInfo(C), days, spaceOn: S.spaceOn,
+      skillsets: C.skillsets.map(({ id, name, group }) => ({ id, name, group })),
+      can: { manage: capacityCanManage(req.authUser) },
+      setup: { crews: S.crews.length, people: S.people.length, skillsets: C.skillsets.length, trucks: [...S.trucks.values()].filter((t) => t.active && t.points > 0).length, crewsWithTruck: S.crews.filter((c) => c.vehicleId).length, noSkillCodes: capacityNoSkillCodes(C, today).slice(0, 30) },
+      policy: { routeStart: C.policy.routeStart, routeEnd: C.policy.routeEnd, tightMinutes: C.policy.tightMinutes, tightPoints: C.policy.truck.tightPoints, horizonDays: C.policy.horizonDays }
+    });
+  } catch (err) { console.error("Capacity failed:", err.message); return res.status(500).json({ error: "Unable to work out capacity right now." }); }
+});
+app.get("/api/capacity/day", requireCapacity, async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    const date = String(req.query.date || "");
+    if (!isCapacityDay(date)) return res.status(400).json({ error: "Pick a date." });
+    const manage = capacityCanManage(req.authUser), me = capacityMe(req);
+    const C = await capacityContext();
+    const [S, history] = await Promise.all([capacitySupply(date, date), manage ? listHoldHistory(date) : Promise.resolve([])]);
+    const input = capacityDayInput(date, S, C);
+    const nameOf = new Map(S.people.map((p) => [p.code, p.name]));
+    return res.json({
+      today: capacityToday(), day: computeCapacityDay(input), stops: input.stops, feed: capacityFeedInfo(C), can: { manage }, spaceOn: S.spaceOn,
+      holds: input.blockers.map((h) => ({ id: h.id, minutes: h.minutes, points: h.points, skillsets: h.skillsets, ticket: h.ticket, label: h.label, note: h.note, forced: h.forced, forceReason: h.forceReason, by: h.by, at: h.at, expiresAt: h.expiresAt, mine: Boolean(me.email) && h.byEmail === me.email })),
+      ended: history.filter((h) => h.state !== "standing").map((h) => ({ id: h.id, minutes: h.minutes, points: h.points, ticket: h.ticket, label: h.label, by: h.by, at: h.at, state: h.state, releasedBy: h.releasedBy, releaseReason: h.releaseReason, releasedAt: h.releasedAt })),
+      adjustments: S.adjustments.get(date) || [],
+      // what Dispatch needs to change a crew, or its truck, for the day
+      ...(manage ? {
+        standing: S.crews.map((c) => ({ id: c.id, name: c.name, members: c.members, days: c.days, start: c.start, end: c.end, vehicleId: c.vehicleId, change: S.crewDays.get(`${c.id}|${date}`) || null })),
+        roster: S.people.filter((p) => !p.gone).map((p) => ({ code: p.code, name: p.name })),
+        trucks: [...S.trucks.values()].filter((t) => t.active && (t.points > 0 || S.crews.some((c) => c.vehicleId === t.id))).map((t) => ({ id: t.id, name: t.code && t.name && t.code !== t.name ? `${t.code} ${t.name}` : t.code || t.name, points: t.points, availability: t.availability }))
+      } : {}),
+      names: Object.fromEntries(nameOf)
+    });
+  } catch (err) { console.error("Capacity day failed:", err.message); return res.status(500).json({ error: "Unable to load that day." }); }
+});
+
+// ---- finding a date and holding it ----------------------------------------------------------------------------
+// What a job asks of a crew and of a truck: from its ePASS order, or from what was typed.
+async function capacityJobFor(b, C) {
+  const ticket = String(b.ticket || "").trim().toUpperCase().slice(0, 40);
+  if (ticket) {
+    const found = await readOpenOrder(ticket);
+    if (!found) throw Object.assign(new Error(`${ticket} is not an open order in the last ePASS pull. A new order shows up within about 15 minutes; until then, enter the work by hand.`), { status: 404 });
+    const w = capacityOrderWork(found.order, found.lines, found.misc, C.ctx);
+    const onsite = capacityOnsiteMinutes({ itemMinutes: w.itemMinutes, netsuiteLines: w.timed.netsuite, units: w.units, standardsMinutes: w.standardsMinutes + w.deliveryBase }, C.policy);
+    const travel = capacityTransitionFor({ lat: found.order.lat, lng: found.order.lng, zipMiles: C.ctx.zipMiles(found.order.zip) }, C.policy);
+    const skills = w.skills.length ? w.skills : C.policy.defaultSkillset ? [C.policy.defaultSkillset] : [];
+    const dated = found.order.scheduleDate || "", today = capacityToday();
+    return { source: "order", ticket: found.order.code, type: found.order.type, jobStatus: found.order.jobStatus, customer: found.order.customer, city: found.order.city, zip: found.order.zip, scheduledFor: dated >= today ? dated : "", pastDate: dated && dated < today ? dated : "",
+      units: w.units, products: w.products, services: w.services, boxes: w.boxes, timed: w.timed, noSkill: w.noSkill, isWork: w.isWork, onsite: onsite.minutes, onsiteFrom: onsite.from, transition: travel.minutes, miles: travel.miles, milesFrom: travel.from, minutes: onsite.minutes + travel.minutes,
+      points: w.points, pointsEst: w.pointsEst, noSize: w.noSize, skills };
+  }
+  const typed = Math.round(Number(b.minutes)), points = b.points === "" || b.points == null ? 0 : Math.round(Number(b.points) * 10) / 10;
+  const zip = String(b.zip || "").trim().slice(0, 5);
+  if (zip && !/^\d{5}$/.test(zip)) throw Object.assign(new Error("Enter a 5-digit ZIP, or leave it empty."), { status: 400 });
+  if (!(typed >= 5 && typed <= 720)) throw Object.assign(new Error("Enter the job's minutes on site (5 to 720)."), { status: 400 });
+  if (!Number.isFinite(points) || points < 0 || points > 300) throw Object.assign(new Error("Points are between 0 and 300."), { status: 400 });
+  const travel = capacityTransitionFor({ zipMiles: zip ? C.ctx.zipMiles(zip) : null }, C.policy);
+  const picked = [...new Set((Array.isArray(b.skillsets) ? b.skillsets : []).map(String))].filter((s) => C.known.has(s));
+  return { source: "entered", ticket: "", customer: String(b.label || "").trim().slice(0, 120), city: "", zip, scheduledFor: "", pastDate: "", units: 0, products: 0, services: [], boxes: [], timed: null, noSkill: [], isWork: true,
+    onsite: typed, onsiteFrom: "entered", transition: travel.minutes, miles: travel.miles, milesFrom: travel.from, minutes: typed + travel.minutes, points, pointsEst: 0, noSize: 0, skills: picked.length ? picked : C.policy.defaultSkillset ? [C.policy.defaultSkillset] : [] };
+}
+// Why a job does not fit a day, as a sentence.
+const capacityWhyNot = (fit, job, date, skillNames, anyCrew = true) => {
+  const on = capacityDateText(date);
+  if (!anyCrew) return `No crew runs on ${on}.`;
+  switch (fit.why) {
+    case "skills": return `No crew on ${on} holds ${skillNames.length > 1 ? "every skillset this needs" : skillNames[0] ? `the ${skillNames[0]} skillset` : "what this needs"}.`;
+    case "notruck": return `No crew able to take this on ${on} has a truck.`;
+    case "long": return `This is ${capacityDuration(job.minutes)}, and the longest crew day able to take it on ${on} is ${capacityDuration(fit.largest)}.`;
+    case "big": return `This is ${capacityPointsText(job.points)}, and the biggest truck with a crew able to take it on ${on} holds ${capacityPointsText(fit.largestTruck)}.`;
+    case "pair": return `No one crew on ${on} has both a long enough day and a big enough truck for this.`;
+    case "space": return `${on} has ${capacityPointsText(fit.spaceRemaining)} of truck space left for this work, and it needs ${capacityPointsText(job.points)}.`;
+    default: return `${on} has ${capacityDuration(fit.remaining)} left for this work, and it needs ${capacityDuration(job.minutes)}.`;
+  }
+};
+app.post("/api/capacity/find", requireCapacity, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {};
+    const today = capacityToday();
+    const C = await capacityContext();
+    const job = await capacityJobFor(b, C);
+    const from = isCapacityDay(b.from) && String(b.from) > today ? String(b.from) : capacityAddDays(today, 1), to = capacityAddDays(today, C.policy.horizonDays);
+    const S = await capacitySupply(today, to);
+    const names = job.skills.map((id) => C.skillsets.find((s) => s.id === id)?.name || "");
+    const days = capacityEachDay(from, to).map((date) => {
+      const input = capacityDayInput(date, S, C);
+      if (input.closed) return { date, closed: input.closed, fits: false, why: `Closed: ${input.closed}` };
+      if (job.scheduledFor === date) return { date, fits: true, already: true, why: "" };
+      const fit = capacityJobFit(input, { minutes: job.minutes, points: job.points, skills: job.skills }, C.policy);
+      const anyCrew = input.crews.some((c) => c.runs && !c.short);
+      return { date, fits: fit.fits, remaining: fit.remaining, after: fit.after, spaceRemaining: fit.spaceRemaining, spaceAfter: fit.spaceAfter, tight: fit.tight, crews: fit.crews, noCrew: !anyCrew, why: fit.fits ? "" : capacityWhyNot(fit, job, date, names, anyCrew || fit.remaining > 0) };
+    });
+    const hold = job.ticket ? [...S.holds.values()].flat().find((h) => h.ticket === job.ticket) || null : null;
+    return res.json({ today, from, to, job, days, spaceOn: S.spaceOn, feed: capacityFeedInfo(C), hold: hold ? { id: hold.id, day: hold.day, by: hold.by, expiresAt: hold.expiresAt } : null, can: { manage: capacityCanManage(req.authUser) } });
+  } catch (err) { return capacityFail(res, err, "Unable to look for a date"); }
+});
+app.post("/api/capacity/holds", requireCapacity, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, op = String(b.op || ""), me = capacityMe(req), manage = capacityCanManage(req.authUser);
+    if (op === "release" || op === "ticket") {
+      const hold = await getHold(b.id);
+      if (!hold || hold.state !== "standing") return res.status(409).json({ error: "That hold has already ended." });
+      if (!manage && !(me.email && hold.byEmail === me.email)) return res.status(403).json({ error: "Only the person who placed a hold, or Dispatch, can change it." });
+      if (op === "release") {
+        const done = await releaseHold(hold.id, { by: me.name || me.email, reason: b.reason });
+        capacityAudit(req, "capacity_hold_released", { id: hold.id, day: hold.day, minutes: hold.minutes, points: hold.points, ticket: hold.ticket, reason: done?.releaseReason || "" });
+        return res.json({ ok: true, hold: done });
+      }
+      const done = await setHoldTicket(hold.id, b.ticket);
+      capacityAudit(req, "capacity_hold_ticket_set", { id: hold.id, day: hold.day, ticket: done.ticket });
+      return res.json({ ok: true, hold: done });
+    }
+    if (op !== "place") return res.status(400).json({ error: "Unknown change." });
+    const today = capacityToday();
+    const C = await capacityContext();
+    const day = String(b.day || ""), minutes = Math.round(Number(b.minutes)), ticket = String(b.ticket || "").trim().toUpperCase().slice(0, 40);
+    const points = b.points === "" || b.points == null ? 0 : Math.round(Number(b.points) * 10) / 10;
+    if (!isCapacityDay(day)) return res.status(400).json({ error: "Pick a date." });
+    if (day < today) return res.status(400).json({ error: "That date has passed." });
+    if (day > capacityAddDays(today, C.policy.horizonDays)) return res.status(400).json({ error: `Holds go up to ${C.policy.horizonDays} days ahead.` });
+    if (shopClosedMap.has(day)) return res.status(400).json({ error: `The store is closed on ${capacityDateText(day)} (${shopClosedMap.get(day).label}).` });
+    if (ticket && C.scheduled.has(ticket)) return res.status(409).json({ error: `${ticket} already has a date in ePASS (${capacityDateText(C.scheduled.get(ticket))}), so it is already counted. It does not need a hold.` });
+    const force = b.force === true;
+    if (force && !manage) return res.status(403).json({ error: "Only Dispatch can put a hold on a day it does not fit." });
+    const skills = [...new Set((Array.isArray(b.skillsets) ? b.skillsets : []).map(String))].filter((s) => C.known.has(s));
+    const names = skills.map((id) => C.skillsets.find((s) => s.id === id)?.name || "");
+    const S = await capacitySupply(day, day);
+    const hold = await placeHold({ day, minutes, points, skillsets: skills, ticket, label: b.label, note: b.note, forced: force, forceReason: b.forceReason }, {
+      by: me.email, byName: me.name,
+      check: async (standing) => {
+        const input = capacityDayInput(day, S, C, standing);
+        const fit = capacityJobFit(input, { minutes, points, skills }, C.policy);
+        const anyCrew = input.crews.some((c) => c.runs && !c.short) || fit.remaining > 0;
+        return { ok: fit.fits, snapshot: { remaining: fit.remaining, after: fit.after, spaceRemaining: fit.spaceRemaining, largest: fit.largest, fits: fit.fits }, message: fit.fits ? "" : `${capacityWhyNot(fit, { minutes, points }, day, names, anyCrew)}${manage ? "" : " Ask Dispatch if it has to go on that day."}` };
+      }
+    });
+    capacityAudit(req, "capacity_hold_placed", { id: hold.id, day, minutes: hold.minutes, points: hold.points, skillsets: names, ticket: hold.ticket, label: hold.label, forced: hold.forced, ...(hold.forced ? { reason: hold.forceReason } : {}), leftBefore: hold.snapshot?.remaining ?? null });
+    return res.json({ ok: true, hold });
+  } catch (err) { return capacityFail(res, err, "Unable to place the hold"); }
+});
+app.post("/api/capacity/adjustments", requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, op = String(b.op || ""), me = capacityMe(req);
+    if (op === "add") {
+      const a = await addAdjustment({ day: b.day, scope: String(b.scope || ""), crewId: b.crewId, skillsetId: b.skillsetId, minutes: b.minutes, reason: b.reason }, { by: me.email, byName: me.name });
+      capacityAudit(req, "capacity_adjusted", { id: a.id, day: a.day, scope: a.scope, crewId: a.crewId, skillsetId: a.skillsetId, minutes: a.minutes, reason: a.reason });
+      return res.json({ ok: true, adjustment: a });
+    }
+    if (op === "remove") {
+      const a = await removeAdjustment(b.id, me.name || me.email);
+      if (!a) return res.status(404).json({ error: "That adjustment is no longer there." });
+      capacityAudit(req, "capacity_adjustment_removed", { id: a.id, day: a.day, minutes: a.minutes });
+      return res.json({ ok: true });
+    }
+    return res.status(400).json({ error: "Unknown change." });
+  } catch (err) { return capacityFail(res, err, "Unable to save the adjustment"); }
+});
+
+// ---- crews, trucks, people, items, settings (Dispatch) ------------------------------------------------------------
+// "Mon to Fri 8:00 AM to 5:00 PM, Sat off": a schedule in one line.
+function capacityScheduleText(state) {
+  const sch = state?.schedule || {};
+  const label = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+  const say = (d) => { const x = sch[d]; return !x ? "" : x.off ? "off" : `${capacityClockText(capacityToMin(x.start) ?? 0)} to ${capacityClockText(capacityToMin(x.end) ?? 0)}`; };
+  const runs = [];
+  for (const d of CAPACITY_WEEK) { const t = say(d); if (!t) continue; const last = runs[runs.length - 1]; if (last && last.text === t && CAPACITY_WEEK.indexOf(last.to) === CAPACITY_WEEK.indexOf(d) - 1) last.to = d; else runs.push({ from: d, to: d, text: t }); }
+  return runs.map((r) => `${r.from === r.to ? label[r.from] : `${label[r.from]} to ${label[r.to]}`} ${r.text}`).join(", ");
+}
+async function capacitySetupPayload() {
+  const today = capacityToday();
+  const C = await capacityContext();
+  const S = await capacitySupply(today, today);
+  const org = S.org;
+  const onRoster = new Set(S.people.map((p) => p.code));
+  const crewsOf = new Map();
+  for (const c of S.crews) for (const code of c.members) { if (!crewsOf.has(code)) crewsOf.set(code, []); crewsOf.get(code).push(c.name); }
+  const upcoming = [...C.stopsByDate].filter(([d]) => d >= today).flatMap(([, stops]) => stops);
+  const unitsOf = new Map(C.feed.orders.map((o) => [o.code, o.units || 0]));
+  const sum = (f) => upcoming.reduce((a, s) => a + f(s), 0);
+  const pieces = { item: 0, dimensions: 0, type: 0, none: 0 };
+  for (const s of upcoming) for (const x of s.boxes) pieces[x.from] = (pieces[x.from] || 0) + x.qty;
+  const counts = await netsuiteItemFactCounts().catch(() => ({ items: 0, withTime: 0, withPoints: 0, uploadedAt: null, sourceFile: "" }));
+  const crewOfTruck = new Map(S.crews.filter((c) => c.vehicleId).map((c) => [c.vehicleId, c]));
+  const codesOnOrders = new Set(upcoming.flatMap((s) => s.services.map((v) => v.code)));
+  return {
+    today, crews: S.crews, spaceOn: S.spaceOn,
+    // every active vehicle in Fleet Management; its size is its Capacity points there
+    trucks: [...S.trucks.values()].filter((t) => t.active).map((t) => ({ ...t, crewId: crewOfTruck.get(t.id)?.id || "", crewName: crewOfTruck.get(t.id)?.name || "" })).sort((a, b) => Number(Boolean(b.crewId)) - Number(Boolean(a.crewId)) || b.points - a.points || String(a.code || a.name).localeCompare(String(b.code || b.name))),
+    people: S.people.map((p) => ({ code: p.code, name: p.name, title: p.title, department: p.department, gone: p.gone, skillsets: p.skillsets.filter((s) => C.known.has(s)), canDrive: p.canDrive, crews: crewsOf.get(p.code) || [],
+      schedule: p.state ? capacityScheduleText(p.state) : "", scheduleFrom: p.state?.source || "none" })),
+    directory: org.entries.filter((e) => !e.archived && !onRoster.has(String(e.code || "").trim().toUpperCase())).map((e) => ({ code: String(e.code || "").trim().toUpperCase(), name: e.name, title: e.commissionPlan || "", department: e.department || "" })).sort((a, b) => a.name.localeCompare(b.name)),
+    skillsets: C.skillsets.map(({ id, name, group }) => ({ id, name, group })),
+    policy: C.policySaved.policy, policySaved: C.policySaved.saved, policyUpdatedBy: C.policySaved.updatedBy, policyUpdatedAt: C.policySaved.updatedAt, defaults: CAPACITY_DEFAULT_POLICY, onsiteMethods: CAPACITY_ONSITE_METHODS,
+    reading: {
+      ...capacityFeedInfo(C), openOrders: C.feed.open, upcomingStops: upcoming.length,
+      // time: how each upcoming stop was timed, and how many of their lines NetSuite had minutes for
+      timedBy: { netsuite: upcoming.filter((s) => s.onsiteFrom === "netsuite").length, curve: upcoming.filter((s) => s.onsiteFrom === "curve").length, standards: upcoming.filter((s) => s.onsiteFrom === "standards").length, none: upcoming.filter((s) => s.onsiteFrom === "none").length },
+      lines: { netsuite: sum((s) => s.timed.netsuite), standard: sum((s) => s.timed.standard), none: sum((s) => s.timed.none) },
+      // space: where the Points of the pieces on those stops came from
+      pieces, points: capacityRound1(sum((s) => s.points)), pointsEstimated: capacityRound1(sum((s) => s.pointsEst)),
+      items: counts,
+      // the ePASS codes on those stops and whether each is tied to a NetSuite service that has minutes
+      codes: { onOrders: codesOnOrders.size, linked: [...codesOnOrders].filter((code) => C.linkOf(code)?.service).length, withMinutes: [...codesOnOrders].filter((code) => C.ctx.serviceMinutes(code) != null).length, unlinked: [...codesOnOrders].filter((code) => !C.linkOf(code)?.service).sort().slice(0, 40) },
+      // the calibration curve's figure: ePASS's own units on each service code, beside ePASS's Dispatch Units on the same orders
+      unitsColumn: C.master.unitsColumn, unitsColumnAsked: C.master.unitsColumnAsked, columns: C.master.columns, serviceCodes: C.master.codes.length, withUnits: C.master.withUnits,
+      units: capacityRound1(sum((s) => s.units)), epassUnits: capacityRound1(sum((s) => s.tickets.reduce((b, t) => b + (unitsOf.get(t.code) || 0), 0))),
+      milesBy: { coordinates: upcoming.filter((s) => s.milesFrom === "coordinates").length, zip: upcoming.filter((s) => s.milesFrom === "zip").length, default: upcoming.filter((s) => s.milesFrom === "default").length },
+      noSkillCodes: capacityNoSkillCodes(C, today).slice(0, 40)
+    }
+  };
+}
+app.get("/api/capacity/setup", requireCapacityManager, async (req, res) => {
+  try { res.setHeader("Cache-Control", "no-store"); return res.json(await capacitySetupPayload()); }
+  catch (err) { console.error("Capacity setup failed:", err.message); return res.status(500).json({ error: "Unable to load the crews." }); }
+});
+// A truck named in a request has to be one Fleet Management has.
+async function capacityKnownTruck(id) {
+  const want = String(id || "").trim();
+  if (!want) return null;
+  const v = (await listFleetVehicles({ includeInactive: true })).find((x) => x.id === want);
+  if (!v || v.active === false) throw Object.assign(new Error("That truck is not in Fleet Management."), { status: 400 });
+  return capacityTruck(v);
+}
+app.post("/api/capacity/crews", requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, op = String(b.op || ""), by = capacityMe(req).email;
+    if (op === "save") {
+      if (b.vehicleId) await capacityKnownTruck(b.vehicleId);
+      const c = await saveCrew({ id: String(b.id || ""), name: b.name, members: b.members, days: b.days, start: b.start, end: b.end, minPeople: b.minPeople, ...(b.vehicleId !== undefined ? { vehicleId: String(b.vehicleId || "") } : {}) }, by);
+      capacityAudit(req, "capacity_crew_saved", { id: c.id, name: c.name, members: c.members, days: c.days, start: c.start, end: c.end, minPeople: c.minPeople, truck: c.vehicleId, ...(c.tookFrom?.length ? { truckTakenFrom: c.tookFrom } : {}), isNew: !b.id });
+    }
+    else if (op === "remove") { const c = await removeCrew(b.id, by); if (!c) return res.status(404).json({ error: "That crew is no longer there." }); capacityAudit(req, "capacity_crew_removed", { id: c.id, name: c.name }); }
+    else if (op === "order") { await orderCrews(b.ids, by); }
+    else if (op === "day") {
+      const vehicle = b.vehicle === undefined ? undefined : String(b.vehicle || "");
+      if (vehicle && vehicle !== "none") await capacityKnownTruck(vehicle);
+      const d = await setCrewDay({ crewId: b.crewId, day: b.day, off: b.off === true, members: b.members, start: b.start, end: b.end, note: b.note, ...(vehicle !== undefined ? { vehicle } : {}) }, by);
+      capacityAudit(req, "capacity_crew_day_set", { crewId: d.crewId, day: d.day, off: d.off, members: d.members, start: d.start, end: d.end, note: d.note, truck: d.vehicle });
+      return res.json({ ok: true, change: d });
+    }
+    else if (op === "day-clear") { const d = await clearCrewDay(b.crewId, b.day); if (d) capacityAudit(req, "capacity_crew_day_cleared", { crewId: d.crewId, day: d.day }); return res.json({ ok: true }); }
+    else return res.status(400).json({ error: "Unknown change." });
+    return res.json({ ok: true, ...(await capacitySetupPayload()) });
+  } catch (err) { return capacityFail(res, err, "Unable to save the crew"); }
+});
+// Trucks: pair one with a crew (from the truck's side), set its size, or say which crew it goes with on one date.
+app.post("/api/capacity/trucks", requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, op = String(b.op || ""), me = capacityMe(req);
+    if (op === "pair") {
+      const t = await capacityKnownTruck(b.vehicleId);
+      if (!t) return res.status(400).json({ error: "Choose a truck." });
+      if (b.crewId) { const r = await setCrewTruck(String(b.crewId), t.id, me.email); capacityAudit(req, "capacity_truck_paired", { truck: t.code || t.name, crew: r.crew.name, ...(r.tookFrom.length ? { takenFrom: r.tookFrom } : {}) }); }
+      else { const from = await unpairTruck(t.id, me.email); capacityAudit(req, "capacity_truck_paired", { truck: t.code || t.name, crew: "", takenFrom: from }); }
+    } else if (op === "points") {
+      const t = await capacityKnownTruck(b.vehicleId);
+      const points = Number(b.points);
+      if (!t) return res.status(400).json({ error: "Choose a truck." });
+      if (b.points === "" || b.points == null || !Number.isFinite(points) || points < 0 || points > 150) return res.status(400).json({ error: "A truck's size is between 0 and 150 points (a 53-foot trailer is 100)." });
+      const set = await setTruckPoints(t.id, points);
+      capacityAudit(req, "capacity_truck_size_set", { truck: t.code || t.name, from: t.points, to: set.points });
+    } else if (op === "day") {
+      // on one date: this truck goes with this crew; or the crew's truck is "" (its usual one) or "none"
+      const vehicle = String(b.vehicle || "");
+      if (vehicle && vehicle !== "none") await capacityKnownTruck(vehicle);
+      const d = await setCrewDayTruck({ crewId: b.crewId, day: b.day, vehicle }, me.email);
+      capacityAudit(req, "capacity_crew_day_set", { crewId: d.crewId, day: d.day, truck: vehicle || "the usual truck" });
+      return res.json({ ok: true, change: d });
+    } else return res.status(400).json({ error: "Unknown change." });
+    return res.json({ ok: true, ...(await capacitySetupPayload()) });
+  } catch (err) { return capacityFail(res, err, "Unable to save the truck"); }
+});
+app.post("/api/capacity/people", requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, op = String(b.op || ""), by = capacityMe(req).email;
+    const code = String(b.code || "").trim().toUpperCase();
+    if (op === "save") {
+      const [skillsets, directory] = await Promise.all([listSkillsets(), listEmployeeDirectory()]);
+      const entry = directory.find((e) => String(e.code || "").trim().toUpperCase() === code);
+      if (!entry || entry.archived) return res.status(400).json({ error: "That person is not in the employee directory." });
+      const known = new Set(skillsets.map((s) => s.id));
+      const p = await saveCapacityPerson({ code, skillsets: (Array.isArray(b.skillsets) ? b.skillsets : []).map(String).filter((s) => known.has(s)), canDrive: b.canDrive !== false }, by);
+      capacityAudit(req, "capacity_person_saved", { code: p.code, name: entry.name, skillsets: p.skillsets.map((id) => skillsets.find((s) => s.id === id)?.name || id), canDrive: p.canDrive });
+    } else if (op === "remove") {
+      const r = await removeCapacityPerson(code, by);
+      if (!r.removed) return res.status(404).json({ error: "That person is not on the list." });
+      capacityAudit(req, "capacity_person_removed", { code, crews: r.crews });
+    } else return res.status(400).json({ error: "Unknown change." });
+    return res.json({ ok: true, ...(await capacitySetupPayload()) });
+  } catch (err) { return capacityFail(res, err, "Unable to save that person"); }
+});
+// Items: what the engine holds for one model, and Points (or minutes) pasted from a spreadsheet for models already
+// on NetSuite's item list. The item list itself is still loaded where it always was (the NetSuite items upload).
+app.post("/api/capacity/items", requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, op = String(b.op || "");
+    const C = await capacityContext();
+    if (op === "lookup") {
+      const model = String(b.model || "").trim().slice(0, 60);
+      if (!model) return res.status(400).json({ error: "Enter a model number." });
+      // straight from the item list, so a model that is on it with no minutes, Points or dimensions still says so
+      const it = await getNetsuiteItemFacts(model);
+      const productCode = String(b.productCode || "").trim().toUpperCase().slice(0, 12);
+      const box = capacityBoxPoints(it, productCode, C.policy);
+      return res.json({ model, onFile: Boolean(it), name: it?.name || "", type: it?.type || "", minutes: it?.minutes ?? null, points: it?.points ?? null, width: it?.width || 0, height: it?.height || 0, depth: it?.depth || 0, box });
+    }
+    if (op === "paste") {
+      // one model a line: Model, Points and optionally Minutes, split by tabs or commas; a heading line is read if there is one
+      const lines = String(b.text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 30001);
+      if (!lines.length) return res.status(400).json({ error: "Paste at least one line: a model number and its Points." });
+      const cells = (l) => l.split(/\t|,/).map((x) => x.trim().replace(/^"|"$/g, ""));
+      let cols = { model: 0, points: 1, minutes: 2 }, start = 0;
+      const head = cells(lines[0]).map((h) => h.toLowerCase());
+      if (head.some((h) => /model|item|name/.test(h)) && head.some((h) => /point|minute|time/.test(h))) {
+        cols = { model: head.findIndex((h) => /model|item|name/.test(h)), points: head.findIndex((h) => /point/.test(h)), minutes: head.findIndex((h) => /minute|time/.test(h)) };
+        start = 1;
+      }
+      const rows = [], bad = [];
+      for (const l of lines.slice(start)) {
+        const c = cells(l), model = c[cols.model] || "";
+        const pRaw = cols.points >= 0 ? c[cols.points] : undefined, mRaw = cols.minutes >= 0 ? c[cols.minutes] : undefined;
+        const points = pRaw === undefined || pRaw === "" ? undefined : capacityItemPoints(pRaw), minutes = mRaw === undefined || mRaw === "" ? undefined : capacityItemMinutes(mRaw);
+        if (!model || points === null || minutes === null || (points === undefined && minutes === undefined)) { bad.push(l.slice(0, 60)); continue; }
+        rows.push({ model, ...(points !== undefined ? { points } : {}), ...(minutes !== undefined ? { timeMinutes: minutes } : {}) });
+      }
+      if (!rows.length) return res.status(400).json({ error: "None of those lines had a model number with Points (0 to 200) or minutes." });
+      const r = await mergeNetsuiteItemFacts(rows);
+      capacityAudit(req, "capacity_item_facts_pasted", { lines: rows.length, updated: r.updated, notOnTheItemList: r.unknownCount, unreadable: bad.length });
+      return res.json({ ok: true, ...r, read: rows.length, unreadable: bad.slice(0, 20), unreadableCount: bad.length, setup: await capacitySetupPayload() });
+    }
+    return res.status(400).json({ error: "Unknown change." });
+  } catch (err) { return capacityFail(res, err, "Unable to read those items"); }
+});
+app.post("/api/capacity/settings", requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, by = capacityMe(req).email;
+    if (b.reset === true) { await resetCapacityPolicy(); capacityAudit(req, "capacity_settings_saved", { reset: true }); }
+    else {
+      const before = (await getCapacityPolicy()).policy;
+      const policy = await saveCapacityPolicy(b.policy, by);
+      const flat = (p) => Object.fromEntries(Object.entries(p).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v).map(([k2, v2]) => [`${k}.${k2}`, v2]) : [[k, v]])));
+      const a = flat(before), z = flat(policy);
+      capacityAudit(req, "capacity_settings_saved", { changed: Object.keys(z).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(z[k])).map((k) => `${k}: ${JSON.stringify(a[k])} to ${JSON.stringify(z[k])}`).slice(0, 30) });
+    }
+    return res.json({ ok: true, ...(await capacitySetupPayload()) });
+  } catch (err) { return capacityFail(res, err, "Unable to save the settings"); }
+});
+
 app.get("/api/shop/stock-models", requirePagePermission("/shop-orders.html", "/shop-catalog.html"), async (req, res) => {
   try {
     const catalog = await computeShopCatalog();
@@ -10823,7 +11497,7 @@ app.get("/api/shop/stock-models", requirePagePermission("/shop-orders.html", "/s
     // Outlet units (open box / unique-priced sealed) on the store, one row per
     // serial — the catalog page photographs these.
     const outlet = (catalog.items || []).filter((i) => i.source !== "stock").map((i) => ({
-      id: i.id, model: i.model, serial: i.serial, serialType: i.serialType || "", condition: i.condition, brand: i.brand, description: i.description,
+      id: i.id, model: i.model, serial: i.serial, serialType: i.serialType || "", condition: i.condition, ...(i.closeout ? { closeout: true } : {}), brand: i.brand, description: i.description,
       category: i.category, categoryLabel: catLabels[i.category] || i.category, price: i.price, mapPublic: !!i.mapPublic, mapExempt: i.mapExempt || "",
       image: i.image || "", photoActual: !!i.photoActual, photoTakenAt: i.photoTakenAt || "",
       // where the picture comes from: "unit" (this serial's own photo), "actual" / "supplier" (set for the model), "" (catalog thumbnail)
@@ -17121,6 +17795,26 @@ async function brandSupplierLookup() {
   return (brand) => { const k = canonBrandKey(brand); return ns[k] || defaults[k] || ""; };
 }
 const BRAND_SALES_OTHER_SUPPLIER = "Other / not mapped";
+// One brand resolver for every Brand Sales screen (Andrew 12/1). It learns
+// each ePASS brand code's name from EVERY model the master has - not only
+// the models inside the window (the report) or one sample model per code
+// (the filter list) - so a code is called the same thing on the report, in
+// the Brand filter, in the detail CSV and on the supplier map, whatever
+// dates are picked. `rows` are the rows about to be shown; they are
+// registered so their spellings merge exactly as before.
+let brandSalesMasterMemo = { at: 0, rows: null }; // the master's (model, brand code) pairs, held a minute: Model Replacements asks on every keystroke
+async function brandSalesMasterSamples() {
+  if (brandSalesMasterMemo.rows && Date.now() - brandSalesMasterMemo.at < 60 * 1000) return brandSalesMasterMemo.rows;
+  const rows = await listModelMasterBrands().catch(() => null);
+  if (rows && rows.length) brandSalesMasterMemo = { at: Date.now(), rows };
+  return rows || brandSalesMasterMemo.rows || [];
+}
+async function brandSalesResolver(brandMap, rows = []) {
+  const master = await brandSalesMasterSamples();
+  const resolver = createBrandResolver({ brandMap, samples: [...master, ...rows] });
+  for (const r of rows) resolver.brandOf(r);
+  return resolver;
+}
 
 // Where each brand's supplier comes from (Andrew 10/22: "fix NetSuite, not
 // Agility"). Per brand: every Primary Supplier its NetSuite items carry with
@@ -17132,8 +17826,7 @@ app.get("/api/brand-sales/supplier-map", requirePagePermission("/brand-sales.htm
       pool ? pool.query(`SELECT brand, primary_supplier, COUNT(*)::int AS n FROM netsuite_items WHERE brand <> '' GROUP BY 1, 2 ORDER BY 1, 3 DESC`).then((r) => r.rows).catch(() => []) : [],
       listSoldSerialOptions(), getModelBrandMap().catch(() => ({}))
     ]);
-    const resolver = createBrandResolver({ brandMap, samples: opts.brandSamples });
-    for (const sm of opts.brandSamples) resolver.brandOf(sm);
+    const resolver = await brandSalesResolver(brandMap, opts.brandSamples);
     const supplierOf = await brandSupplierLookup();
     const byBrand = new Map();
     for (const r of ns) {
@@ -17158,8 +17851,7 @@ app.get("/api/brand-sales/options", requirePagePermission("/brand-sales.html"), 
   try {
     const { from, to } = brandSalesWindow(req);
     const [opts, brandMap, meta, supplierOf] = await Promise.all([listSoldSerialOptions(), getModelBrandMap().catch(() => ({})), getEpassSoldSerialsMeta().catch(() => null), brandSupplierLookup()]);
-    const resolver = createBrandResolver({ brandMap, samples: opts.brandSamples });
-    for (const s of opts.brandSamples) resolver.brandOf(s);
+    const resolver = await brandSalesResolver(brandMap, opts.brandSamples);
     const brands = new Map();
     for (const s of opts.brandSamples) { const raw = resolver.brandOf(s); if (!raw) continue; const name = resolver.displayOf(raw); brands.set(name, (brands.get(name) || 0) + (s.models || 0)); }
     const brandList = [...brands.keys()].sort((a, b) => a.localeCompare(b));
@@ -17179,7 +17871,33 @@ app.get("/api/brand-sales/options", requirePagePermission("/brand-sales.html"), 
 // in lib/brand-names.js - the Quote Follow-Up brand filter uses the same
 // one, so both tools agree on every name.) Pulled out of the route 10/22 so
 // the YoY compare can roll up two windows through ONE resolver.
-function aggregateBrandSales(models, { resolver, brandMap, supplierOf, brandFilter = "", supplierFilter = "" }) {
+// Equivalent / vendor name (Andrew 12/1): the vendor's other name or number
+// for a model, shown beside it on Brand Sales for the brands that have one.
+// Miele is sold by material number (12497130) and known by its model name
+// (G 7216 SCU); the Sub-Zero Group lines (Sub-Zero, Wolf, Cove, Best,
+// Scotsman) are sold by model (UC-15IP) and ordered by item number
+// (5311062); Fisher & Paykel and DCS carry a product code. Two sources, in
+// this order: NetSuite's Display Name where it differs from the item number
+// (the rule Inventory Lookup and the website lookup already use - and it is
+// not cut to 20 characters the way the ePASS field is), else the SKU field
+// on the ePASS Model. Nothing comes back when the two are the same thing,
+// so brands without an equivalent show exactly as before.
+const BRAND_SALES_NOT_A_NAME = /^(n\/?a|none|tbd|unknown|same)$/i;
+async function brandSalesVendorNames() {
+  const sources = await shopDescribeSources().catch(() => null);
+  const displayByItem = sources?.displayByItem || new Map();
+  const key = (v) => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+  const none = { name: "", source: "" };
+  return (model, sku) => {
+    const k = key(model); if (!k) return none;
+    const ns = displayByItem.get(k);
+    if (ns) return { name: String(ns).slice(0, 120), source: "netsuite" };
+    const s = String(sku || "").trim(), sk = key(s);
+    if (!sk || sk === k || BRAND_SALES_NOT_A_NAME.test(s)) return none;
+    return { name: s.slice(0, 120), source: "epass" };
+  };
+}
+function aggregateBrandSales(models, { resolver, brandMap, supplierOf, vendorNameOf = null, brandFilter = "", supplierFilter = "" }) {
   const brands = new Map();
   let fromMap = 0;
   const r2 = (n) => Math.round(n * 100) / 100;
@@ -17194,11 +17912,15 @@ function aggregateBrandSales(models, { resolver, brandMap, supplierOf, brandFilt
     b.units += m.units; b.returned += m.returned; b.orders += m.orders; b.unpriced += m.unpriced;
     b.written += m.written; b.writtenFinished += m.writtenFinished; b.writtenOpen += m.writtenOpen; b.writtenOrders += m.writtenOrders;
     b.writtenRevenue = r2(b.writtenRevenue + m.writtenRevenue); b.writtenCost = r2(b.writtenCost + (m.writtenCost || 0)); b.writtenMargin = r2(b.writtenRevenue - b.writtenCost);
-    b.models.push({ model: m.model, description: m.description || brandMap[m.model]?.description || "", productCode: m.productCode, units: m.units, returned: m.returned,
+    const vn = vendorNameOf ? vendorNameOf(m.model, m.sku) : null;
+    b.models.push({ model: m.model, vendorName: vn?.name || "", vendorNameSource: vn?.source || "", description: m.description || brandMap[m.model]?.description || "", productCode: m.productCode, units: m.units, returned: m.returned,
       revenue: m.revenue, listRevenue: m.listRevenue, discount: m.discount, cost: m.cost, margin: m.margin, orders: m.orders, unpriced: m.unpriced,
       written: m.written, writtenFinished: m.writtenFinished, writtenOpen: m.writtenOpen, writtenOrders: m.writtenOrders, writtenRevenue: m.writtenRevenue, writtenCost: m.writtenCost || 0, writtenMargin: m.writtenMargin || 0 });
   }
   for (const b of brands.values()) b.supplier = b.brand === BRAND_SALES_UNMATCHED ? "" : (supplierOf(b.brand) || BRAND_SALES_OTHER_SUPPLIER);
+  // where every model is filed, before the brand / supplier filter narrows the list (the YoY compare needs to
+  // know a replacement belongs to another brand even when that brand is filtered out)
+  const brandOfModel = new Map(); for (const b of brands.values()) for (const m of b.models) brandOfModel.set(m.model, b.brand);
   const brandList = [...brands.values()]
     .filter((b) => !brandFilter || b.brand === brandFilter)
     .filter((b) => !supplierFilter || b.supplier === supplierFilter)
@@ -17213,7 +17935,7 @@ function aggregateBrandSales(models, { resolver, brandMap, supplierOf, brandFilt
     unpriced: brandList.reduce((acc, b) => acc + b.unpriced, 0),
     models: brandList.reduce((acc, b) => acc + b.models.length, 0), unmatchedModels: brandList.find((b) => b.brand === BRAND_SALES_UNMATCHED)?.models.length || 0, brandFromMap: fromMap
   };
-  return { brandList, totals };
+  return { brandList, totals, brandOfModel };
 }
 // Same calendar window a year earlier (Feb 29 -> Feb 28).
 function shiftYear(iso, years) {
@@ -17228,8 +17950,25 @@ function shiftYear(iso, years) {
 // "delivered" (tickets finished - real revenue, real serial cost, so the
 // margin is reliable; Andrew 10/22). Either way the output shape is the
 // same: written = the unit count on that basis.
-function compareBrandSales(cur, old, basis = "written") {
+// `repl` (Andrew 12/1): the Model Replacements index. A retired model is
+// counted on the row of the model that replaced it, so last year's sales of
+// the old model sit beside this year's sales of the new one. The row lists
+// what it was counted with (`replaces`), each with its own numbers. Brand
+// totals never move: a replacement filed under another brand leaves the old
+// model on its own row, marked `replacedBy`. Without pointers the output is
+// exactly what it was.
+function compareBrandSales(cur, old, basis = "written", repl = null) {
   const r2 = (n) => Math.round(n * 100) / 100;
+  const addSides = (list) => {
+    const t = { ...list[0] };
+    for (const x of list.slice(1)) for (const k of Object.keys(t)) if (k !== "gm") t[k] = (t[k] || 0) + (x[k] || 0);
+    for (const k of ["revenue", "cost", "margin"]) t[k] = r2(t[k]);
+    t.gm = t.revenue ? r2(t.margin / t.revenue * 100) : null;
+    return t;
+  };
+  const brandOfKey = new Map(); // where each model is filed, either year
+  for (const half of [cur, old]) for (const [model, brand] of half.brandOfModel || []) { const k = replacementKey(model); if (!brandOfKey.has(k)) brandOfKey.set(k, brand); }
+  let replaced = 0;
   const side = basis === "delivered"
     ? (x) => x ? { written: x.units, writtenOpen: 0, revenue: x.revenue, cost: x.cost || 0, margin: x.margin || 0, gm: x.revenue ? r2((x.margin || 0) / x.revenue * 100) : null, orders: x.orders || 0, returned: x.returned || 0 } : { written: 0, writtenOpen: 0, revenue: 0, cost: 0, margin: 0, gm: null, orders: 0, returned: 0 }
     : (x) => x ? { written: x.written, writtenOpen: x.writtenOpen || 0, revenue: x.writtenRevenue, cost: x.writtenCost || 0, margin: x.writtenMargin || 0, gm: x.writtenRevenue ? r2((x.writtenMargin || 0) / x.writtenRevenue * 100) : null, orders: x.writtenOrders || 0 } : { written: 0, writtenOpen: 0, revenue: 0, cost: 0, margin: 0, gm: null, orders: 0 };
@@ -17241,11 +17980,30 @@ function compareBrandSales(cur, old, basis = "written") {
     const c = cur.brandList.find((b) => b.brand === name) || null, o = oldBy.get(name) || null;
     const now = side(c), prior = side(o);
     const oldModels = new Map((o?.models || []).map((m) => [m.model, m]));
+    const curModels = new Map((c?.models || []).map((m) => [m.model, m]));
     const modelNames = [...new Set([...(c?.models || []).map((m) => m.model), ...(o?.models || []).map((m) => m.model)])];
-    const models = modelNames.map((mn) => {
-      const cm = (c?.models || []).find((m) => m.model === mn) || null, om = oldModels.get(mn) || null;
-      const n = side(cm), p = side(om);
-      return { model: mn, description: cm?.description || om?.description || "", now: n, prior: p, deltaUnits: n.written - p.written, deltaRevenue: r2(n.revenue - p.revenue), deltaRevenuePct: pctChange(n.revenue, p.revenue), deltaMargin: r2(n.margin - p.margin) };
+    // row model -> the retired models counted with it
+    const nameByKey = new Map(modelNames.map((mn) => [replacementKey(mn), mn]));
+    const heads = new Map(), elsewhere = new Map();
+    for (const mn of modelNames) {
+      let head = mn;
+      const f = repl ? repl.finalOf(mn) : null;
+      if (f) {
+        const filed = brandOfKey.get(f.key);
+        if (!filed || filed === name) head = nameByKey.get(f.key) || f.model;
+        else elsewhere.set(mn, f.model);
+      }
+      if (!heads.has(head)) heads.set(head, []);
+      if (head !== mn) heads.get(head).push(mn);
+    }
+    const models = [...heads.entries()].map(([mn, retired]) => {
+      const cm = curModels.get(mn) || null, om = oldModels.get(mn) || null;
+      const parts = retired.map((x) => { const xc = curModels.get(x) || null, xo = oldModels.get(x) || null; return { model: x, vendorName: xc?.vendorName || xo?.vendorName || "", description: xc?.description || xo?.description || "", now: side(xc), prior: side(xo) }; })
+        .sort((a, b) => b.prior.revenue - a.prior.revenue || b.now.revenue - a.now.revenue);
+      replaced += parts.length;
+      const n = parts.length ? addSides([side(cm), ...parts.map((x) => x.now)]) : side(cm), p = parts.length ? addSides([side(om), ...parts.map((x) => x.prior)]) : side(om);
+      return { model: mn, vendorName: cm?.vendorName || om?.vendorName || "", vendorNameSource: cm?.vendorName ? cm.vendorNameSource : (om?.vendorNameSource || ""), description: cm?.description || om?.description || parts[0]?.description || "", now: n, prior: p, deltaUnits: n.written - p.written, deltaRevenue: r2(n.revenue - p.revenue), deltaRevenuePct: pctChange(n.revenue, p.revenue), deltaMargin: r2(n.margin - p.margin),
+        ...(parts.length ? { replaces: parts } : {}), ...(elsewhere.has(mn) ? { replacedBy: elsewhere.get(mn), replacedByBrand: brandOfKey.get(replacementKey(elsewhere.get(mn))) || "" } : {}) };
     }).sort((a, b) => b.now.revenue - a.now.revenue || b.prior.revenue - a.prior.revenue);
     return {
       brand: name, supplier: c?.supplier || o?.supplier || "", now, prior,
@@ -17258,7 +18016,7 @@ function compareBrandSales(cur, old, basis = "written") {
     ? (x) => ({ written: x.totals.units, writtenOpen: 0, revenue: x.totals.revenue, cost: x.totals.cost || 0, margin: x.totals.margin || 0, gm: x.totals.revenue ? r2((x.totals.margin || 0) / x.totals.revenue * 100) : null, returned: x.totals.returned || 0 })
     : (x) => ({ written: x.totals.written, writtenOpen: x.totals.writtenOpen, revenue: x.totals.writtenRevenue, cost: x.totals.writtenCost || 0, margin: x.totals.writtenMargin || 0, gm: x.totals.writtenRevenue ? r2((x.totals.writtenMargin || 0) / x.totals.writtenRevenue * 100) : null });
   const now = t(cur), prior = t(old);
-  return { basis, brands, totals: { now, prior, deltaUnits: now.written - prior.written, deltaRevenue: r2(now.revenue - prior.revenue), deltaRevenuePct: pctChange(now.revenue, prior.revenue), deltaMargin: r2(now.margin - prior.margin), brands: brands.length } };
+  return { basis, brands, replaced, totals: { now, prior, deltaUnits: now.written - prior.written, deltaRevenue: r2(now.revenue - prior.revenue), deltaRevenuePct: pctChange(now.revenue, prior.revenue), deltaMargin: r2(now.margin - prior.margin), brands: brands.length } };
 }
 
 app.get("/api/brand-sales", requirePagePermission("/brand-sales.html"), async (req, res) => {
@@ -17266,12 +18024,14 @@ app.get("/api/brand-sales", requirePagePermission("/brand-sales.html"), async (r
     const { from, to, department } = brandSalesWindow(req);
     const brandFilter = String(req.query.brand || "").trim().slice(0, 80);
     const supplierFilter = String(req.query.supplier || "").trim().slice(0, 120);
-    const supplierOf = await brandSupplierLookup();
-    const [data, brandMap, meta] = await Promise.all([
+    const [supplierOf, vendorNameOf] = await Promise.all([brandSupplierLookup(), brandSalesVendorNames()]);
+    const [data, brandMap, meta, replacementRows] = await Promise.all([
       listSoldSerialsByModel({ from, to, department }),
       getModelBrandMap().catch(() => ({})),
-      getEpassSoldSerialsMeta().catch(() => null)
+      getEpassSoldSerialsMeta().catch(() => null),
+      listModelReplacements().catch(() => [])
     ]);
+    const repl = createReplacementIndex(replacementRows);
 
     const viewRaw = String(req.query.view || "current").toLowerCase();
     const view = viewRaw === "yoy" || viewRaw === "yoy-delivered" ? "yoy" : "current";
@@ -17282,16 +18042,16 @@ app.get("/api/brand-sales", requirePagePermission("/brand-sales.html"), async (r
       // by the sales team shows the day it starts, not when it delivers.
       const priorFrom = shiftYear(from, -1), priorTo = shiftYear(to, -1);
       const prior = await listSoldSerialsByModel({ from: priorFrom, to: priorTo, department });
-      const resolver = createBrandResolver({ brandMap, samples: [...data.models, ...prior.models] });
-      for (const m of [...data.models, ...prior.models]) resolver.brandOf(m);
-      const cur = aggregateBrandSales(data.models, { resolver, brandMap, supplierOf, brandFilter, supplierFilter });
-      const old = aggregateBrandSales(prior.models, { resolver, brandMap, supplierOf, brandFilter, supplierFilter });
-      const yoy = compareBrandSales(cur, old, basis);
-      return res.json({ view, basis, from, to, priorFrom, priorTo, department, brand: brandFilter, supplier: supplierFilter, departments: data.departments, coverage: data.coverage, feed: meta?.last || null, totals: yoy.totals, brands: yoy.brands, source: "epass-serials" });
+      const resolver = await brandSalesResolver(brandMap, [...data.models, ...prior.models]);
+      const cur = aggregateBrandSales(data.models, { resolver, brandMap, supplierOf, vendorNameOf, brandFilter, supplierFilter });
+      const old = aggregateBrandSales(prior.models, { resolver, brandMap, supplierOf, vendorNameOf, brandFilter, supplierFilter });
+      const yoy = compareBrandSales(cur, old, basis, repl);
+      return res.json({ view, basis, from, to, priorFrom, priorTo, department, brand: brandFilter, supplier: supplierFilter, departments: data.departments, coverage: data.coverage, feed: meta?.last || null, totals: yoy.totals, brands: yoy.brands, replaced: yoy.replaced, source: "epass-serials" });
     }
-    const resolver = createBrandResolver({ brandMap, samples: data.models });
-    for (const m of data.models) resolver.brandOf(m); // register every spelling first
-    const { brandList, totals } = aggregateBrandSales(data.models, { resolver, brandMap, supplierOf, brandFilter, supplierFilter });
+    const resolver = await brandSalesResolver(brandMap, data.models); // registers every spelling first
+    const { brandList, totals } = aggregateBrandSales(data.models, { resolver, brandMap, supplierOf, vendorNameOf, brandFilter, supplierFilter });
+    // One window is never combined - a retired model that still sells should be seen - but it says where it points.
+    if (repl.size) for (const b of brandList) for (const m of b.models) { const f = repl.finalOf(m.model); if (f) m.replacedBy = f.model; }
     return res.json({ view, from, to, department, brand: brandFilter, supplier: supplierFilter, departments: data.departments, coverage: data.coverage, feed: meta?.last || null, totals, brands: brandList, source: "epass-serials" });
   } catch (err) {
     console.error("Brand sales failed:", err.message);
@@ -17304,8 +18064,11 @@ app.get("/api/brand-sales/model", requirePagePermission("/brand-sales.html"), as
     const { from, to, department } = brandSalesWindow(req);
     const model = String(req.query.model || "").trim().slice(0, 80);
     if (!model) return res.status(400).json({ error: "model is required." });
-    const { units, open } = await listSoldSerialsForModel({ model, from, to, department });
-    return res.json({ model: model.toUpperCase(), from, to, department, units, open });
+    const [{ units, open }, replacementRows] = await Promise.all([listSoldSerialsForModel({ model, from, to, department }), listModelReplacements().catch(() => [])]);
+    const repl = createReplacementIndex(replacementRows);
+    const direct = repl.directOf(model), final = repl.finalOf(model);
+    const replacement = { replacedBy: direct ? { model: direct.newModel, note: direct.note } : null, endsAt: final && direct && final.key !== direct.newKey ? final.model : "", replaces: repl.predecessorsOf(model) };
+    return res.json({ model: model.toUpperCase(), from, to, department, units, open, replacement });
   } catch (err) {
     console.error("Brand sales model detail failed:", err.message);
     return res.status(500).json({ error: "Unable to load the units for that model." });
@@ -17326,28 +18089,28 @@ app.get("/api/brand-sales/detail.csv", requirePagePermission("/brand-sales.html"
     // which carry no serial or finish date; Andrew 10/28 saw those as "odd
     // records that don't seem to be delivered").
     const includeOpen = String(req.query.records || "delivered").toLowerCase() === "all";
-    const [detail, brandMap, supplierOf] = await Promise.all([listSoldSerialDetail({ from, to, department }), getModelBrandMap().catch(() => ({})), brandSupplierLookup()]);
+    const [detail, brandMap, supplierOf, vendorNameOf] = await Promise.all([listSoldSerialDetail({ from, to, department }), getModelBrandMap().catch(() => ({})), brandSupplierLookup(), brandSalesVendorNames()]);
+    const vendorFor = (model) => vendorNameOf(model, detail.skus?.[model]).name;
     const samples = Object.entries(detail.master).map(([model, m]) => ({ model, brandCode: m.brandCode, brand: m.brand }));
-    const resolver = createBrandResolver({ brandMap, samples });
-    for (const sm of samples) resolver.brandOf(sm);
+    const resolver = await brandSalesResolver(brandMap, samples);
     const brandFor = (model) => { const m = detail.master[model]; const raw = resolver.brandOf({ model, brandCode: m?.brandCode || "", brand: m?.brand || "" }); return raw ? resolver.displayOf(raw) : BRAND_SALES_UNMATCHED; };
     const supplierFor = (brand) => brand === BRAND_SALES_UNMATCHED ? "" : (supplierOf(brand) || BRAND_SALES_OTHER_SUPPLIER);
     const keep = (brand, supplier) => (!brandFilter || brand === brandFilter) && (!supplierFilter || supplier === supplierFilter);
     const q = csvSafeCell;
     const money = (n) => n == null || !Number.isFinite(Number(n)) ? "" : Number(n).toFixed(2);
-    const head = ["Record", "Brand", "Supplier", "Model", "Description", "Product code", "Invoice", "Invoice type", "Department", "Serial", "Written", "Finished", "Scheduled", "Status", "Job status", "Rep", "Customer", "Qty", "Price", "Discount", "Net revenue", "Unit cost", "Margin", "GM %", "Returned", "Price code", "New/Used", "Serial type", "Priced from line"];
+    const head = ["Record", "Brand", "Supplier", "Model", "Vendor name", "Description", "Product code", "Invoice", "Invoice type", "Department", "Serial", "Written", "Finished", "Scheduled", "Status", "Job status", "Rep", "Customer", "Qty", "Price", "Discount", "Net revenue", "Unit cost", "Margin", "GM %", "Returned", "Price code", "New/Used", "Serial type", "Priced from line"];
     const lines = [head.map(q).join(",")];
     let delivered = 0, open = 0;
     for (const u of detail.units) {
       const brand = brandFor(u.model), supplier = supplierFor(brand); if (!keep(brand, supplier)) continue;
       const m = detail.master[u.model] || {}; const margin = Math.round((u.net - u.unitCost) * 100) / 100;
-      lines.push([u.returned ? "Returned" : "Delivered", brand, supplier.replace(/^\d{4}\s+/, ""), u.model, m.description || brandMap[u.model]?.description || "", m.productCode || "", u.invoice, u.invType, u.department, u.serial, u.startDate, u.finishDate, "", u.status, "", u.salespersonCode, u.customerName, 1, money(u.sellingPrice), money(u.discount), money(u.net), money(u.unitCost), money(margin), u.net ? (margin / u.net * 100).toFixed(1) : "", u.returned ? "Y" : "", u.listPriceCode, u.newUsed, u.serialType, u.lineFound ? "Y" : "N"].map(q).join(","));
+      lines.push([u.returned ? "Returned" : "Delivered", brand, supplier.replace(/^\d{4}\s+/, ""), u.model, vendorFor(u.model), m.description || brandMap[u.model]?.description || "", m.productCode || "", u.invoice, u.invType, u.department, u.serial, u.startDate, u.finishDate, "", u.status, "", u.salespersonCode, u.customerName, 1, money(u.sellingPrice), money(u.discount), money(u.net), money(u.unitCost), money(margin), u.net ? (margin / u.net * 100).toFixed(1) : "", u.returned ? "Y" : "", u.listPriceCode, u.newUsed, u.serialType, u.lineFound ? "Y" : "N"].map(q).join(","));
       delivered++;
     }
     for (const o of includeOpen ? detail.open : []) {
       const brand = brandFor(o.model), supplier = supplierFor(brand); if (!keep(brand, supplier)) continue;
       const m = detail.master[o.model] || {};
-      lines.push(["Open (written, not delivered)", brand, supplier.replace(/^\d{4}\s+/, ""), o.model, m.description || brandMap[o.model]?.description || "", m.productCode || "", o.invoice, o.invType, o.department, "", o.startDate, "", o.scheduleDate, o.status, o.jobStatus, o.salespersonCode, o.customerName, o.qty, money(o.sellingPrice), "", "", "", "", "", "", "", "", "", ""].map(q).join(","));
+      lines.push(["Open (written, not delivered)", brand, supplier.replace(/^\d{4}\s+/, ""), o.model, vendorFor(o.model), m.description || brandMap[o.model]?.description || "", m.productCode || "", o.invoice, o.invType, o.department, "", o.startDate, "", o.scheduleDate, o.status, o.jobStatus, o.salespersonCode, o.customerName, o.qty, money(o.sellingPrice), "", "", "", "", "", "", "", "", "", ""].map(q).join(","));
       open++;
     }
     sjAudit(req, "brand_sales_detail_exported", { from, to, department, brand: brandFilter, supplier: supplierFilter, records: includeOpen ? "all" : "delivered", delivered, open });
@@ -17359,6 +18122,138 @@ app.get("/api/brand-sales/detail.csv", requirePagePermission("/brand-sales.html"
     res.setHeader("Cache-Control", "no-store");
     return res.end(buf);
   } catch (err) { console.error("Brand sales detail export failed:", err.message); return res.status(400).json({ error: `Export failed: ${err.message}` }); }
+});
+
+// ---------------------------------------------------------------------------
+// Model Replacements (Andrew 12/1: "I need to be able to manually point
+// historical models to the new model for YoY comps. It could be a source of
+// truth for the future NLA pages on the website."). One pointer per retired
+// model; the table and its rules are in lib/model-replacements.js. The page
+// is model-replacements.html and it rides the Brand Sales grant; the units
+// drawer on Brand Sales saves through the same call.
+//   GET  /api/model-replacements                 every pointer, with what the catalog knows of both models
+//   POST /api/model-replacements { op: "set", oldModel, newModel, note } | { op: "remove", oldModel }
+//   GET  /api/model-replacements/search?q=       suggestions while typing a model (or a vendor name)
+//   GET  /api/model-replacements/candidates      sold in the year before last, nothing since, no pointer yet
+// Nothing here is public. When the website's "no longer available" pages are
+// built, they read this table through the shop lookup, not these routes.
+const MODEL_REPLACEMENTS_PAGE = "/model-replacements.html";
+const modelReplacementsGate = requirePagePermission("/brand-sales.html", MODEL_REPLACEMENTS_PAGE);
+// NetSuite's model map as the website lookup already holds it (two minutes), so typing in a model box does not
+// read 20,000 rows per keystroke.
+const replacementsBrandMap = async () => (await shopDescribeSources().catch(() => null))?.brandMap || (await getModelBrandMap().catch(() => ({})));
+// Brand, description and vendor name for a set of models, keyed the way pointers are (letters and digits).
+async function describeModelsForReplacements(models) {
+  const keys = new Set(models.map(replacementKey).filter(Boolean));
+  const out = new Map();
+  if (!keys.size) return out;
+  const [master, brandMap, vendorNameOf] = await Promise.all([findModelMasterByKeys([...keys]).catch(() => []), replacementsBrandMap(), brandSalesVendorNames()]);
+  const resolver = await brandSalesResolver(brandMap, master);
+  const masterByKey = new Map(); for (const m of master) { const k = replacementKey(m.model); if (!masterByKey.has(k)) masterByKey.set(k, m); }
+  const nsByKey = new Map(); for (const [model, v] of Object.entries(brandMap)) { const k = replacementKey(model); if (keys.has(k) && !nsByKey.has(k)) nsByKey.set(k, { model, ...v }); }
+  for (const k of keys) {
+    const m = masterByKey.get(k), ns = nsByKey.get(k);
+    const model = m?.model || ns?.model || "";
+    const raw = model ? resolver.brandOf({ model, brandCode: m?.brandCode || "", brand: m?.brand || "" }) : "";
+    out.set(k, { model, onFile: !!(m || ns), brand: raw ? resolver.displayOf(raw) : "", description: m?.description || ns?.description || "", vendorName: model ? vendorNameOf(model, m?.sku).name : "" });
+  }
+  return out;
+}
+// What was typed -> the model as the catalog writes it. A vendor name works too: "G 7216 SCU" finds 12497130
+// (NetSuite's Display Name) and "5311062" finds UC-15IP (the ePASS SKU field). A model the catalog has never
+// seen is kept as typed - a replacement can be recorded before its first sale.
+async function resolveTypedModel(text) {
+  const typed = String(text || "").trim().replace(/\s+/g, " ").slice(0, 80), key = replacementKey(typed);
+  if (!key) return { model: "", onFile: false };
+  const info = (await describeModelsForReplacements([typed])).get(key);
+  if (info?.onFile) return { model: info.model, onFile: true };
+  const sources = await shopDescribeSources().catch(() => null);
+  const named = sources?.itemsByName?.get(key) || [];
+  const bySku = named.length ? [] : await findModelMasterBySku(typed).catch(() => []);
+  const hits = [...new Set([...named.map((x) => x.item), ...bySku.map((x) => x.model)])];
+  if (hits.length === 1) return { model: hits[0], onFile: true, typed };
+  if (hits.length > 1) throw Object.assign(new Error(`More than one model goes by ${typed}: ${hits.slice(0, 6).join(", ")}. Enter the one you mean.`), { status: 400 });
+  return { model: typed.toUpperCase(), onFile: false };
+}
+async function modelReplacementsPayload() {
+  const rows = await listModelReplacements();
+  const index = createReplacementIndex(rows);
+  const info = await describeModelsForReplacements(rows.flatMap((r) => [r.oldModel, r.newModel]));
+  const about = (key) => { const i = info.get(key); return { onFile: !!i?.onFile, brand: i?.brand || "", description: i?.description || "", vendorName: i?.vendorName || "" }; };
+  return {
+    count: rows.length,
+    rows: rows.map((r) => { const f = index.finalOf(r.oldModel); return { oldModel: r.oldModel, newModel: r.newModel, note: r.note, updatedBy: r.updatedBy, updatedAt: r.updatedAt, old: about(r.oldKey), new: about(r.newKey), endsAt: f && f.key !== r.newKey ? f.model : "" }; })
+  };
+}
+app.get("/api/model-replacements", modelReplacementsGate, async (req, res) => {
+  try { res.setHeader("Cache-Control", "no-store"); return res.json(await modelReplacementsPayload()); }
+  catch (err) { console.error("Model replacements failed:", err.message); return res.status(500).json({ error: "Unable to load the model replacements." }); }
+});
+app.post("/api/model-replacements", modelReplacementsGate, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {};
+    const op = String(b.op || "");
+    const by = req.authUser?.email || req.authUser?.username || "";
+    if (op === "set") {
+      const [oldR, newR] = await Promise.all([resolveTypedModel(b.oldModel), resolveTypedModel(b.newModel)]);
+      const { row, previous } = await setModelReplacement({ oldModel: oldR.model, newModel: newR.model, note: b.note, by });
+      sjAudit(req, "model_replacement_changed", { op, oldModel: row.oldModel, newModel: row.newModel, was: previous?.newModel || "", note: row.note });
+      return res.json({ ok: true, saved: { oldModel: row.oldModel, newModel: row.newModel, note: row.note, oldOnFile: oldR.onFile, newOnFile: newR.onFile, replaced: previous?.newModel && previous.newKey !== row.newKey ? previous.newModel : "" }, ...(await modelReplacementsPayload()) });
+    }
+    if (op === "remove") {
+      const gone = await removeModelReplacement(b.oldModel);
+      if (!gone) return res.status(404).json({ error: "That model has no replacement recorded." });
+      sjAudit(req, "model_replacement_changed", { op, oldModel: gone.oldModel, newModel: gone.newModel });
+      return res.json({ ok: true, removed: { oldModel: gone.oldModel, newModel: gone.newModel }, ...(await modelReplacementsPayload()) });
+    }
+    return res.status(400).json({ error: "Unknown request." });
+  } catch (err) {
+    // the lib's messages are sentences for the person saving (a circle, a blank, two models by one name)
+    const mine = err?.status === 400 || /^(Enter |A model cannot|That would go in a circle)/.test(err?.message || "");
+    if (!mine) console.error("Model replacement save failed:", err.message);
+    return res.status(mine ? 400 : 500).json({ error: mine ? err.message : "Unable to save the replacement." });
+  }
+});
+app.get("/api/model-replacements/search", modelReplacementsGate, async (req, res) => {
+  try {
+    const q = String(req.query.q || "").trim().slice(0, 60), key = replacementKey(q);
+    if (key.length < 2) return res.json({ results: [] });
+    const [master, brandMap, vendorNameOf, sources] = await Promise.all([searchModelMaster(q, 12).catch(() => []), replacementsBrandMap(), brandSalesVendorNames(), shopDescribeSources().catch(() => null)]);
+    const resolver = await brandSalesResolver(brandMap, master);
+    const seen = new Set(), results = [];
+    const add = (model, m, ns) => {
+      const k = replacementKey(model); if (!k || seen.has(k) || results.length >= 14) return; seen.add(k);
+      const raw = resolver.brandOf({ model, brandCode: m?.brandCode || "", brand: m?.brand || "" });
+      results.push({ model, brand: raw ? resolver.displayOf(raw) : "", description: m?.description || ns?.description || "", vendorName: vendorNameOf(model, m?.sku).name });
+    };
+    for (const m of master) add(m.model, m, brandMap[m.model]);
+    // NetSuite items ePASS has never sold (a new model), by item number and by Display Name
+    for (const [model, v] of Object.entries(brandMap)) { if (results.length >= 14) break; if (replacementKey(model).startsWith(key)) add(model, null, v); }
+    for (const [nameKey, items] of sources?.itemsByName || []) { if (results.length >= 14) break; if (nameKey.includes(key)) for (const it of items) add(it.item, null, brandMap[it.item] || brandMap[String(it.item).toUpperCase()]); }
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ results });
+  } catch (err) { console.error("Model search failed:", err.message); return res.status(500).json({ error: "Unable to search models." }); }
+});
+// Models that look retired: units in the twelve months that ended a year ago, none in the last twelve, and
+// no pointer yet. A worklist, largest first - not a verdict (a model can simply have stopped selling).
+app.get("/api/model-replacements/candidates", modelReplacementsGate, async (req, res) => {
+  try {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE });
+    const recentFrom = shiftYear(today, -1), priorFrom = shiftYear(today, -2);
+    const dayBefore = (iso) => new Date(Date.parse(`${iso}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+    const priorTo = dayBefore(recentFrom);
+    const [recent, prior, rows, brandMap, vendorNameOf] = await Promise.all([
+      listSoldSerialsByModel({ from: recentFrom, to: today }), listSoldSerialsByModel({ from: priorFrom, to: priorTo }),
+      listModelReplacements().catch(() => []), getModelBrandMap().catch(() => ({})), brandSalesVendorNames()]);
+    const index = createReplacementIndex(rows);
+    const stillSelling = new Set(recent.models.filter((m) => m.units > 0 || m.written > 0).map((m) => replacementKey(m.model)));
+    const list = prior.models.filter((m) => (m.units > 0 || m.written > 0) && !stillSelling.has(replacementKey(m.model)) && !index.directOf(m.model));
+    const resolver = await brandSalesResolver(brandMap, list);
+    const out = list.map((m) => { const raw = resolver.brandOf(m); return { model: m.model, brand: raw ? resolver.displayOf(raw) : "", description: m.description || brandMap[m.model]?.description || "", vendorName: vendorNameOf(m.model, m.sku).name, units: Math.max(m.units, m.written), revenue: m.revenue || m.writtenRevenue || 0 }; })
+      .sort((a, b) => b.revenue - a.revenue || b.units - a.units).slice(0, 150);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ priorFrom, priorTo, recentFrom, recentTo: today, coverage: prior.coverage, total: list.length, rows: out });
+  } catch (err) { console.error("Replacement candidates failed:", err.message); return res.status(500).json({ error: "Unable to build the list." }); }
 });
 
 // Uniform ordering (HR): the active roster with sizes, for the order
@@ -21677,6 +22572,13 @@ app.post("/api/written-models/items", requireWrittenModels, (req, res) => {
     try {
       if (!req.file?.buffer?.length) return res.status(400).json({ error: "Attach the NetSuite items export (.csv)." });
       const items = parseNetsuiteItemsCsv(req.file.buffer);
+      // A short list of models with only their Points and/or minutes (12/2) updates those two facts for models
+      // already on the item list. It is never taken for a new item list.
+      if (items.factsOnly) {
+        const merged = await mergeNetsuiteItemFacts(items.map((i) => ({ key: i.key, model: i.modelNumber || i.displayName, ...(items.hasTimeColumn && i.timeMinutes != null ? { timeMinutes: i.timeMinutes } : {}), ...(items.hasPointsColumn && i.points != null ? { points: i.points } : {}) })));
+        wmAudit(req, "netsuite_item_facts_uploaded", { updated: merged.updated, notOnTheItemList: merged.unknownCount, points: items.hasPointsColumn ? items.withPoints : null, minutes: items.hasTimeColumn ? items.withTime : null, filename: req.file.originalname || "" });
+        return res.json({ ok: true, factsOnly: true, ...merged, withPoints: items.hasPointsColumn ? items.withPoints : null, withTime: items.hasTimeColumn ? items.withTime : null });
+      }
       const out = await replaceNetsuiteItems(items, { by: wmBy(req), sourceFile: req.file.originalname || "" });
       // The same export also carries brand, supplier and the merch hierarchy
       // — write those to model_brand_map too, so one upload feeds the shop

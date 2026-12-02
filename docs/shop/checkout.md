@@ -28,6 +28,8 @@ The order is on the right the whole time (above the steps on a phone): each appl
 
 A line can be part of each: three asked and two in the building is two in stock and one special order.
 
+A **closeout** (12/1) is an in-stock line: a sealed unit Wilson has given its own price. The checkout takes the lowest-priced sealed units first, so closeouts go before ordinary stock, and the page tags that part **Closeout** where it would say In stock. A line of three can read "Closeout × 2" and "In stock × 1", each at its own price.
+
 "In stock" follows the shop's own switches on the Express Assortment Catalog page: a hidden model, and the last unit of a model that isn't set to show when single, are not in stock here either.
 
 **Three areas**, judged by the saved delivery address once the shopper has one, and by the ZIP typed on the page before that and for pickup.

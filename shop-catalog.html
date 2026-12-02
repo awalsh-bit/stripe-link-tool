@@ -256,7 +256,7 @@
           The store posts in-stock models automatically: <b>2–3 units</b> show <b>Low Stock</b>, <b>4 or more</b> show <b>In Stock</b>,
           a <b>single</b> unit stays off until you turn on <i>Show when only one</i>. Price defaults to the model's <b>RETAIL</b> price in ePASS.
           Pictures you add replace the catalog thumbnail — <b>Actual photos</b> (ours; the shop marks them <i>Actual product photo</i>)
-          and <b>Supplier assets</b> (the maker's own images), up to 12 a model of either kind; the first is the card picture. <b>Outlet units</b> are the open-box serials and any sealed unit with its own
+          and <b>Supplier assets</b> (the maker's own images), up to 12 a model of either kind; the first is the card picture. <b>Outlet units</b> are the open-box serials and the <b>closeouts</b>: any sealed unit with its own
           Unique Sell Price in ePASS; <b>Take photos</b> on one adds actual photos to its model's pictures, and <i>Needs a price</i> lists the ones ePASS hasn't priced yet. Brands that don't allow e-commerce, delivery ZIPs and the same-day program live on <a href="shop-orders.html">Online Shop Orders</a>.
         </p>
       </div>
@@ -298,7 +298,7 @@
           <option value="nophoto">Needs a photo</option>
           <option value="photo">Has a photo</option>
           <option value="open">Open box</option>
-          <option value="sealed">Sealed, unique price</option>
+          <option value="sealed">Closeouts (sealed, unique price)</option>
           <option value="needs">Needs a price</option>
           <option value="marked">Held / marked sold</option>
         </select>
@@ -477,7 +477,7 @@
       const offMode = () => ["needs", "marked"].includes($("fPhoto").value) ? $("fPhoto").value : "";
       function renderOutletOff(units, mode) {
         $("outletCards").innerHTML = units.map((u) => { const m = u.mark; return `<div class="card ocard" data-id="${esc(u.id)}" data-model="${esc(u.model)}" data-serial="${esc(u.serial)}">
-            <div class="top"><div><div class="model">${esc(u.model)}</div><div class="brand">${esc(u.brand)} · ${esc(u.categoryLabel)}</div></div><div class="chips"><span class="pill open">${u.rule === "open" ? "Open box" : u.rule === "aged" ? esc(u.ruleLabel) : "Unique price"}</span>${u.notOnline ? '<span class="pill off" title="This brand is never sold online — the price is for the floor">not sold online</span>' : ""}</div></div>
+            <div class="top"><div><div class="model">${esc(u.model)}</div><div class="brand">${esc(u.brand)} · ${esc(u.categoryLabel)}</div></div><div class="chips"><span class="pill open">${u.rule === "open" ? "Open box" : u.rule === "aged" ? esc(u.ruleLabel) : "Closeout"}</span>${u.notOnline ? '<span class="pill off" title="This brand is never sold online — the price is for the floor">not sold online</span>' : ""}</div></div>
             <div class="desc">${esc(u.description)}</div>
             <div class="facts"><span class="serial">S/N ${esc(u.serial)}</span>${u.location || u.bin ? `<span>Loc <b>${esc([u.location, u.bin].filter(Boolean).join(" / "))}</b></span>` : ""}${u.received ? `<span>Received <b>${esc(u.received)}</b></span>` : ""}</div>
             <div class="facts">${u.list != null ? `<span>ePASS price <b>${money(u.list)}</b></span>` : ""}${u.tagPrice != null ? `<span>Tag <b>${money(u.tagPrice)}</b></span>` : ""}${u.price != null ? `<span>Unique sell price <b>${money(u.price)}</b></span>` : ""}${data.exec ? `<span class="exec" title="Executives only">${u.cost != null ? `Cost <b class="exec">${money(u.cost)}</b>${marginAt(u.price, u.cost) ? ` · ${marginText(marginAt(u.price, u.cost).pct, marginAt(u.price, u.cost).dollars)}` : ""}` : "no cost in ePASS"}</span>` : ""}</div>
@@ -490,7 +490,7 @@
         $("outletCards").innerHTML = units.map((u) => { const own = u.photoSource === "unit"; return `<div class="card ucard" data-model="${esc(u.model)}" data-serial="${esc(u.serial)}" data-key="${esc(u.modelKey)}">
             <div class="pic${u.photoActual ? " actual" : ""}">
               ${u.image ? `<img src="${esc(u.image)}" alt="${esc(u.model)}" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'nopic',textContent:'No picture yet'}))">` : `<span class="nopic">No picture yet</span>`}
-              <span class="pill open">${u.serialType === "DISPLAY" ? "Floor model" : u.serialType === "OPEN" ? "Open box" : "Outlet"}</span>
+              <span class="pill open">${u.serialType === "DISPLAY" ? "Floor model" : u.serialType === "OPEN" ? "Open box" : u.closeout ? "Closeout" : "Outlet"}</span>
               ${u.photoActual ? `<span class="pill photo">Actual product photo</span>` : ""}
             </div>
             <div class="top"><div><div class="model">${esc(u.model)}</div><div class="brand">${esc(u.brand)} · ${esc(u.categoryLabel)}</div></div><div class="chips">${u.mapPublic ? '<span class="pill in">price on card</span>' : '<span class="pill off">price in cart</span>'}</div></div>

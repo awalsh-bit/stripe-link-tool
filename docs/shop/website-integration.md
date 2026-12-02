@@ -80,6 +80,13 @@ Every model in the answer now also says, in one place, what the checkout will do
 
 **`outlet`** is the open-box offer, separate from the new item, or `null`. It has its own price. To sell it, send the line to the checkout with `outlet: true` (section 2a). Showing it is optional: a site that shows new items only can ignore it.
 
+**`closeout`** (added 12/1) is `null`, or `{ "units": 2, "price": 1999, "priceInCart": false, "belowMap": false, "buyOnline": true }` when some of the model's sealed units are **closeouts**: new, sealed units Wilson has given their own lower price. Call them "Closeout", which is the word the Express shop and the checkout use. They are not a separate offer the way open-box is:
+
+- They are already inside `available` / `newUnits`, and an ordinary line at the checkout takes them, lowest price first. There is nothing to send to ask for one.
+- `closeout.price` follows the same advertising rule as every other price here. With `belowMap: true` it is the advertised floor and the closeout's real price shows in the cart.
+- `offer.closeout: true` means the unit behind `offer`'s price is a closeout: label the offer "Closeout". When it is absent and `closeout` is not `null`, the offer shows the ordinary units' price and the closeouts are a lower price waiting in the cart.
+- The flag is `closeout`. A model can carry `in_stock`, `closeout` and `open_box` together.
+
 **The price fix (12/1).** A model with both sealed and open-box units used to return the lower of the two as `price`, which could be the open-box unit's, while the cart sold a sealed unit at its own price. `price` now follows the sealed units whenever there are any, and the open-box unit's price is in `outlet`. Where open-box is all there is (`outletOnly: true`) the first-shape `price` is still that unit's, as before; `offer` describes the new item (a special order or a quote).
 
 **`flags`** are short keys for chips and filters. Any of:
@@ -95,6 +102,7 @@ Every model in the answer now also says, in one place, what the checkout will do
 | `quote` | Request a Quote |
 | `not_sold_online` | A brand quoted in person |
 | `open_box` | An open-box unit is available |
+| `closeout` | Some of its sealed units are closeouts, at their own price (`closeout`, above) |
 | `discontinued` | Marked discontinued in Wilson's catalog |
 | `not_on_file` | Agility has no record of this model number (`onFile: false`) |
 
@@ -151,7 +159,7 @@ For chips and filters across a whole category or a build step, where 50 models a
     { "model": "12496980", "displayModel": "G 5892 SCVi SL", "price": 2199, "flags": ["in_stock"] } ] }
 ```
 
-Flags here are `in_stock`, `low_stock`, `price_in_cart`, `lower_in_cart`, `same_day` and `open_box`. `price` is the sealed units' price and is present only when it may be advertised; `outletPrice` likewise for the open-box unit. A level, never a count. `displayModel` is the name the website knows a swapped model by (Miele). A model that isn't in the list has nothing in the building: ask the lookup for its `offer`. Same origins as the lookup, cacheable for two minutes; `warming: true` with an empty list means the server just restarted (treat as unknown). While `paused` is true the prices and price flags are left out.
+Flags here are `in_stock`, `low_stock`, `price_in_cart`, `lower_in_cart`, `same_day`, `closeout` (12/1) and `open_box`. `price` is the sealed units' price and is present only when it may be advertised; `outletPrice` likewise for the open-box unit. A level, never a count. `displayModel` is the name the website knows a swapped model by (Miele). A model that isn't in the list has nothing in the building: ask the lookup for its `offer`. Same origins as the lookup, cacheable for two minutes; `warming: true` with an empty list means the server just restarted (treat as unknown). While `paused` is true the prices and price flags are left out.
 
 ### 1d. What a ZIP can do — `GET /api/shop/availability?zip=78620` (added 12/1)
 

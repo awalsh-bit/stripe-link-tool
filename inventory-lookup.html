@@ -313,6 +313,12 @@
     for (const id of ["mModel", "mBrand", "mDesc", "atsOnly", "incLikely", "incDisplay", "closeout", "displays", "onOrder", "sort"]) $(id).addEventListener("change", search);
     $("clearBtn").addEventListener("click", () => { for (const id of ["qModel", "qBrand", "qDesc"]) $(id).value = ""; for (const id of ["mModel", "mBrand", "mDesc"]) $(id).value = "contains"; $("cat").value = ""; cascade(0); $("cls").value = ""; cascade(1); $("sub").value = ""; $("atsOnly").checked = false; $("incLikely").checked = false; $("incDisplay").checked = false; syncSubs(); $("closeout").checked = false; $("displays").checked = false; $("onOrder").checked = false; $("sort").value = ""; search(); });
 
+    // The closeout chip on a unit. A CLOSEOUT proper (Andrew 12/1) is a sealed unit with its own Unique Sell
+    // Price in ePASS: "Closeout · $1,999", and it is available to sell. Open-box units and sealed units over a
+    // year old keep their reason beside the word.
+    const closeChip = (u) => !u.closeout ? "" : u.closeoutRule === "unique"
+      ? ` <span class="pill close" title="Closeout: a sealed unit with its own Unique Sell Price in ePASS. Available to sell at that price.">Closeout${u.uniquePrice ? " · " + money(u.uniquePrice) : ""}</span>`
+      : ` <span class="pill close" title="Closeout list: ${u.closeoutRule === "open" ? "an open-box unit" : "a sealed unit over a year old"}">closeout · ${esc(u.closeout)}${u.uniquePrice ? " · " + money(u.uniquePrice) : ""}</span>`;
     // "Ask the GM to sell" on a free display unit: one click, optional note,
     // the GM (E80) gets a dashboard flag + email with the requester's name.
     const askHtml = (p, u) => (u.status === "display" || u.status === "exclusive")
@@ -354,6 +360,13 @@
         }
         const resCount = p.units.filter((u) => u.writtenTo).length;
         const c = p.counts, pr = p.prices || {};
+        // How many of the available units are closeouts, and at what price (they sell at their own).
+        const closeoutSub = (p) => {
+          const co = (p.units || []).filter((u) => u.status === "available" && u.closeoutRule === "unique");
+          if (!co.length) return "";
+          const prices = [...new Set(co.map((u) => u.uniquePrice).filter(Boolean))].sort((a, b) => a - b);
+          return `<div class="sub">${co.length === c.ats ? (co.length === 1 ? "a closeout" : co.length === 2 ? "both closeouts" : "all closeouts") : co.length + " closeout" + (co.length === 1 ? "" : "s")}${prices.length ? ` at ${prices.length > 1 ? "from " : ""}${money(prices[0])}` : ""}</div>`;
+        };
         const priceTiles = `<div class="tiles">
             <div class="tile"><div class="v">${money(pr.l1) || "—"}</div><div class="l">L1</div></div>
             <div class="tile"><div class="v">${money(pr.l2) || "—"}</div><div class="l">L2</div></div>
@@ -361,7 +374,7 @@
             ${money(pr.umrp) ? `<div class="tile"><div class="v">${money(pr.umrp)}</div><div class="l">${esc(pr.umrpCode)}</div></div>` : ""}
           </div>`;
         const tiles = priceTiles + `<div class="tiles">
-            <div class="tile avail"><div class="v">${c.ats}</div><div class="l">Available to sell<span class="info" title="Units of serial type ALL that are not written to an order, not reserved and not on hold — what can be promised today. Display / open-box units that are free show as +N below and in the list, but aren't counted.">i</span></div>${c.available > c.ats ? `<div class="sub">+${c.available - c.ats} open box, also free</div>` : ""}</div>
+            <div class="tile avail"><div class="v">${c.ats}</div><div class="l">Available to sell<span class="info" title="Units of serial type ALL that are not written to an order, not reserved and not on hold — what can be promised today. Closeouts (sealed units with their own Unique Sell Price in ePASS) count, and sell at that price. Display / open-box units that are free show as +N below and in the list, but aren't counted.">i</span></div>${closeoutSub(p)}${c.available > c.ats ? `<div class="sub">+${c.available - c.ats} open box, also free</div>` : ""}</div>
             ${c.display ? `<div class="tile"><div class="v" style="color:#075985;">${c.display}</div><div class="l">Display<span class="info" title="A free display unit. It isn't the salesperson's to promise — use “Ask the GM to sell” on the unit and the GM gets a dashboard flag and an email.">i</span></div></div>` : ""}
             ${c.closeout ? `<div class="tile"><div class="v" style="color:#9f1239;">${c.closeout}</div><div class="l">Closeout</div></div>` : ""}
             <div class="tile"><div class="v">${c.onHand}</div><div class="l">On hand</div></div>
@@ -371,7 +384,7 @@
             ${p.sold12 != null ? `<div class="tile"><div class="v">${p.written12 != null ? `${fmt(p.written12)} <span class="mut" style="font-size:12px;font-weight:600;">written</span> · ` : ""}${fmt(p.sold12)} <span class="mut" style="font-size:12px;font-weight:600;">delivered</span></div><div class="l">Last 12 months<span class="info" title="${esc(day(p.soldWindow?.from))} – ${esc(day(p.soldWindow?.to))}, the same definitions as Brand Sales. Written = units on tickets started in the window (delivered or still open). Delivered = units on invoices finished in the window. Returns excluded. ${p.soldSource === "epass" ? "Live from the ePASS feed." : "From the OE-23 warehouse."} Units only — no dollars on this screen.">i</span></div></div>` : ""}
           </div>`;
         const unitCards = `<div class="u-cards">${p.units.map((u) => `<div class="u-card u-${u.status}">
-            <div class="l1"><span><span class="pill ${u.status === "available" ? "avail" : u.status}">${esc(u.statusLabel)}</span>${u.closeout ? ` <span class="pill close">closeout · ${esc(u.closeout)}${u.uniquePrice ? " · " + money(u.uniquePrice) : ""}</span>` : ""}</span><span class="mono">${esc(u.serial)}</span></div>
+            <div class="l1"><span><span class="pill ${u.status === "available" ? "avail" : u.status}">${esc(u.statusLabel)}</span>${closeChip(u)}</span><span class="mono">${esc(u.serial)}</span></div>
             ${u.note ? `<div class="note">${esc(u.note)}</div>` : ""}
             ${askHtml(p, u)}
             <div class="meta">${u.writtenTo ? `<b>${esc(u.writtenTo)}</b> · ${esc(u.customer || "—")}${u.salesperson ? " · " + esc(u.salesperson) : ""}${u.scheduleDate || u.pickupDate ? " · " + (u.scheduleDate ? day(u.scheduleDate) : day(u.pickupDate) + " pickup") : ""}<br>` : ""}${esc(u.serialType)} · received ${day(u.received)}${u.ageDays == null ? "" : ` (${u.ageDays} d)`}${u.location || u.bin ? ` · ${esc([u.location, u.bin].filter(Boolean).join(" / "))}` : ""}${u.reservedOn ? ` · reserved ${day(u.reservedOn)}` : ""}</div>
@@ -379,7 +392,7 @@
         const units = p.units.length ? `<div class="sec">Inventory on hand <span class="mut" style="text-transform:none; letter-spacing:0; font-weight:500;">(ePASS feed)</span></div>${orderView ? `<div class="sec-note">${resCount} of ${p.units.length} unit${p.units.length === 1 ? "" : "s"} reserved to orders — listed first, soonest delivery at the top.</div>` : ""}` + unitCards + `
           <table class="t u-table"><thead><tr><th>Status</th><th>Order</th><th>Customer</th><th>Schedule / pickup</th><th>Job status</th><th>Received</th><th>Age</th><th>Loc / bin</th><th>Serial type</th><th>Serial #</th></tr></thead>
           <tbody>${p.units.map((u) => `<tr class="u-${u.status}">
-              <td><span class="pill ${u.status === "available" ? "avail" : u.status}">${esc(u.statusLabel)}</span>${u.closeout ? ` <span class="pill close" title="Closeout unit: open box, sealed over a year old, or sealed with its own Unique Sell Price">closeout · ${esc(u.closeout)}${u.uniquePrice ? " · " + money(u.uniquePrice) : ""}</span>` : ""}${u.note ? `<div class="note">${esc(u.note)}</div>` : ""}${u.reservedOn ? `<div class="mut">since ${day(u.reservedOn)}</div>` : ""}${askHtml(p, u)}</td>
+              <td><span class="pill ${u.status === "available" ? "avail" : u.status}">${esc(u.statusLabel)}</span>${closeChip(u)}${u.note ? `<div class="note">${esc(u.note)}</div>` : ""}${u.reservedOn ? `<div class="mut">since ${day(u.reservedOn)}</div>` : ""}${askHtml(p, u)}</td>
               <td class="mono">${esc(u.writtenTo || "—")}</td>
               <td>${esc(u.customer || "—")}${u.salesperson ? `<div class="mut">${esc(u.salesperson)}</div>` : ""}</td>
               <td>${u.scheduleDate ? day(u.scheduleDate) : u.pickupDate ? day(u.pickupDate) + ` <span class="mut">pickup</span>` : "—"}</td>

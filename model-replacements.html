@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wilson AC & Appliance - Model Replacements</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="internal-shell.css" />
+  <style>
+    /* Model Replacements (Andrew 12/1): a retired model -> the model that took its place. Kept by hand here and
+       from the units drawer on Brand Sales; the Brand Sales YoY compare counts a retired model on its
+       replacement's row. Rides the Brand Sales grant. See docs/sales/model-replacements.md.
+       Colour: brand colour only from the shell's --primary variables; every neutral is var(--name, light) so the
+       dark scheme can supply its own. */
+    :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc; }
+    html[data-theme="dark"] { --soft-2: #1e293b; --hair: #273246; --row-hover: #16213a; --warn-bg: #3b2f0a; --warn-ink: #fcd34d; --pop: #0f172a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--primary-tint) 0%, var(--bg) 100%); color: var(--text); font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 24px; }
+    button, input { font-family: inherit; }
+    [hidden] { display: none !important; }
+    .wrap { max-width: 1240px; margin: 0 auto; }
+    .surface { background: var(--surface, #fff); border-radius: 18px; padding: 22px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); margin-bottom: 16px; }
+    h2 { margin: 0 0 6px; font-size: 22px; } h3 { margin: 0 0 4px; font-size: 16px; }
+    .section-note { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width: 88ch; line-height: 1.5; }
+    .mut { color: var(--muted); font-size: 13px; line-height: 1.45; }
+    button { border: none; border-radius: 10px; padding: 9px 14px; font-size: 13.5px; font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; min-height: 38px; }
+    button.quiet { background: var(--soft-2, #eef2f7); color: var(--text); } button:disabled { opacity: .6; cursor: default; }
+    button.link { background: none; color: var(--primary); padding: 0; min-height: 0; font-size: 13px; text-decoration: underline; font-weight: 600; }
+    button.link.danger { color: #b91c1c; } html[data-theme="dark"] button.link.danger { color: #fca5a5; }
+    button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    label.f { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    input[type="text"], input[type="search"] { width: 100%; border: 1.5px solid var(--border); border-radius: 10px; padding: 8px 11px; font-size: 14px; background: var(--surface, #fff); color: var(--text); min-height: 38px; }
+    .status { display: none; margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; } .status.show { display: block; } .status.ok { background: #dcfce7; color: #166534; } .status.error { background: #fee2e2; color: #991b1b; }
+    a { color: var(--primary); }
+
+    /* the pointer form: old model, an arrow, new model, a note */
+    .form { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) minmax(0, 0.9fr) auto; gap: 10px 12px; align-items: start; }
+    .form .arrow { align-self: start; margin-top: 30px; text-align: center; color: var(--muted); font-size: 18px; }
+    .form .go { margin-top: 22px; display: flex; gap: 8px; }
+    .known { font-size: 12.5px; color: var(--muted); line-height: 1.4; margin-top: 5px; min-height: 18px; overflow-wrap: anywhere; }
+    .known b { color: var(--text); font-weight: 600; }
+    .known.new { color: var(--warn-ink, #92400e); }
+    @media (max-width: 900px) { .form { grid-template-columns: 1fr; } .form .arrow { display: none; } .form .go { margin-top: 0; } body { padding: 14px; } }
+
+    /* suggestions under a model box */
+    .pick { position: relative; }
+    .pop { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); background: var(--pop, #fff); border: 1.5px solid var(--border); border-radius: 12px; box-shadow: 0 14px 30px rgba(15, 23, 42, 0.16); max-height: 320px; overflow: auto; padding: 4px; }
+    .pop button { display: block; width: 100%; text-align: left; background: none; color: var(--text); font-weight: 400; border-radius: 8px; padding: 7px 10px; min-height: 0; line-height: 1.35; }
+    .pop button[aria-selected="true"], .pop button:hover { background: var(--soft-2, #eef2f7); }
+    .pop .m { font-weight: 700; font-size: 13.5px; } .pop .d { display: block; font-size: 12px; color: var(--muted); }
+    .alt { display: inline-block; margin-left: 7px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; font-size: 11.5px; font-weight: 600; line-height: 1.55; vertical-align: 1px; }
+    .tag { display: inline-block; margin-left: 7px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); vertical-align: 1px; }
+
+    .bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 4px 0 12px; }
+    .bar .grow { flex: 1 1 220px; max-width: 420px; }
+    .count { font-size: 13px; color: var(--muted); align-self: center; }
+    .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 720px; }
+    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 10px; border-bottom: 2px solid var(--border); white-space: nowrap; }
+    td { padding: 10px; border-bottom: 1px solid var(--hair, #eef1f5); vertical-align: top; }
+    tbody tr:hover td { background: var(--row-hover, #f8fafc); }
+    td .m { font-weight: 700; } td .d { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+    td.to { color: var(--muted); font-size: 16px; width: 28px; text-align: center; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td.acts { white-space: nowrap; text-align: right; } td.acts button + button { margin-left: 12px; }
+    .empty { text-align: center; color: var(--muted); padding: 26px 10px; font-size: 14px; }
+  </style>
+</head>
+<body data-shell-label="Model Replacements" data-shell-icon="sales">
+  <div class="wrap">
+    <div id="internal-shell-header"></div>
+
+    <div class="surface">
+      <h2>Model Replacements</h2>
+      <p class="section-note">
+        When a model is retired, point it at the model that took its place. The <a href="brand-sales.html">Brand Sales</a>
+        year-over-year compare then counts the retired model's sales on the new model's row, so last year's
+        number sits beside this year's. One pointer per retired model. Several old models can point at the same
+        new one, and a chain (A to B, B to C) is followed to the end.
+      </p>
+
+      <div class="form">
+        <div>
+          <label class="f" for="oldModel">Retired model</label>
+          <div class="pick"><input type="text" id="oldModel" autocomplete="off" spellcheck="false" placeholder="Model, or the vendor's name for it" aria-describedby="oldKnown" /><div class="pop" id="oldPop" role="listbox" hidden></div></div>
+          <div class="known" id="oldKnown"></div>
+        </div>
+        <div class="arrow" aria-hidden="true">&rarr;</div>
+        <div>
+          <label class="f" for="newModel">Replaced by</label>
+          <div class="pick"><input type="text" id="newModel" autocomplete="off" spellcheck="false" placeholder="The model that took its place" aria-describedby="newKnown" /><div class="pop" id="newPop" role="listbox" hidden></div></div>
+          <div class="known" id="newKnown"></div>
+        </div>
+        <div>
+          <label class="f" for="note">Note (optional)</label>
+          <input type="text" id="note" maxlength="300" placeholder="e.g. same unit, new handle" />
+        </div>
+        <div class="go"><button type="button" id="saveBtn">Save</button><button type="button" class="quiet" id="clearBtn">Clear</button></div>
+      </div>
+      <div id="status" class="status" role="status"></div>
+    </div>
+
+    <div class="surface">
+      <h3>Replacements on file</h3>
+      <div class="bar">
+        <div class="grow"><label class="f" for="filter">Find</label><input type="search" id="filter" placeholder="Model, brand or note" /></div>
+        <span class="count" id="count"></span>
+        <button type="button" class="quiet" id="csvBtn">Export CSV</button>
+      </div>
+      <div class="scroll" id="listHost"><div class="empty">Loading…</div></div>
+    </div>
+
+    <div class="surface">
+      <h3>Models that look retired</h3>
+      <p class="section-note">
+        A worklist, not a verdict: models that sold in the twelve months ending a year ago, have sold nothing in the
+        twelve months since, and have no replacement recorded. Largest first. A model that simply stopped selling
+        needs no pointer.
+      </p>
+      <div class="bar">
+        <button type="button" class="quiet" id="candBtn">Find them</button>
+        <div class="grow" id="candFilterWrap" hidden><label class="f" for="candFilter">Narrow</label><input type="search" id="candFilter" placeholder="Model or brand" /></div>
+        <span class="count" id="candCount"></span>
+      </div>
+      <div class="scroll" id="candHost"></div>
+    </div>
+
+    <div id="internal-shell-footer"></div>
+  </div>
+
+  <script src="internal-shell.js"></script>
+  <script>
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const money = (n) => "$" + Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+    const keyOf = (v) => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+    function setStatus(text, kind) { const el = $("status"); el.className = "status" + (text ? " show " + (kind || "ok") : ""); el.textContent = text || ""; }
+    async function api(path, init) {
+      const r = await fetch(path, { credentials: "same-origin", ...(init || {}) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(j.error || "Request failed."), { body: j, status: r.status });
+      return j;
+    }
+    const post = (body) => api("/api/model-replacements", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const about = (x) => [x.brand, x.description].filter(Boolean).join(" · ");
+    const altBox = (name) => name ? `<span class="alt" title="Equivalent / vendor name">${esc(name)}</span>` : "";
+    let rows = [], cands = null, confirming = "";
+
+    // ---- a model box with suggestions; picking one fills the box and the line under it
+    function picker(inputId, popId, knownId) {
+      const input = $(inputId), pop = $(popId), known = $(knownId);
+      let list = [], at = -1, timer = 0, seq = 0, chosen = null;
+      const close = () => { pop.hidden = true; at = -1; input.setAttribute("aria-expanded", "false"); };
+      const paint = () => {
+        pop.innerHTML = list.map((x, i) => `<button type="button" role="option" data-i="${i}" aria-selected="${i === at}"><span class="m">${esc(x.model)}</span>${altBox(x.vendorName)}<span class="d">${esc(about(x) || "No description on file")}</span></button>`).join("");
+        pop.hidden = !list.length; input.setAttribute("aria-expanded", String(!!list.length));
+      };
+      const say = (x) => {
+        chosen = x || null;
+        if (!input.value.trim()) { known.className = "known"; known.textContent = ""; return; }
+        if (x) { known.className = "known"; known.innerHTML = `<b>${esc(x.model)}</b>${altBox(x.vendorName)} ${esc(about(x))}`; }
+        else { known.className = "known new"; known.textContent = "Not found in the catalog yet. It will be saved as typed."; }
+      };
+      const pick = (x) => { input.value = x.model; say(x); close(); };
+      const look = async () => {
+        const q = input.value.trim(), mine = ++seq;
+        if (keyOf(q).length < 2) { list = []; close(); chosen = null; known.className = "known"; known.textContent = ""; return; }
+        try {
+          const j = await api("/api/model-replacements/search?q=" + encodeURIComponent(q));
+          if (mine !== seq) return;
+          list = j.results || [];
+          const exact = list.find((x) => keyOf(x.model) === keyOf(q)) || (list.length === 1 && keyOf(list[0].vendorName) === keyOf(q) ? list[0] : null);
+          if (exact || !list.length) say(exact); else { chosen = null; known.className = "known"; known.textContent = ""; } // still typing: the list is the answer
+          if (document.activeElement === input) { at = -1; paint(); } else close();
+        } catch { if (mine === seq) close(); }
+      };
+      input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(look, 220); });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown" && list.length) { e.preventDefault(); at = Math.min(list.length - 1, at + 1); paint(); }
+        else if (e.key === "ArrowUp" && list.length) { e.preventDefault(); at = Math.max(0, at - 1); paint(); }
+        else if (e.key === "Enter") { if (!pop.hidden && at >= 0) { e.preventDefault(); pick(list[at]); } else if (inputId === "newModel" || inputId === "note") { e.preventDefault(); save(); } }
+        else if (e.key === "Escape") close();
+      });
+      input.addEventListener("blur", () => setTimeout(close, 160));
+      pop.addEventListener("mousedown", (e) => e.preventDefault()); // keep the box focused while a suggestion is clicked
+      pop.addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) pick(list[Number(b.dataset.i)]); });
+      return { set: (model) => { input.value = model || ""; clearTimeout(timer); look(); }, clear: () => { input.value = ""; list = []; close(); known.className = "known"; known.textContent = ""; }, focus: () => input.focus() };
+    }
+    const oldPick = picker("oldModel", "oldPop", "oldKnown"), newPick = picker("newModel", "newPop", "newKnown");
+
+    // ---- the list
+    function cell(model, x, extra) {
+      return `<span class="m">${esc(model)}</span>${altBox(x.vendorName)}${x.onFile ? "" : '<span class="tag" title="Neither ePASS nor NetSuite has this model yet">not on file</span>'}<span class="d">${esc(about(x))}</span>${extra || ""}`;
+    }
+    function renderList() {
+      const q = $("filter").value.trim().toLowerCase(), qk = keyOf(q);
+      const shown = rows.filter((r) => !q || [r.oldModel, r.newModel, r.old.brand, r.new.brand, r.old.description, r.new.description, r.old.vendorName, r.new.vendorName, r.note, r.endsAt].some((v) => String(v || "").toLowerCase().includes(q) || (qk && keyOf(v).includes(qk))));
+      $("count").textContent = rows.length ? (shown.length === rows.length ? `${rows.length} on file` : `${shown.length} of ${rows.length}`) : "";
+      $("csvBtn").hidden = !rows.length;
+      if (!rows.length) { $("listHost").innerHTML = '<div class="empty">No replacements recorded yet. Add the first one above, or start from the list below.</div>'; return; }
+      if (!shown.length) { $("listHost").innerHTML = '<div class="empty">Nothing on file matches that.</div>'; return; }
+      $("listHost").innerHTML = `<table>
+        <thead><tr><th>Retired model</th><th></th><th>Replaced by</th><th>Note</th><th>Changed</th><th></th></tr></thead>
+        <tbody>${shown.map((r) => `
+          <tr data-old="${esc(r.oldModel)}">
+            <td>${cell(r.oldModel, r.old)}</td>
+            <td class="to" aria-hidden="true">&rarr;</td>
+            <td>${cell(r.newModel, r.new, r.endsAt ? `<span class="d">which was itself replaced; counted with <b>${esc(r.endsAt)}</b></span>` : "")}</td>
+            <td>${esc(r.note)}</td>
+            <td><span class="d" style="margin:0">${esc(String(r.updatedAt || "").slice(0, 10))}${r.updatedBy ? "<br>" + esc(r.updatedBy.replace(/@.*/, "")) : ""}</span></td>
+            <td class="acts">${confirming === r.oldModel
+              ? `<span class="mut">Remove?</span> <button type="button" class="link danger" data-act="yes">Yes, remove</button><button type="button" class="link" data-act="no">Keep</button>`
+              : `<button type="button" class="link" data-act="edit">Change</button><button type="button" class="link danger" data-act="ask">Remove</button>`}</td>
+          </tr>`).join("")}
+        </tbody></table>`;
+    }
+    $("listHost").addEventListener("click", async (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      const old = b.closest("tr").dataset.old, r = rows.find((x) => x.oldModel === old); if (!r) return;
+      const act = b.dataset.act;
+      if (act === "edit") { oldPick.set(r.oldModel); newPick.set(r.newModel); $("note").value = r.note || ""; setStatus(""); window.scrollTo({ top: 0, behavior: "smooth" }); newPick.focus(); return; }
+      if (act === "ask") { confirming = old; renderList(); return; }
+      if (act === "no") { confirming = ""; renderList(); return; }
+      if (act === "yes") {
+        try { const j = await post({ op: "remove", oldModel: old }); rows = j.rows || []; confirming = ""; renderList(); setStatus(`Removed: ${j.removed.oldModel} no longer points at ${j.removed.newModel}.`, "ok"); if (cands) loadCandidates(); }
+        catch (err) { setStatus(err.message, "error"); }
+      }
+    });
+    $("filter").addEventListener("input", renderList);
+
+    // ---- save
+    async function save() {
+      const oldModel = $("oldModel").value.trim(), newModel = $("newModel").value.trim();
+      if (!oldModel) { setStatus("Enter the model that was replaced.", "error"); oldPick.focus(); return; }
+      if (!newModel) { setStatus("Enter the model that replaced it.", "error"); newPick.focus(); return; }
+      $("saveBtn").disabled = true;
+      try {
+        const j = await post({ op: "set", oldModel, newModel, note: $("note").value });
+        rows = j.rows || []; confirming = ""; renderList();
+        const s = j.saved, notOnFile = [!s.oldOnFile && s.oldModel, !s.newOnFile && s.newModel].filter(Boolean);
+        setStatus(`Saved: ${s.oldModel} is replaced by ${s.newModel}.${s.replaced ? ` (It pointed at ${s.replaced} before.)` : ""}${notOnFile.length ? ` ${notOnFile.join(" and ")} ${notOnFile.length > 1 ? "are" : "is"} not in the catalog yet, so check the spelling.` : ""}`, "ok");
+        oldPick.clear(); newPick.clear(); $("note").value = "";
+        if (cands) { cands = cands.filter((c) => keyOf(c.model) !== keyOf(s.oldModel)); renderCandidates(); }
+      } catch (err) { setStatus(err.message, "error"); }
+      finally { $("saveBtn").disabled = false; }
+    }
+    $("saveBtn").addEventListener("click", save);
+    $("note").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+    $("clearBtn").addEventListener("click", () => { oldPick.clear(); newPick.clear(); $("note").value = ""; setStatus(""); });
+
+    $("csvBtn").addEventListener("click", () => {
+      const q = (v) => '"' + String(v ?? "").replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"';
+      const lines = [["Retired model", "Retired vendor name", "Brand", "Retired description", "Replaced by", "Replacement vendor name", "Replacement description", "Counted with", "Note", "Changed", "Changed by"].map(q).join(",")];
+      rows.forEach((r) => lines.push([r.oldModel, r.old.vendorName, r.old.brand || r.new.brand, r.old.description, r.newModel, r.new.vendorName, r.new.description, r.endsAt || r.newModel, r.note, String(r.updatedAt || "").slice(0, 10), r.updatedBy].map(q).join(",")));
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" }));
+      a.download = "model-replacements.csv"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+
+    // ---- the worklist
+    function renderCandidates() {
+      if (!cands) return;
+      const q = $("candFilter").value.trim().toLowerCase(), qk = keyOf(q);
+      const shown = cands.filter((c) => !q || [c.model, c.brand, c.description, c.vendorName].some((v) => String(v || "").toLowerCase().includes(q) || (qk && keyOf(v).includes(qk))));
+      $("candCount").textContent = cands.length ? (shown.length === cands.length ? `${cands.length} shown` : `${shown.length} of ${cands.length}`) : "";
+      if (!cands.length) { $("candHost").innerHTML = '<div class="empty">Nothing looks retired: every model sold in that earlier year has sold since, or already has a replacement.</div>'; return; }
+      $("candHost").innerHTML = `<table>
+        <thead><tr><th>Model</th><th>Brand</th><th class="num">Units that year</th><th class="num">Revenue that year</th><th></th></tr></thead>
+        <tbody>${shown.map((c) => `
+          <tr><td><span class="m">${esc(c.model)}</span>${altBox(c.vendorName)}<span class="d">${esc(c.description)}</span></td><td>${esc(c.brand)}</td><td class="num">${Number(c.units || 0).toLocaleString("en-US")}</td><td class="num">${money(c.revenue)}</td>
+          <td class="acts"><button type="button" class="link" data-model="${esc(c.model)}">Point it at a replacement</button></td></tr>`).join("")}
+        </tbody></table>`;
+    }
+    async function loadCandidates() {
+      $("candBtn").disabled = true; $("candBtn").textContent = "Looking…";
+      try {
+        const j = await api("/api/model-replacements/candidates");
+        cands = j.rows || [];
+        $("candFilterWrap").hidden = !cands.length;
+        renderCandidates();
+        const partial = j.coverage?.from && j.priorFrom < j.coverage.from;
+        $("candCount").textContent += `${cands.length ? " · " : ""}sold ${j.priorFrom} to ${j.priorTo}, nothing since${j.total > cands.length ? ` · the ${cands.length} largest of ${j.total}` : ""}${partial ? ` · sales history on file starts ${j.coverage.from}, so the earlier year is partial` : ""}`;
+        $("candBtn").textContent = "Refresh";
+      } catch (err) { $("candHost").innerHTML = `<div class="empty">${esc(err.message)}</div>`; $("candBtn").textContent = "Find them"; }
+      finally { $("candBtn").disabled = false; }
+    }
+    $("candBtn").addEventListener("click", loadCandidates);
+    $("candFilter").addEventListener("input", renderCandidates);
+    $("candHost").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-model]"); if (!b) return;
+      oldPick.set(b.dataset.model); newPick.clear(); $("note").value = ""; setStatus("");
+      window.scrollTo({ top: 0, behavior: "smooth" }); newPick.focus();
+    });
+
+    // ---- open
+    (async () => {
+      try { const j = await api("/api/model-replacements"); rows = j.rows || []; renderList(); }
+      catch (err) { $("listHost").innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+      const want = new URLSearchParams(location.search).get("old");
+      if (want) { oldPick.set(want.slice(0, 80)); const r = rows.find((x) => keyOf(x.oldModel) === keyOf(want)); if (r) { newPick.set(r.newModel); $("note").value = r.note || ""; } newPick.focus(); }
+    })();
+  })();
+  </script>
+</body>
+</html>

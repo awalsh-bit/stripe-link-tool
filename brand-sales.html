@@ -65,6 +65,24 @@
     .warn-chip { display: inline-block; border-radius: 999px; font-size: 10.5px; font-weight: 700; padding: 3px 10px; background: #fef3c7; color: #92400e; }
     .empty { text-align: center; color: var(--muted); padding: 34px 10px; font-size: 13.5px; }
     .m-link { color: var(--primary); cursor: pointer; text-decoration: underline dotted; }
+    /* The vendor's other name or number for the model (Miele's model name,
+       the Sub-Zero Group item number) - beside the model, never instead of it. */
+    .m-alt { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--border); border-radius: 6px; font-size: 11.5px; font-weight: 600; color: var(--text); line-height: 1.55; vertical-align: 1px; max-width: 100%; }
+    .drawer-head h3 .m-alt { font-size: 12.5px; vertical-align: 2px; }
+    /* Model Replacements: what a row was counted with (YoY), where a retired model points, and the strip in
+       the units drawer that sets the pointer. */
+    .m-rep { color: var(--muted); font-size: 11.5px; margin-top: 2px; line-height: 1.5; }
+    .m-rep .m-alt { margin-left: 5px; font-size: 10.5px; }
+    .rep-strip { border: 1px dashed var(--border); border-radius: 12px; padding: 10px 12px; margin: 0 0 14px; font-size: 13px; line-height: 1.55; }
+    .rep-strip .rep-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+    .rep-strip .rep-row[hidden] { display: none; }
+    .rep-strip input { flex: 1 1 150px; min-width: 0; border: 1.5px solid var(--border); border-radius: 10px; padding: 7px 10px; font-size: 13px; font-family: inherit; }
+    .rep-strip button.action { padding: 7px 12px; font-size: 12.5px; }
+    .rep-strip .rep-link { border: 0; background: none; padding: 0; color: var(--primary); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+    .rep-strip .rep-msg { margin-top: 6px; font-size: 12.5px; font-weight: 600; }
+    .rep-strip .rep-msg.bad { color: #b91c1c; }
+    .rep-strip .rep-foot { margin-top: 6px; font-size: 12px; color: var(--muted); }
+    .rep-strip a { color: var(--primary); }
     .sub-chip { display: inline-block; border-radius: 999px; font-size: 10px; font-weight: 700; padding: 2px 7px; margin-left: 6px; background: #fee2e2; color: #991b1b; vertical-align: 1px; }
     .sub-chip.soft { background: #eef2ff; color: #3730a3; }
     th.wcol, td.wcol { background: rgba(37, 99, 235, 0.06); }
@@ -91,7 +109,7 @@
     .drawer-body { flex: 1; overflow: auto; padding: 12px 18px 24px; }
     .drawer-body table { font-size: 12.5px; }
     .drawer-body td { padding: 7px 8px; }
-    .x-btn { border: 1px solid var(--border); background: #fff; border-radius: 10px; padding: 7px 12px; cursor: pointer; font-family: inherit; font-size: 13px; }
+    .x-btn { border: 1px solid var(--border); background: var(--surface, #fff); color: var(--text); border-radius: 10px; padding: 7px 12px; cursor: pointer; font-family: inherit; font-size: 13px; }
     /* The brand table scrolls inside its card instead of stretching the page
        (Andrew 10/22: on a phone the whole page went wider than the screen). */
     #tableHost { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -118,6 +136,7 @@
       tr.model-row .m-desc { white-space: normal; }
       .brand-name { flex-wrap: wrap; gap: 4px 6px; }
       .sub-chip { margin-left: 0; }
+      .m-alt { margin: 2px 0 0; display: table; }
       .brand-name .sub-chip[title="Supplier"] { display: none; } /* the supplier filter says it already */
       .chg { min-width: 0; }
     }
@@ -137,7 +156,11 @@
         <strong>Delivered</strong> = units on tickets finished in the window, with revenue net of linked ePASS
         discounts, the unit's own cost and the margin. Brands come from the ePASS Model master; returned units
         are shown apart and left out of both counts. Click a brand for its models, and a model for the units
-        behind it (delivered serials and open, undelivered lines). Anything the master hasn't covered lands in
+        behind it (delivered serials and open, undelivered lines). Where the vendor knows an item by another
+        name or number &mdash; Miele's model name, the Sub-Zero Group item number &mdash; it shows in a box
+        beside the model. In the two year-over-year views a retired model is counted on the row of the model that
+        replaced it; set those pointers from a model's units drawer or on
+        <a href="model-replacements.html" style="color: var(--primary);">Model Replacements</a>. Anything the master hasn't covered lands in
         its own bucket at the bottom so nothing quietly disappears.
       </p>
 
@@ -199,6 +222,15 @@
       }
       let data = null;
       let expanded = new Set();
+      // Equivalent / vendor name: NetSuite's Display Name, else the SKU field
+      // on the ePASS model - only sent when it differs from the model.
+      const ALT_SOURCE = { netsuite: "from NetSuite's Display Name", epass: "from the SKU field on the ePASS model" };
+      const altTag = (m) => m && m.vendorName ? `<span class="m-alt" title="Equivalent / vendor name${ALT_SOURCE[m.vendorNameSource] ? " — " + ALT_SOURCE[m.vendorNameSource] : ""}">${esc(m.vendorName)}</span>` : "";
+      // YoY: what this row was counted with; or, when the replacement is another brand's, where it points.
+      const repLine = (m) => m.replaces && m.replaces.length
+        ? `<div class="m-rep">Includes ${m.replaces.map((x) => `<span class="m-link" data-model="${esc(x.model)}" title="Show the units behind ${esc(x.model)} (current window)">${esc(x.model)}</span>${altTag(x)} (${num(x.prior.written)} prior, ${num(x.now.written)} now)`).join(" and ")}, which it replaced</div>`
+        : m.replacedBy ? `<div class="m-rep">Replaced by ${esc(m.replacedBy)}${m.replacedByBrand ? `, which is filed under ${esc(m.replacedByBrand)}, so it keeps its own row` : ""}</div>` : "";
+      const findModel = (model) => { for (const b of data?.brands || []) { const m = (b.models || []).find((x) => x.model === model); if (m) return m; } return null; };
 
       function render() {
         if (!data) return;
@@ -252,7 +284,7 @@
               </tr>
               ${b.models.map((m) => `
               <tr class="model-row ${open ? "show" : ""}" data-parent="${esc(b.brand)}">
-                <td><span class="m-link" data-model="${esc(m.model)}" title="Show the units behind this model">${esc(m.model)}</span>${m.returned ? `<span class="sub-chip">${num(m.returned)} returned</span>` : ""}${m.unpriced ? `<span class="sub-chip soft">${num(m.unpriced)} unpriced</span>` : ""}<div class="m-desc">${esc(m.description || "")}${m.discount ? ` · ${money(-m.discount)} discounts netted` : ""}</div></td>
+                <td><span class="m-link" data-model="${esc(m.model)}" title="Show the units behind this model">${esc(m.model)}</span>${altTag(m)}${m.returned ? `<span class="sub-chip">${num(m.returned)} returned</span>` : ""}${m.unpriced ? `<span class="sub-chip soft">${num(m.unpriced)} unpriced</span>` : ""}<div class="m-desc">${esc(m.description || "")}${m.discount ? ` · ${money(-m.discount)} discounts netted` : ""}${m.replacedBy ? ` · replaced by ${esc(m.replacedBy)}` : ""}</div></td>
                 <td class="hide-sm"></td>
                 <td class="num wcol">${num(m.written)}${m.writtenOpen ? `<span class="open-n">(${num(m.writtenOpen)} open)</span>` : ""}</td>
                 <td class="num dcol">${num(m.units)}</td>
@@ -305,15 +337,15 @@
         const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
         if (data.view === "yoy") {
           const U = data.basis === "delivered" ? "Delivered" : "Written";
-          const lines = [["Brand", "Supplier", "Model", "Description", `${U} now`, `${U} prior`, "Δ units", "Revenue now", "Revenue prior", "Δ revenue", "Δ revenue %", "Margin now", "Margin prior", "Δ margin", "GM % now", "GM % prior", "Share now %", "Share prior %"].map(q).join(",")];
-          const row = (b, m) => [b.brand, (b.supplier || "").replace(/^\d{4}\s+/, ""), m ? m.model : "", m ? m.description : "", (m || b).now.written, (m || b).prior.written, (m || b).deltaUnits, (m || b).now.revenue, (m || b).prior.revenue, (m || b).deltaRevenue, (m || b).deltaRevenuePct ?? "", (m || b).now.margin, (m || b).prior.margin, (m || b).deltaMargin, (m || b).now.gm ?? "", (m || b).prior.gm ?? "", m ? "" : b.shareNow, m ? "" : b.sharePrior].map(q).join(",");
+          const lines = [["Brand", "Supplier", "Model", "Vendor name", "Description", `${U} now`, `${U} prior`, "Δ units", "Revenue now", "Revenue prior", "Δ revenue", "Δ revenue %", "Margin now", "Margin prior", "Δ margin", "GM % now", "GM % prior", "Share now %", "Share prior %", "Includes replaced models"].map(q).join(",")];
+          const row = (b, m) => [b.brand, (b.supplier || "").replace(/^\d{4}\s+/, ""), m ? m.model : "", m ? (m.vendorName || "") : "", m ? m.description : "", (m || b).now.written, (m || b).prior.written, (m || b).deltaUnits, (m || b).now.revenue, (m || b).prior.revenue, (m || b).deltaRevenue, (m || b).deltaRevenuePct ?? "", (m || b).now.margin, (m || b).prior.margin, (m || b).deltaMargin, (m || b).now.gm ?? "", (m || b).prior.gm ?? "", m ? "" : b.shareNow, m ? "" : b.sharePrior, m && m.replaces ? m.replaces.map((x) => x.model).join("; ") : ""].map(q).join(",");
           data.brands.forEach((b) => { lines.push(row(b)); b.models.forEach((m) => lines.push(row(b, m))); });
           const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
           a.download = `brand-sales-yoy-${data.basis === "delivered" ? "delivered" : "written"}-${data.from}-to-${data.to}.csv`; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
           return;
         }
-        const lines = [["Brand", "Model", "Description", "Written", "Written (finished)", "Written (open)", "Written orders", "Written revenue", "Delivered", "Returned", "Delivered orders", "List revenue", "Discounts", "Revenue", "Cost", "Margin", "GM %", "$ / unit"].map(q).join(",")];
-        const row = (brand, model, desc, x) => [brand, model, desc, x.written, x.writtenFinished, x.writtenOpen, x.writtenOrders, x.writtenRevenue, x.units, x.returned, x.orders, x.listRevenue, x.discount, x.revenue, x.cost, x.margin, pct(x.margin, x.revenue), x.units ? (x.revenue / x.units).toFixed(2) : ""].map(q).join(",");
+        const lines = [["Brand", "Model", "Vendor name", "Description", "Written", "Written (finished)", "Written (open)", "Written orders", "Written revenue", "Delivered", "Returned", "Delivered orders", "List revenue", "Discounts", "Revenue", "Cost", "Margin", "GM %", "$ / unit"].map(q).join(",")];
+        const row = (brand, model, desc, x) => [brand, model, model ? (x.vendorName || "") : "", desc, x.written, x.writtenFinished, x.writtenOpen, x.writtenOrders, x.writtenRevenue, x.units, x.returned, x.orders, x.listRevenue, x.discount, x.revenue, x.cost, x.margin, pct(x.margin, x.revenue), x.units ? (x.revenue / x.units).toFixed(2) : ""].map(q).join(",");
         data.brands.forEach((b) => {
           lines.push(row(b.brand, "", "ALL MODELS", b));
           b.models.forEach((m) => lines.push(row(b.brand, m.model, m.description || "", m)));
@@ -352,7 +384,9 @@
       $("brandFilter").addEventListener("change", () => { if ($("brandFilter").value) $("supplierFilter").value = ""; });
       $("supplierFilter").addEventListener("change", () => { if ($("supplierFilter").value) $("brandFilter").value = ""; });
 
+      let lastParams = null, repChanged = false;
       async function load(params) {
+        lastParams = params || {};
         $("tableHost").innerHTML = '<div class="empty">Running…</div>';
         $("runBtn").disabled = true;
         try {
@@ -371,6 +405,7 @@
           $("coverageLine").textContent = body.coverage?.from
             ? `Delivered units on file: ${body.coverage.from} → ${body.coverage.to}${body.coverage.startFrom ? `; written from ${body.coverage.startFrom}` : ""} (ePASS finished-orders feed, hourly${fed}; open book ${num(body.coverage.openLines || 0)} lines). Run the pull with -FinishedSince to backfill earlier history.`
             : "No sold units on file yet — the next hourly ePASS finished-orders pull fills this in (or run the pull with -FinishedSince to backfill).";
+          if (body.view === "yoy" && body.replaced) $("coverageLine").textContent += ` ${num(body.replaced)} retired model${body.replaced === 1 ? " is" : "s are"} counted with ${body.replaced === 1 ? "its replacement" : "their replacements"}.`;
           render();
         } catch (err) {
           $("tableHost").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
@@ -443,7 +478,7 @@
               </tr>
               ${open ? b.models.map((m) => `
               <tr class="model-row show">
-                <td colspan="2"><span class="m-link" data-model="${esc(m.model)}" title="Show the units behind this model (current window)">${esc(m.model)}</span><div class="m-desc">${esc(m.description || "")}</div></td>
+                <td colspan="2"><span class="m-link" data-model="${esc(m.model)}" title="Show the units behind this model (current window)">${esc(m.model)}</span>${altTag(m)}<div class="m-desc">${esc(m.description || "")}</div>${repLine(m)}</td>
                 ${rowCells(m, true)}
               </tr>`).join("") : ""}`;
             }).join("")}
@@ -455,7 +490,7 @@
       // One model's units: invoice, serial, price, discount, cost, margin.
       async function openModel(model) {
         if (!model || !data) return;
-        $("drawerTitle").textContent = model;
+        $("drawerTitle").innerHTML = esc(model) + altTag(findModel(model));
         $("drawerSub").textContent = `${data.from} → ${data.to}${data.department ? " · " + data.department : ""}`;
         $("drawerBody").innerHTML = '<div class="empty">Loading…</div>';
         $("drawer").classList.add("show"); $("drawerBack").classList.add("show");
@@ -466,11 +501,12 @@
           if (!res.ok) throw new Error(body.error || "Unable to load the units.");
           const units = body.units || [];
           const open = body.open || [];
-          if (!units.length && !open.length) { $("drawerBody").innerHTML = '<div class="empty">No units in this window.</div>'; return; }
+          const strip = repStrip(model, body.replacement || {});
+          if (!units.length && !open.length) { $("drawerBody").innerHTML = strip + '<div class="empty">No units in this window.</div>'; return; }
           const live = units.filter((u) => !u.returned);
           const tot = live.reduce((a, u) => ({ net: a.net + u.net, cost: a.cost + u.unitCost }), { net: 0, cost: 0 });
           const openQty = open.reduce((a, o) => a + o.qty, 0);
-          $("drawerBody").innerHTML = `
+          $("drawerBody").innerHTML = `${strip}
             ${open.length ? `
             <h4 style="margin:6px 0 4px; font-size:13px;">Written, not yet delivered <span class="sub-chip soft">${num(openQty)} on ${num(open.length)} open ticket${open.length === 1 ? "" : "s"}</span></h4>
             <table style="margin-bottom:16px;">
@@ -503,7 +539,49 @@
           $("drawerBody").innerHTML = `<div class="empty">${esc(err.message)}</div>`;
         }
       }
-      function closeDrawer() { $("drawer").classList.remove("show"); $("drawerBack").classList.remove("show"); }
+      // The pointer for this model (Model Replacements): shown, set, changed or removed without leaving the report.
+      function repStrip(model, rp) {
+        const by = rp.replacedBy;
+        return `<div class="rep-strip" data-model="${esc(model)}">
+          ${rp.replaces && rp.replaces.length ? `<div>Replaces <b>${rp.replaces.map(esc).join("</b>, <b>")}</b>. In the year-over-year views ${rp.replaces.length === 1 ? "its" : "their"} sales are counted on this model's row.</div>` : ""}
+          ${by ? `<div>Replaced by <b>${esc(by.model)}</b>${rp.endsAt ? ` (itself replaced; counted with <b>${esc(rp.endsAt)}</b>)` : ""}${by.note ? ` &mdash; ${esc(by.note)}` : ""}. <button type="button" class="rep-link" data-rep="edit">Change</button> &middot; <button type="button" class="rep-link" data-rep="remove">Remove</button></div>`
+            : `<div>Retired? <button type="button" class="rep-link" data-rep="edit">Point it at the model that replaced it</button> and the year-over-year views will count its sales there.</div>`}
+          <div class="rep-row" hidden>
+            <input type="text" class="rep-new" autocomplete="off" spellcheck="false" placeholder="Replaced by (model)" aria-label="Replaced by (model)" value="${by ? esc(by.model) : ""}" />
+            <input type="text" class="rep-note" maxlength="300" placeholder="Note (optional)" aria-label="Note (optional)" value="${by ? esc(by.note || "") : ""}" />
+            <button type="button" class="action" data-rep="save">Save</button><button type="button" class="action secondary" data-rep="cancel">Cancel</button>
+          </div>
+          <div class="rep-msg" role="status"></div>
+          <div class="rep-foot"><a href="model-replacements.html?old=${encodeURIComponent(model)}">All model replacements</a></div>
+        </div>`;
+      }
+      $("drawerBody").addEventListener("click", async (ev) => {
+        const b = ev.target.closest("[data-rep]"); if (!b) return;
+        const strip = b.closest(".rep-strip"), model = strip.dataset.model, row = strip.querySelector(".rep-row"), msg = strip.querySelector(".rep-msg");
+        const act = b.dataset.rep;
+        if (act === "edit") { row.hidden = false; msg.textContent = ""; strip.querySelector(".rep-new").focus(); return; }
+        if (act === "cancel") { row.hidden = true; msg.textContent = ""; return; }
+        const body = act === "remove" ? { op: "remove", oldModel: model } : { op: "set", oldModel: model, newModel: strip.querySelector(".rep-new").value.trim(), note: strip.querySelector(".rep-note").value };
+        if (act === "save" && !body.newModel) { msg.className = "rep-msg bad"; msg.textContent = "Enter the model that replaced it."; return; }
+        b.disabled = true;
+        try {
+          const res = await fetch("/api/model-replacements", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+          const j = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(j.error || "Unable to save.");
+          repChanged = true;
+          const said = act === "remove" ? `Removed. ${j.removed.oldModel} no longer points at ${j.removed.newModel}.` : `Saved: ${j.saved.oldModel} is replaced by ${j.saved.newModel}.${j.saved.newOnFile ? "" : ` ${j.saved.newModel} is not in the catalog yet, so check the spelling.`}`;
+          const fresh = await fetch("/api/brand-sales/model?" + new URLSearchParams({ model, from: data.from, to: data.to, department: data.department || "" }), { credentials: "same-origin" }).then((r) => r.json()).catch(() => null);
+          const holder = document.createElement("div"); holder.innerHTML = repStrip(model, (fresh && fresh.replacement) || {});
+          strip.replaceWith(holder.firstElementChild);
+          const m2 = $("drawerBody").querySelector(".rep-strip .rep-msg"); m2.className = "rep-msg"; m2.textContent = said + " The report refreshes when you close this.";
+        } catch (err) { msg.className = "rep-msg bad"; msg.textContent = err.message; b.disabled = false; }
+      });
+      $("drawerBody").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.closest(".rep-row")) { ev.preventDefault(); ev.target.closest(".rep-strip").querySelector('[data-rep="save"]').click(); } });
+      function closeDrawer() {
+        const open = $("drawer").classList.contains("show");
+        $("drawer").classList.remove("show"); $("drawerBack").classList.remove("show");
+        if (open && repChanged && lastParams) { repChanged = false; const keep = new Set(expanded); load(lastParams).then(() => { expanded = keep; render(); }); }
+      }
       $("drawerClose").addEventListener("click", closeDrawer);
       $("drawerBack").addEventListener("click", closeDrawer);
       document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });

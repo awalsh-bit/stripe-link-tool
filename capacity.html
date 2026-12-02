@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wilson AC & Appliance - Capacity</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="internal-shell.css" />
+  <style>
+    /* Capacity (Andrew 12/2): how much more delivery and install work each day can take, in crew time and in
+       truck space, overall and for each skillset. "Time, crew skillset, and vehicle are the parameters."
+       The math is lib/capacity-engine.js; see docs/dispatch/capacity-engine.md. No route board here.
+       Points always means the size of a box: 1 point = 1% of a 53-foot trailer.
+       Colour: brand colour only from the shell's --primary variables; every neutral is var(--name, light) so the
+       dark scheme can supply its own. The four states (open, tight, full, over) always carry a word and a mark,
+       never colour alone. */
+    :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc;
+      --st-tight: #fbb315; --st-full: #f18a59; --st-over: #dc3c3d;
+      --pill-open-bg: #dcfce7; --pill-open-ink: #166534; --pill-tight-bg: #fef3c7; --pill-tight-ink: #92400e; --pill-full-bg: #ffedd5; --pill-full-ink: #9a3412; --pill-over-bg: #fee2e2; --pill-over-ink: #991b1b; --pill-off-bg: #eef2f7; --pill-off-ink: #475569;
+      --track-tight: #fdecc0; --track-full: #fbdccc; --track-over: #f6caca; }
+    html[data-theme="dark"] { --soft-2: #1e293b; --hair: #273246; --row-hover: #16213a; --warn-bg: #3b2f0a; --warn-ink: #fcd34d; --pop: #0f172a; --cell: #111b2e; --cell-off: #0d1524;
+      --pill-open-bg: #0f3a22; --pill-open-ink: #86efac; --pill-tight-bg: #3b2f0a; --pill-tight-ink: #fcd34d; --pill-full-bg: #43210f; --pill-full-ink: #fdba74; --pill-over-bg: #4c1414; --pill-over-ink: #fca5a5; --pill-off-bg: #1e293b; --pill-off-ink: #cbd5e1;
+      --track-tight: #4a3a0c; --track-full: #4d2a17; --track-over: #501a1a; --track-open: #1e3a2a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--primary-tint) 0%, var(--bg) 100%); color: var(--text); font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 24px; }
+    button, input, select, textarea { font-family: inherit; }
+    [hidden] { display: none !important; }
+    .wrap { max-width: 1320px; margin: 0 auto; }
+    .surface { background: var(--surface, #fff); border-radius: 18px; padding: 22px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); margin-bottom: 16px; }
+    h2 { margin: 0 0 6px; font-size: 22px; } h3 { margin: 0 0 6px; font-size: 16px; } h4 { margin: 18px 0 8px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .section-note { margin: 0 0 12px; color: var(--muted); font-size: 14px; max-width: 92ch; line-height: 1.5; }
+    .mut { color: var(--muted); font-size: 13px; line-height: 1.45; }
+    button { border: none; border-radius: 10px; padding: 9px 14px; font-size: 13.5px; font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; min-height: 38px; }
+    button.quiet { background: var(--soft-2, #eef2f7); color: var(--text); } button.danger { background: #fee2e2; color: #991b1b; } button:disabled { opacity: .55; cursor: default; }
+    button.link { background: none; color: var(--primary); padding: 0; min-height: 0; font-size: 13px; text-decoration: underline; font-weight: 600; }
+    button.small { min-height: 32px; padding: 5px 11px; font-size: 12.5px; }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .cell:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .f { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    input[type="text"], input[type="search"], input[type="number"], input[type="time"], select, textarea { border: 1.5px solid var(--border); border-radius: 10px; padding: 8px 11px; font-size: 14px; background: var(--surface, #fff); color: var(--text); min-height: 38px; }
+    input[type="number"] { width: 110px; } textarea { width: 100%; min-height: 60px; }
+    input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--primary); }
+    .status { display: none; margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; line-height: 1.45; } .status.show { display: block; } .status.ok { background: #dcfce7; color: #166534; } .status.error { background: #fee2e2; color: #991b1b; }
+    a { color: var(--primary); }
+    .warn { background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; line-height: 1.5; margin-top: 10px; }
+    .warn a, .warn button.link { color: inherit; }
+    .asof { font-size: 13.5px; color: var(--muted); margin-top: 2px; } .asof b { color: var(--text); }
+    .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+    .tabs button { background: var(--soft-2, #eef2f7); color: var(--text); border-radius: 999px; padding: 8px 15px; font-weight: 600; }
+    .tabs button[aria-pressed="true"] { background: var(--primary); color: #fff; }
+    .bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 4px 0 12px; }
+    .bar .grow { flex: 1 1 200px; } .bar .range { font-weight: 700; font-size: 15px; align-self: center; }
+    .tag { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; background: var(--soft-2, #eef2f7); color: var(--ink-2, #475569); white-space: nowrap; }
+    html[data-theme="dark"] .tag { color: #cbd5e1; }
+    .tag.warnt { background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); }
+
+    /* the four states: a word and a mark, with colour as the third cue */
+    .state { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; background: var(--pill-off-bg); color: var(--pill-off-ink); }
+    .state::before { content: "○"; font-size: 10px; line-height: 1; }
+    .state.open { background: var(--pill-open-bg); color: var(--pill-open-ink); } .state.open::before { content: "●"; }
+    .state.tight { background: var(--pill-tight-bg); color: var(--pill-tight-ink); } .state.tight::before { content: "◐"; }
+    .state.full { background: var(--pill-full-bg); color: var(--pill-full-ink); } .state.full::before { content: "■"; }
+    .state.deficit { background: var(--pill-over-bg); color: var(--pill-over-ink); } .state.deficit::before { content: "▲"; }
+    .state.notruck { background: var(--pill-full-bg); color: var(--pill-full-ink); } .state.notruck::before { content: "□"; }
+    .state.closed::before { content: "–"; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+    /* a thin meter: what is taken of the day's crew time. The fill carries the state; the track is a lighter step of it. */
+    .meter { height: 8px; border-radius: 999px; background: var(--track-open, var(--primary-tint-2, #d7ead9)); overflow: hidden; }
+    .meter i { display: block; height: 100%; border-radius: 999px; background: var(--primary); min-width: 0; }
+    .meter.tight { background: var(--track-tight); } .meter.tight i { background: var(--st-tight); }
+    .meter.full { background: var(--track-full); } .meter.full i { background: var(--st-full); }
+    .meter.deficit { background: var(--track-over); } .meter.deficit i { background: var(--st-over); }
+    .meter.none, .meter.closed { background: var(--soft-2, #eef2f7); }
+
+    /* the calendar: a week a row */
+    .cal-head, .cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+    .cal-head div { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0 4px 6px; }
+    .cal-week { margin-bottom: 8px; }
+    .cell { display: flex; flex-direction: column; gap: 6px; text-align: left; background: var(--cell, #fff); color: var(--text); border: 1.5px solid var(--border); border-radius: 12px; padding: 9px 10px 10px; min-height: 118px; font-weight: 400; cursor: pointer; }
+    .cell:hover { border-color: var(--primary-soft, #8fc49a); }
+    .cell.today { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+    .cell.past, .cell.beyond { background: var(--cell-off, #f8fafc); color: var(--muted); cursor: default; } .cell.past:hover, .cell.beyond:hover { border-color: var(--border); }
+    .cell .top { display: flex; justify-content: space-between; align-items: center; gap: 6px; width: 100%; }
+    .cell .date { font-size: 13px; font-weight: 700; } .cell .date span { color: var(--muted); font-weight: 600; }
+    .cell .left { font-size: 17px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; } .cell .left small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 1px; }
+    .cell .meter { width: 100%; }
+    .cell .sub { font-size: 12px; color: var(--muted); line-height: 1.35; }
+    .cell .space { font-size: 12.5px; line-height: 1.3; font-variant-numeric: tabular-nums; } .cell .space b { font-weight: 700; }
+    .cell .space.limit { font-weight: 600; }
+    @media (max-width: 860px) {
+      body { padding: 14px; } .surface { padding: 16px; }
+      .cal-head { display: none; } .cal-week { grid-template-columns: 1fr; gap: 6px; margin-bottom: 14px; }
+      .cell { min-height: 0; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; align-items: center; }
+      .cell .top { grid-column: 1; grid-row: 1 / span 3; flex-direction: column; align-items: flex-start; }
+      .cell .left, .cell .meter, .cell .sub, .cell .space { grid-column: 2; } .cell .left { font-size: 15.5px; }
+    }
+
+    /* the day */
+    .overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: none; justify-content: flex-end; z-index: 60; }
+    .overlay.show { display: flex; }
+    .drawer { background: var(--surface, #fff); width: min(760px, 100%); height: 100%; overflow: auto; padding: 20px 22px 40px; box-shadow: -20px 0 60px rgba(0,0,0,.25); }
+    .drawer header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; position: sticky; top: -20px; background: var(--surface, #fff); padding: 20px 0 10px; margin-top: -20px; z-index: 2; }
+    .nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0 4px; }
+    .nums.five { grid-template-columns: repeat(5, minmax(0, 1fr)); } .nums small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+    @media (max-width: 700px) { .nums.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .types { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-width: 900px; }
+    .types label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; border: 1.5px solid var(--border); border-radius: 10px; padding: 4px 6px 4px 10px; }
+    .types input[type="number"] { width: 78px; min-height: 32px; padding: 4px 8px; margin-left: auto; }
+    .types button { min-height: 28px; width: 28px; padding: 0; border-radius: 50%; background: var(--soft-2, #eef2f7); color: var(--text); flex: none; }
+    td input.pts { width: 90px; min-height: 34px; padding: 4px 8px; } td select.pair { min-height: 34px; padding: 4px 8px; max-width: 220px; }
+    .nums div { border: 1.5px solid var(--border); border-radius: 12px; padding: 9px 12px; } .nums span { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); } .nums b { font-size: 17px; font-variant-numeric: tabular-nums; }
+    @media (max-width: 560px) { .nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .drawer { padding: 16px 14px 40px; } }
+    /* the trucks list: a table on a desk, one block a truck on a phone; a day's skillset table drops its two middle columns there */
+    table.trk { min-width: 760px; }
+    @media (max-width: 760px) {
+      #dayBody th.opt, #dayBody td.opt { display: none; }
+      table.trk { min-width: 0; display: block; } table.trk thead { display: none; } table.trk tbody { display: block; }
+      table.trk tr { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); }
+      table.trk td { display: block; border: 0; padding: 0; }
+      table.trk td:nth-child(1), table.trk td:nth-child(4) { grid-column: 1 / -1; }
+      table.trk td.seats:not(:empty)::before { content: "Seats "; color: var(--muted); font-size: 12.5px; }
+      table.trk td select.pair { width: 100%; max-width: none; }
+    }
+    table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--hair, #e7ebf2); vertical-align: top; }
+    th { font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+    td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .card { border: 1.5px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+    .card .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; align-items: baseline; }
+    .card .head b { font-size: 15px; }
+    .who { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .who span { font-size: 12.5px; border-radius: 999px; padding: 3px 10px; background: var(--soft-2, #eef2f7); } .who span.out { background: none; border: 1.5px dashed var(--border); color: var(--muted); }
+    .stop { border-top: 1px solid var(--hair, #e7ebf2); padding: 10px 0; } .stop:first-child { border-top: 0; }
+    .stop .line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; } .stop .line b { font-size: 14px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; align-items: end; }
+    .form-grid .wide { grid-column: 1 / -1; } .form-grid.top { align-items: start; }
+    .form-grid input[type="text"], .form-grid input[type="number"], .form-grid select, .form-grid input[type="time"] { width: 100%; }
+    .checks { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+    .checks label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; border: 1.5px solid var(--border); border-radius: 999px; padding: 4px 11px 4px 8px; cursor: pointer; min-height: 32px; }
+    .checks label:has(input:checked) { border-color: var(--primary); background: var(--primary-tint); }
+    html[data-theme="dark"] .checks label:has(input:checked) { background: var(--soft-2); }
+    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+    .inline-status { font-size: 13px; margin-top: 8px; line-height: 1.45; } .inline-status.error { color: #b91c1c; } html[data-theme="dark"] .inline-status.error { color: #fca5a5; }
+
+    /* find a date */
+    .find-grid { display: grid; grid-template-columns: minmax(0, 1fr) 40px minmax(0, 1.6fr); gap: 14px; align-items: start; }
+    .find-grid .or { align-self: center; text-align: center; color: var(--muted); font-size: 13px; font-weight: 700; }
+    @media (max-width: 900px) { .find-grid { grid-template-columns: 1fr; } }
+    .job { border: 1.5px solid var(--primary-soft, #8fc49a); border-radius: 14px; padding: 14px 16px; margin: 14px 0; }
+    .job .big { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .job .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; align-items: baseline; } .job .head b { font-size: 15.5px; }
+    tr.nofit td { color: var(--muted); } tr.holding td { background: var(--primary-wash, #f4f9f5); } html[data-theme="dark"] tr.holding td { background: var(--row-hover); }
+    .curve td, .curve th { padding: 5px 10px; }
+  </style>
+</head>
+<body data-shell-label="Capacity" data-shell-icon="delivery">
+  <div class="wrap">
+    <div id="internal-shell-header"></div>
+
+    <div class="surface">
+      <h2>Capacity</h2>
+      <p class="section-note">How much more delivery and install work each day can take: in crew time and in truck space, overall and for each skillset. Find room here, put that date on the order in ePASS, and the next pull counts it. A hold keeps the room in between and ends at midnight.</p>
+      <div class="asof" id="asOf"></div>
+      <div id="setupNote"></div>
+      <div id="status" class="status" role="status"></div>
+    </div>
+
+    <div class="surface">
+      <div class="tabs" role="group" aria-label="View">
+        <button type="button" data-tab="cal" aria-pressed="true">Calendar</button>
+        <button type="button" data-tab="find" aria-pressed="false">Find a date</button>
+        <button type="button" data-tab="crews" aria-pressed="false" data-manage hidden>Crews</button>
+        <button type="button" data-tab="trucks" aria-pressed="false" data-manage hidden>Trucks</button>
+        <button type="button" data-tab="people" aria-pressed="false" data-manage hidden>People</button>
+        <button type="button" data-tab="settings" aria-pressed="false" data-manage hidden>Settings</button>
+      </div>
+
+      <!-- calendar -->
+      <div id="tabCal">
+        <div class="bar">
+          <button type="button" class="quiet" id="calPrev" aria-label="Earlier weeks">‹ Earlier</button>
+          <button type="button" class="quiet" id="calToday">This week</button>
+          <button type="button" class="quiet" id="calNext" aria-label="Later weeks">Later ›</button>
+          <span class="range" id="calRange"></span>
+          <div class="grow"></div>
+          <div><label class="f" for="calSkill">Show room for</label><select id="calSkill"><option value="">All work</option></select></div>
+        </div>
+        <div class="legend" id="calLegend"></div>
+        <div class="cal-head"><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div></div>
+        <div id="calBody" class="mut">Working it out…</div>
+        <p class="mut" style="margin:12px 0 0; max-width:92ch;">Time is crew time on the route, not person-hours. Each booked stop counts its time on site plus an allowance for getting there. Truck space is in points: one point is 1% of a 53-foot trailer. There are no routes or load plans yet, so read these as what should fit, not a promise of an arrival time.</p>
+      </div>
+
+      <!-- find a date -->
+      <div id="tabFind" hidden>
+        <p class="section-note">Look an order up by its ePASS number, or describe the work, to see which days have room for it. Hold the day you choose, then put that date on the order in ePASS.</p>
+        <div class="find-grid">
+          <form id="findTicketForm" class="card" style="margin:0;">
+            <h3>An order in ePASS</h3>
+            <label class="f" for="findTicket">Order number</label>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;"><input type="text" id="findTicket" autocomplete="off" spellcheck="false" placeholder="R000123" style="flex:1 1 150px; min-width:0; text-transform:uppercase;"><button type="submit">Look up</button></div>
+            <p class="mut" style="margin:8px 0 0;">Its items, services and address come from the last pull; their minutes and points come from the item records.</p>
+          </form>
+          <div class="or">or</div>
+          <form id="findManualForm" class="card" style="margin:0;">
+            <h3>Work not in ePASS yet</h3>
+            <div class="form-grid">
+              <div><label class="f" for="findMinutes">Minutes on site</label><input type="number" id="findMinutes" min="5" max="720" step="1" inputmode="numeric" required></div>
+              <div><label class="f" for="findPoints">Points (truck space)</label><input type="number" id="findPoints" min="0" max="300" step="0.1" inputmode="decimal" placeholder="0"></div>
+              <div><label class="f" for="findZip">ZIP</label><input type="text" id="findZip" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+              <div><label class="f" for="findLabel">For (optional)</label><input type="text" id="findLabel" maxlength="80" autocomplete="off" placeholder="Customer or job"></div>
+              <div class="wide"><span class="f" id="findSkillsLabel">Skillsets it needs</span><div class="checks" id="findSkills" role="group" aria-labelledby="findSkillsLabel"></div></div>
+            </div>
+            <div class="row-actions"><button type="submit">Find dates</button></div>
+          </form>
+        </div>
+        <div id="findBody"></div>
+      </div>
+
+      <!-- crews -->
+      <div id="tabCrews" hidden>
+        <p class="section-note">A crew is the people who go out together. Its day is the hours they all work, inside the route window. A crew with fewer people in than it needs is not counted that day until someone is added for the day, on the calendar.</p>
+        <div id="crewsBody" class="mut">Loading…</div>
+      </div>
+
+      <!-- trucks -->
+      <div id="tabTrucks" hidden>
+        <p class="section-note">A truck is its own thing, paired with a crew: set it here or on the crew, and change it for one day from that day on the calendar. Its size is in points, where one point is 1% of a 53-foot trailer (about 38 cubic feet), so a 53-foot trailer is 100. The size is the vehicle's Capacity points in <a href="fleet.html">Fleet Management</a>; changing it here changes it there.</p>
+        <div id="trucksBody" class="mut">Loading…</div>
+      </div>
+
+      <!-- people -->
+      <div id="tabPeople" hidden>
+        <p class="section-note">Everyone who can be put on a crew, the skillsets each holds and whether they drive. Their working days come from <a href="work-schedules.html">Work Schedules</a> and approved <a href="time-off.html">Time Off</a>; nothing about hours is kept here. Skillsets are named on <a href="shop-services.html">Services, Connectors &amp; Accessories</a>.</p>
+        <div id="peopleBody" class="mut">Loading…</div>
+      </div>
+
+      <!-- settings -->
+      <div id="tabSettings" hidden>
+        <p class="section-note">Every number the engine uses. Time on site comes from NetSuite's minutes on each item; the route day and the trip to a stop start at the figures from the ten-week calibration of September through November 2026.</p>
+        <div id="settingsBody" class="mut">Loading…</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="dayOverlay" role="dialog" aria-modal="true" aria-labelledby="dayTitle">
+    <div class="drawer" id="dayDrawer">
+      <header><div><h2 id="dayTitle" style="margin:0;"></h2><div class="mut" id="daySub"></div></div><button type="button" class="quiet" id="dayClose">Close</button></header>
+      <div class="inline-status error" id="dayMsg" role="status"></div>
+      <div id="dayBody"></div>
+    </div>
+  </div>
+
+  <script src="internal-shell.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    function setStatus(text, kind) { const el = $("status"); el.className = "status" + (text ? " show " + (kind || "ok") : ""); el.textContent = text || ""; }
+    async function api(path, body) {
+      const r = await fetch(path, { credentials: "same-origin", ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(j.error || "Request failed."), { body: j, status: r.status });
+      return j;
+    }
+    // ---------- words for minutes, dates and times ----------
+    const dur = (min) => { const m = Math.max(0, Math.round(Number(min) || 0)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
+    const utc = (iso) => new Date(iso + "T12:00:00Z");
+    const addDays = (iso, n) => new Date(utc(iso).getTime() + n * 86400000).toISOString().slice(0, 10);
+    const dayShort = (iso) => utc(iso).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+    const dayLong = (iso) => utc(iso).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
+    const monthDay = (iso) => utc(iso).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
+    const mondayOf = (iso) => addDays(iso, -((utc(iso).getUTCDay() + 6) % 7));
+    const clock = (m) => { const h = Math.floor(m / 60), mm = Math.round(m) % 60; return `${h % 12 || 12}:${String(mm).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`; };
+    const timeOf = (iso) => new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" });
+    const STATUS = { open: "Open", tight: "Tight", full: "Full", deficit: "Over", none: "No crew", notruck: "No truck", closed: "Closed" };
+    // Points: the size of a box, 1 point = 1% of a 53-foot trailer
+    const pts = (p) => { const x = Math.round((Number(p) || 0) * 10) / 10; return `${x} pt${x === 1 ? "" : "s"}`; };
+    const pill = (st) => `<span class="state ${st}">${STATUS[st] || st}</span>`;
+    const WEEK = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+
+    let CAL = null;                                 // the calendar the server last sent
+    let SETUP = null;                               // crews, people and settings (Dispatch)
+    const S = { tab: "cal", from: "", skill: "", day: null, find: null, findArgs: null, holding: "", crewEdit: "", armed: "", busy: false };
+    const skills = () => (CAL ? CAL.skillsets : []);
+    const skillName = (id) => (skills().find((x) => x.id === id) || {}).name || "";
+    const skillChecks = (name, picked = []) => skills().length
+      ? skills().map((x) => `<label><input type="checkbox" name="${name}" value="${esc(x.id)}"${picked.includes(x.id) ? " checked" : ""}> ${esc(x.name)}</label>`).join("")
+      : `<span class="mut">No skillsets are named yet, so every crew is taken as able.</span>`;
+    const checked = (root, name) => [...root.querySelectorAll(`input[name="${name}"]:checked`)].map((x) => x.value);
+
+    // ---------- the top of the page ----------
+    function renderAsOf(feed) {
+      if (!feed) return;
+      $("asOf").innerHTML = feed.receivedAt
+        ? `Booked work as of <b>${timeOf(feed.receivedAt)}</b> (${feed.minutesOld < 1 ? "just now" : feed.minutesOld < 90 ? feed.minutesOld + " min ago" : dur(feed.minutesOld) + " ago"}) · ${feed.scheduledOrders} scheduled order${feed.scheduledOrders === 1 ? "" : "s"} in the pull${feed.stale ? ` <span class="tag warnt">The pull is late: an order dated since then is not counted yet</span>` : ""}`
+        : `<span class="tag warnt">No ePASS pull has arrived yet, so no booked work is counted</span>`;
+    }
+    function renderSetupNote() {
+      const s = CAL.setup, manage = CAL.can.manage, notes = [];
+      if (!s.crews) notes.push(manage ? `No crews are set up yet, so every day reads "No crew". Add the people under <button type="button" class="link" data-go="people">People</button>, then put them in a crew under <button type="button" class="link" data-go="crews">Crews</button>.` : `Dispatch has not set up the crews yet, so every day reads "No crew".`);
+      if (s.crews && !s.skillsets) notes.push(`No skillsets are named yet, so every crew is taken as able to do any job. They are named on <a href="shop-services.html">Services, Connectors &amp; Accessories</a>, under Skillsets.`);
+      if (s.skillsets && s.noSkillCodes.length) notes.push(`${s.noSkillCodes.length} service code${s.noSkillCodes.length === 1 ? "" : "s"} on scheduled orders ${s.noSkillCodes.length === 1 ? "has" : "have"} no skillset (${s.noSkillCodes.slice(0, 5).map((c) => esc(c.code)).join(", ")}${s.noSkillCodes.length > 5 ? "…" : ""}), so any crew is assumed able to do that work. Set them on <a href="shop-services.html">Services, Connectors &amp; Accessories</a>, under Skillsets.`);
+      if (s.crews && !CAL.spaceOn) notes.push(manage ? `No crew has a truck with a size yet, so truck space is not being checked: only time is. Pair each crew with its truck, and give each truck its size in points, under <button type="button" class="link" data-go="trucks">Trucks</button>.` : `Dispatch has not paired the crews with trucks yet, so truck space is not being checked: only time is.`);
+      $("setupNote").innerHTML = notes.map((n) => `<div class="warn">${n}</div>`).join("");
+    }
+
+    // ---------- calendar ----------
+    const CAL_DAYS = 28;
+    let calSeq = 0, daySeq = 0;                     // an answer that comes back after a newer one was asked for is dropped
+    async function loadCal() {
+      const seq = ++calSeq;
+      try {
+        const first = !CAL;
+        const q = S.from ? `?from=${S.from}&to=${addDays(S.from, CAL_DAYS - 1)}` : "";
+        let r = await api("/api/capacity" + q);
+        if (!S.from) { S.from = mondayOf(r.today); r = await api(`/api/capacity?from=${S.from}&to=${addDays(S.from, CAL_DAYS - 1)}`); }
+        if (seq !== calSeq) return;
+        CAL = r;
+        if (first) {
+          document.querySelectorAll("[data-manage]").forEach((b) => (b.hidden = !CAL.can.manage));
+          $("findSkills").innerHTML = skillChecks("findSkill");
+        }
+        const keep = S.skill && skills().some((x) => x.id === S.skill) ? S.skill : "";
+        S.skill = keep;
+        $("calSkill").innerHTML = `<option value="">All work</option>` + skills().map((x) => `<option value="${esc(x.id)}"${x.id === keep ? " selected" : ""}>${esc(x.group ? x.group + " · " + x.name : x.name)}</option>`).join("");
+        renderAsOf(CAL.feed); renderSetupNote(); renderCal();
+      } catch (e) { if (seq !== calSeq) return; $("calBody").className = ""; $("calBody").innerHTML = `<p class="status show error">${esc(e.status === 403 ? "This page needs the Capacity grant. Ask an executive to add it." : e.message || "Unable to work out capacity right now.")}</p>`; }
+    }
+    // what one day shows, for all work or for the skillset picked: time, and truck space once trucks are set up
+    function viewOf(d) {
+      const k = S.skill ? d.skillsets.find((x) => x.id === S.skill) : null;
+      const sp = k ? k.space : d.space;
+      return k ? { status: k.status, time: k.timeStatus, limit: k.limit, left: k.remaining, total: k.capable, over: k.short, space: sp ? { left: sp.remaining, total: sp.capable, over: sp.short, status: sp.status } : null }
+        : { status: d.status, time: d.timeStatus, limit: d.limit, left: d.remaining, total: d.supply, over: d.unplaced, space: sp ? { left: sp.remaining, total: sp.supply, over: sp.unplaced, status: sp.status } : null };
+    }
+    const spaceText = (sp) => sp.status === "deficit" ? `Trucks over by ${pts(sp.over)}` : sp.status === "notruck" ? "No truck" : sp.status === "none" || sp.status === "closed" ? "" : `Trucks: ${Math.round(sp.left * 10) / 10} of ${pts(sp.total)} left`;
+    function cellHtml(d) {
+      const v = viewOf(d), past = d.date < CAL.today, beyond = d.date > CAL.horizon;
+      const t = v.time || v.status;
+      const used = Math.max(0, v.total - v.left), share = t === "deficit" ? 100 : v.total > 0 ? Math.min(100, Math.round((used / v.total) * 100)) : 0;
+      const head = `<span class="top"><span class="date">${utc(d.date).getUTCDate()} <span>${utc(d.date).toLocaleDateString("en-US", { timeZone: "UTC", month: "short" })}</span></span>${past ? "" : pill(v.status)}</span>`;
+      if (past) return `<div class="cell past" aria-label="${esc(dayLong(d.date))}, past">${head}<span class="sub">Past</span></div>`;
+      const what = t === "closed" ? `<span class="left" style="font-size:14px;">${esc(d.closed)}</span>`
+        : t === "none" ? `<span class="left" style="font-size:14px; font-weight:600;">${S.skill && d.supply > 0 ? "No crew holds it" : "No crew"}</span>`
+        : t === "deficit" ? `<span class="left">${dur(v.over)}<small>more booked than fits</small></span>`
+        : `<span class="left">${dur(v.left)}<small>left of ${dur(v.total)}</small></span>`;
+      const space = v.space && t !== "closed" && t !== "none" ? spaceText(v.space) : "";
+      const short = d.crews.filter((c) => c.runs && c.short).length;
+      const sub = [d.stops ? `${d.stops} stop${d.stops === 1 ? "" : "s"}` : "", d.blockers ? `${d.blockers} hold${d.blockers === 1 ? "" : "s"}` : "", short ? `${short} crew${short === 1 ? "" : "s"} short` : ""].filter(Boolean).join(" · ");
+      const say = `${dayLong(d.date)}: ${STATUS[v.status]}${t === "deficit" ? `, ${dur(v.over)} more booked than fits` : v.total > 0 ? `, ${dur(v.left)} left of ${dur(v.total)}` : ""}${space ? `, ${space}` : ""}${sub ? ". " + sub : ""}`;
+      return `<button type="button" class="cell${d.date === CAL.today ? " today" : ""}${beyond ? " beyond" : ""}" data-date="${d.date}" aria-label="${esc(say)}" title="${esc(v.total > 0 ? `${dur(used)} taken of ${dur(v.total)}` : STATUS[v.status])}">${head}${what}
+        <span class="meter ${t}" aria-hidden="true"><i style="width:${share}%"></i></span>${space ? `<span class="space${v.limit === "space" ? " limit" : ""}">${esc(space)}</span>` : ""}<span class="sub">${esc(sub) || (v.status === "open" ? "Nothing booked" : "&nbsp;")}</span></button>`;
+    }
+    function renderCal() {
+      const weeks = [];
+      for (let i = 0; i < CAL.days.length; i += 7) weeks.push(`<div class="cal-week">${CAL.days.slice(i, i + 7).map(cellHtml).join("")}</div>`);
+      $("calBody").className = ""; $("calBody").innerHTML = weeks.join("");
+      $("calRange").textContent = `${monthDay(CAL.from)} to ${monthDay(CAL.to)}`;
+      $("calPrev").disabled = S.from <= mondayOf(CAL.today);
+      $("calNext").disabled = addDays(S.from, CAL_DAYS) > CAL.horizon;
+      $("calLegend").innerHTML = `${pill("open")}${pill("tight")}<span>under ${dur(CAL.policy.tightMinutes)}${CAL.spaceOn ? ` or ${pts(CAL.policy.tightPoints)}` : ""} left</span>${pill("full")}${pill("deficit")}<span>more booked than fits</span>${pill("none")}${CAL.spaceOn ? pill("notruck") : ""}${pill("closed")}${CAL.spaceOn ? `<span>The state is the worse of time and truck space.</span>` : ""}`;
+    }
+
+    // ---------- one day ----------
+    const JOB_STATUS = { D1: "Entered", D2: "Ready to schedule", D2R: "Rescheduled", D3: "Scheduled", D4: "Confirmed", D7: "Out for delivery", D8: "Delivered" };
+    async function openDay(date) {
+      S.day = { date, data: null, crewEdit: "", adjOpen: false, holdOpen: false, force: null };
+      $("dayTitle").textContent = dayLong(date); $("daySub").textContent = ""; $("dayMsg").textContent = ""; $("dayBody").innerHTML = `<p class="mut">Loading…</p>`;
+      $("dayOverlay").classList.add("show"); $("dayClose").focus();
+      await loadDay();
+    }
+    function closeDay() { S.day = null; $("dayOverlay").classList.remove("show"); }
+    async function loadDay() {
+      const date = S.day.date, seq = ++daySeq;
+      try { const r = await api(`/api/capacity/day?date=${date}`); if (!S.day || S.day.date !== date || seq !== daySeq) return; S.day.data = r; renderAsOf(r.feed); renderDay(); }
+      catch (e) { if (S.day && S.day.date === date) $("dayBody").innerHTML = `<p class="status show error">${esc(e.message)}</p>`; }
+    }
+    function crewCard(c, R) {
+      const manage = R.can.manage, st = (R.standing || []).find((x) => x.id === c.id);
+      if (S.day.crewEdit === c.id && st) return crewDayForm(st, c, R);
+      const hours = c.off ? "Not running this day" : c.start != null && c.members.some((m) => m.in) ? `${clock(c.start)} to ${clock(c.end)}` : "Nobody in";
+      return `<div class="card" data-crew="${esc(c.id)}"><div class="head"><b>${esc(c.name)}</b><span class="mut">${esc(hours)}${c.runs && !c.short ? ` · ${dur(c.budget)} of route time` : ""}${c.changed ? ` · <span class="tag">changed for this day</span>` : ""}</span></div>
+        ${c.off ? "" : `<div class="who">${c.members.map((m) => `<span class="${m.in ? "" : "out"}" title="${esc(m.in ? m.note : m.why)}">${esc(m.name)}${m.in ? (m.note ? ` (${esc(m.note)})` : "") : ` · ${esc(m.why)}`}</span>`).join("")}</div>`}
+        ${c.runs && !c.short && c.skills.length ? `<div class="mut" style="margin-top:8px;">Holds: ${c.skills.map((id) => esc(skillName(id))).filter(Boolean).join(", ")}</div>` : ""}
+        ${R.spaceOn && !c.off ? `<div class="mut" style="margin-top:6px;" data-truck>Truck: ${c.truck ? `<b style="color:var(--text);">${esc(c.truck.name)}</b> · ${c.truck.usable ? pts(c.space) + (c.space !== c.truck.points ? ` over the day (${pts(c.truck.points)} a load)` : "") : esc(c.truck.why || "not counted")}${c.truck.changed ? ` · <span class="tag">for this day</span>` : ""}` : `<b style="color:var(--text);">none</b>${c.truckNote && c.truckNote !== "no truck" ? ` (${esc(c.truckNote)})` : ""}`}</div>` : ""}
+        ${c.note ? `<div class="mut" style="margin-top:6px;">Note: ${esc(c.note)}</div>` : ""}
+        ${(c.warnings || []).filter((w) => !/ out$/.test(w)).map((w) => `<div class="inline-status error">${esc(w)}</div>`).join("")}
+        ${manage && st ? `<div class="row-actions"><button type="button" class="quiet small" data-act="crew-edit">Change for this day</button>${st.change ? `<button type="button" class="link" data-act="crew-reset">Back to the standing crew</button>` : ""}</div>` : ""}</div>`;
+    }
+    function crewDayForm(st, c, R) {
+      const now = st.change && !st.change.off && st.change.members.length ? st.change.members : st.members;
+      return `<form class="card" data-crew="${esc(st.id)}" data-form="crew-day"><div class="head"><b>${esc(st.name)}</b><span class="mut">for ${esc(dayShort(S.day.date))} only</span></div>
+        <span class="f" style="margin-top:10px;">Who is on it this day</span><div class="checks">${R.roster.map((p) => `<label><input type="checkbox" name="member" value="${esc(p.code)}"${now.includes(p.code) ? " checked" : ""}> ${esc(p.name)}</label>`).join("")}</div>
+        <div class="form-grid" style="margin-top:10px;"><div><label class="f">Start (optional)</label><input type="time" name="start" value="${esc(st.change ? st.change.start : "")}" aria-label="Start for this day"></div><div><label class="f">End (optional)</label><input type="time" name="end" value="${esc(st.change ? st.change.end : "")}" aria-label="End for this day"></div>
+          ${(R.trucks || []).length ? `<div class="wide" style="max-width:360px;"><label class="f">Truck this day</label><select name="vehicle" aria-label="Truck this day" style="width:100%;"><option value="">${st.vehicleId ? "Its usual truck" + ((R.trucks.find((t) => t.id === st.vehicleId) || {}).name ? ": " + esc(R.trucks.find((t) => t.id === st.vehicleId).name) : "") : "Its usual truck (it has none)"}</option>${R.trucks.filter((t) => t.id !== st.vehicleId).map((t) => `<option value="${esc(t.id)}"${st.change && st.change.vehicle === t.id ? " selected" : ""}>${esc(t.name)} · ${pts(t.points)}</option>`).join("")}<option value="none"${st.change && st.change.vehicle === "none" ? " selected" : ""}>No truck this day</option></select></div>` : ""}
+          <div class="wide"><label class="f">Note</label><input type="text" name="note" maxlength="200" value="${esc(st.change ? st.change.note : "")}" aria-label="Note for this day" placeholder="Why it is different this day"></div></div>
+        <div class="row-actions"><button type="submit">Save for this day</button><button type="button" class="quiet" data-act="crew-off">Not running this day</button><button type="button" class="quiet" data-act="crew-cancel">Cancel</button></div><div class="inline-status error" data-msg></div></form>`;
+    }
+    function stopHtml(s, R) {
+      const tickets = s.tickets.map((t) => `${esc(t.code)}${t.jobStatus ? ` <span class="mut">(${esc(JOB_STATUS[t.jobStatus] || t.jobStatus)})</span>` : ""}`).join(", ");
+      const basis = s.onsiteFrom === "netsuite" ? `NetSuite minutes${s.timed && s.timed.standard ? `, ${s.timed.standard} line${s.timed.standard === 1 ? "" : "s"} on a standard` : ""}` : s.onsiteFrom === "curve" ? `calibration curve, ${s.units} ePASS unit${s.units === 1 ? "" : "s"}` : s.onsiteFrom === "standards" ? "standard minutes" : "no time on file";
+      const room = R.spaceOn || s.points ? `<div class="mut">${pts(s.points)} of truck space${s.pointsEst ? ` (${s.pointsEst === s.points ? "estimated" : pts(s.pointsEst) + " of it estimated"})` : ""}${s.noSize ? ` · ${s.noSize} item${s.noSize === 1 ? "" : "s"} with no size on file` : ""}</div>` : "";
+      const way = s.milesFrom === "zip" ? `${s.miles} mi by ZIP` : s.milesFrom === "coordinates" ? `${s.miles} mi` : "address not placed, default";
+      return `<div class="stop"><div class="line"><b>${esc(s.customer || "No name")}</b><b>${dur(s.minutes)}</b></div>
+        <div class="mut">${esc([s.address, s.city, s.zip].filter(Boolean).join(", "))}</div>
+        <div class="mut">${tickets}</div>
+        <div class="mut">${dur(s.onsite)} on site (${basis}) + ${dur(s.transition)} to get there (${way})</div>${room}
+        <div style="margin-top:5px;">${s.skills.map((id) => `<span class="tag">${esc(skillName(id))}</span>`).join(" ") || `<span class="tag">Any crew</span>`}${s.noSkill.length ? ` <span class="tag warnt" title="These service codes have no skillset yet">No skillset: ${esc(s.noSkill.join(", "))}</span>` : ""}</div></div>`;
+    }
+    function holdFormHtml(R) {
+      const f = S.day.force;
+      return `<form class="card" data-form="hold"><div class="head"><b>Hold room on ${esc(dayShort(S.day.date))}</b><span class="mut">ends tonight at midnight</span></div>
+        <div class="form-grid" style="margin-top:10px;"><div><label class="f" for="holdMinutes">Minutes, with getting there</label><input type="number" id="holdMinutes" name="minutes" min="5" max="1440" step="1" required inputmode="numeric"></div>
+          <div><label class="f" for="holdPoints">Points (truck space)</label><input type="number" id="holdPoints" name="points" min="0" max="300" step="0.1" inputmode="decimal" placeholder="0"></div>
+          <div><label class="f" for="holdTicket">ePASS order (optional)</label><input type="text" id="holdTicket" name="ticket" maxlength="40" autocomplete="off" style="text-transform:uppercase;"></div>
+          <div><label class="f" for="holdLabel">For</label><input type="text" id="holdLabel" name="label" maxlength="120" autocomplete="off" placeholder="Customer or job"></div>
+          <div class="wide"><span class="f">Skillsets it needs</span><div class="checks">${skillChecks("holdSkill")}</div></div>
+          ${f ? `<div class="wide"><label class="f" for="holdReason">Why it is going on a day it does not fit</label><input type="text" id="holdReason" name="reason" maxlength="200" required></div>` : ""}</div>
+        <div class="row-actions"><button type="submit" class="${f ? "danger" : ""}">${f ? "Place it anyway" : "Place the hold"}</button><button type="button" class="quiet" data-act="hold-cancel">Cancel</button></div>
+        <p class="mut" style="margin:8px 0 0;">With the order number on it, the hold lets go by itself as soon as the order shows a date in ePASS. To have the minutes and points worked out from an order, use Find a date.</p>
+        <div class="inline-status error" data-msg>${f ? esc(f) : ""}</div></form>`;
+    }
+    function renderDay() {
+      const R = S.day.data, d = R.day, manage = R.can.manage, past = d.date < R.today;
+      $("daySub").innerHTML = `${pill(d.status)} ${d.closed ? esc(d.closed) : ""}`;
+      const idle = (R.standing || []).filter((st) => !d.crews.some((c) => c.id === st.id));
+      const html = [];
+      const sp = d.space;
+      html.push(`<div class="nums${sp ? " five" : ""}"><div><span>Crew time</span><b>${dur(d.supply)}</b></div><div><span>Booked</span><b>${dur(d.booked)}</b></div><div><span>Held${d.reduced ? " + taken off" : ""}</span><b>${dur(d.held + d.reduced)}</b></div><div><span>${d.unplaced ? "Over by" : "Left"}</span><b>${dur(d.unplaced || d.remaining)}</b></div>
+        ${sp ? `<div data-space><span>Trucks ${sp.unplaced ? "over by" : "left"}</span><b>${pts(sp.unplaced || sp.remaining)}</b><small>${Math.round((sp.booked + sp.held) * 10) / 10} of ${pts(sp.supply)} taken${sp.estimated ? `, ${pts(sp.estimated)} estimated` : ""}</small></div>` : ""}</div>`);
+      if (d.warnings.length) html.push(`<div class="warn">${d.warnings.map(esc).join("<br>")}</div>`);
+      if (d.shortfalls.length) html.push(`<div class="warn"><b>More is booked than fits.</b> ${d.shortfalls.map((x) => { const what = x.skills.length ? esc(x.skills.map(skillName).join(" + ")) : "general"; return x.points != null ? `${pts(x.points)} of ${what} work has no truck to go in` : `${dur(x.minutes)} of ${what} work has no crew time to go to${x.truck ? " (it needs a crew with a truck)" : ""}`; }).join("; ")}.</div>`);
+      if (d.skillsets.length) html.push(`<h4>Room by skillset</h4><div class="scroll"><table><thead><tr><th>Skillset</th><th class="num opt">Crews able</th><th class="num opt">Booked or held</th><th class="num">Time left</th>${sp ? `<th class="num">Trucks left</th>` : ""}<th></th></tr></thead><tbody>${d.skillsets.map((k) => `<tr><td><b>${esc(k.name)}</b>${k.group ? ` <span class="mut">${esc(k.group)}</span>` : ""}</td><td class="num opt">${k.crews}</td><td class="num opt">${dur(k.booked)}</td><td class="num">${k.timeStatus === "deficit" ? `over by ${dur(k.short)}` : dur(k.remaining)}</td>${sp ? `<td class="num">${k.space ? (k.space.status === "deficit" ? `over by ${pts(k.space.short)}` : k.space.status === "notruck" ? "no truck" : pts(k.space.remaining)) : ""}</td>` : ""}<td>${pill(k.status)}</td></tr>`).join("")}</tbody></table></div>`);
+      html.push(`<h4>Crews</h4>${d.closed ? `<p class="mut">The store is closed, so no crew is counted.</p>` : d.crews.length ? d.crews.map((c) => crewCard(c, R)).join("") : `<p class="mut">No crew runs this day.</p>`}`);
+      if (manage && !d.closed && idle.length) html.push(idle.map((st) => S.day.crewEdit === st.id ? crewDayForm(st, null, R) : `<div class="card" data-crew="${esc(st.id)}"><div class="head"><b>${esc(st.name)}</b><span class="mut">does not run on ${esc(utc(d.date).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" }))}s</span></div><div class="row-actions"><button type="button" class="quiet small" data-act="crew-edit">Run it this day</button></div></div>`).join(""));
+      if (manage && !d.closed && (R.trucks || []).length && d.crews.some((c) => c.runs)) {
+        const withCrew = (t) => d.crews.find((c) => c.truck && c.truck.id === t.id);
+        html.push(`<h4>Trucks this day</h4><div class="card"><div class="scroll"><table><thead><tr><th>Truck</th><th class="num">Size</th><th>With</th></tr></thead><tbody>${R.trucks.map((t) => { const c = withCrew(t);
+          return `<tr data-truck-row="${esc(t.id)}"><td><b>${esc(t.name)}</b>${t.availability !== "available" && t.availability !== "spare" ? ` <span class="tag warnt">${esc(t.availability.replace(/_/g, " "))}</span>` : ""}</td><td class="num">${t.points ? pts(t.points) : `<span class="mut">no size</span>`}</td>
+            <td><select class="pair" data-act="truck-day" data-was="${esc(c ? c.id : "")}" aria-label="Crew ${esc(t.name)} goes with this day"><option value="">Not going out</option>${d.crews.filter((x) => x.runs).map((x) => `<option value="${esc(x.id)}"${c && c.id === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td></tr>`; }).join("")}</tbody></table></div>
+          <p class="mut" style="margin:8px 0 0;">Changing one here is for this day only. A crew's usual truck is set under Trucks or Crews.</p></div>`);
+      }
+      html.push(`<h4>Booked in ePASS (${R.stops.length} stop${R.stops.length === 1 ? "" : "s"})</h4>${R.stops.length ? `<div class="card">${R.stops.map((s) => stopHtml(s, R)).join("")}</div>` : `<p class="mut">Nothing is scheduled for this day in the last pull.</p>`}`);
+      html.push(`<h4>Holds</h4>${R.holds.length ? R.holds.map((h) => `<div class="card" data-hold="${esc(h.id)}"><div class="head"><b>${dur(h.minutes)}${h.points ? " · " + pts(h.points) : ""}${h.label ? " · " + esc(h.label) : ""}${h.ticket ? " · " + esc(h.ticket) : ""}</b><span class="mut">ends tonight at midnight</span></div>
+          <div class="mut">Placed by ${esc(h.by || "someone")} at ${timeOf(h.at)}${h.skillsets.length ? ` · needs ${esc(h.skillsets.map(skillName).join(", "))}` : ""}${h.note ? ` · ${esc(h.note)}` : ""}</div>
+          ${h.forced ? `<div class="inline-status error">Placed on a day it did not fit: ${esc(h.forceReason)}</div>` : ""}
+          ${manage || h.mine ? `<div class="row-actions"><button type="button" class="quiet small" data-act="hold-release">${S.armed === "rel:" + h.id ? "Yes, release it" : "Release"}</button>${h.ticket ? "" : `<input type="text" data-ticket-for="${esc(h.id)}" maxlength="40" placeholder="ePASS order number" aria-label="ePASS order number for this hold" style="text-transform:uppercase; max-width:190px; min-height:32px; padding:4px 10px;"><button type="button" class="quiet small" data-act="hold-ticket">Add the order number</button>`}</div>` : ""}</div>`).join("") : `<p class="mut">No holds on this day.</p>`}`);
+      if (!past && !d.closed) html.push(S.day.holdOpen ? holdFormHtml(R) : `<div class="row-actions"><button type="button" class="quiet" data-act="hold-open">Place a hold</button></div>`);
+      if (manage && R.ended.length) html.push(`<p class="mut" style="margin-top:10px;">Ended: ${R.ended.map((h) => `${dur(h.minutes)}${h.label ? " " + esc(h.label) : ""}${h.ticket ? " " + esc(h.ticket) : ""} (${h.state === "released" ? esc(h.releaseReason || "released") : "ended at midnight"})`).join("; ")}</p>`);
+      if (manage) {
+        html.push(`<h4>Adjustments</h4>${R.adjustments.length ? R.adjustments.map((a) => `<div class="card" data-adj="${esc(a.id)}"><div class="head"><b>${a.minutes > 0 ? "Added" : "Took off"} ${dur(Math.abs(a.minutes))} · ${a.scope === "crew" ? esc((d.crews.find((c) => c.id === a.crewId) || (R.standing || []).find((c) => c.id === a.crewId) || {}).name || "a crew") : a.scope === "skillset" ? esc(skillName(a.skillsetId) || "a skillset") : "the whole day"}</b><button type="button" class="link" data-act="adj-remove">Remove</button></div><div class="mut">${esc(a.reason)} · ${esc(a.by)} at ${timeOf(a.at)}</div></div>`).join("") : `<p class="mut">None. Use one when the day is not what the crews and the orders say: a truck down, a long job, help borrowed for the day.</p>`}`);
+        html.push(S.day.adjOpen ? `<form class="card" data-form="adj"><div class="form-grid"><div><label class="f" for="adjDir">Change</label><select id="adjDir" name="dir"><option value="-1">Take time off</option><option value="1">Add time</option></select></div>
+            <div><label class="f" for="adjMinutes">Minutes</label><input type="number" id="adjMinutes" name="minutes" min="5" max="1440" step="1" required inputmode="numeric"></div>
+            <div><label class="f" for="adjOn">On</label><select id="adjOn" name="on"><option value="day">The whole day</option>${d.crews.filter((c) => c.runs && !c.short).map((c) => `<option value="crew:${esc(c.id)}">Crew: ${esc(c.name)}</option>`).join("")}${d.skillsets.map((k) => `<option value="skillset:${esc(k.id)}">Skillset: ${esc(k.name)}</option>`).join("")}</select></div>
+            <div class="wide"><label class="f" for="adjReason">Why</label><input type="text" id="adjReason" name="reason" maxlength="200" required></div></div>
+            <div class="row-actions"><button type="submit">Save the adjustment</button><button type="button" class="quiet" data-act="adj-cancel">Cancel</button></div><div class="inline-status error" data-msg></div></form>`
+          : `<div class="row-actions"><button type="button" class="quiet" data-act="adj-open">Add or take off time</button></div>`);
+      }
+      $("dayBody").innerHTML = html.join("");
+    }
+    // one change to the day: on a refusal the sentence goes in the form it came from, or under the day's heading
+    async function dayDo(fn, done, form) {
+      if (S.busy) return; S.busy = true; $("dayMsg").textContent = "";
+      try { await fn(); S.armed = ""; if (done) setStatus(done, "ok"); await Promise.all([loadDay(), loadCal()]); }
+      catch (e) { const box = form && form.isConnected ? form.querySelector("[data-msg]") : null; (box || $("dayMsg")).textContent = e.message; throw e; }
+      finally { S.busy = false; }
+    }
+    $("dayBody").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b || !S.day) return;
+      const act = b.dataset.act, date = S.day.date;
+      const crew = b.closest("[data-crew]"), hold = b.closest("[data-hold]"), adj = b.closest("[data-adj]");
+      if (act === "crew-edit") { S.day.crewEdit = crew.dataset.crew; return renderDay(); }
+      if (act === "crew-cancel") { S.day.crewEdit = ""; return renderDay(); }
+      if (act === "crew-off") return dayDo(async () => { await api("/api/capacity/crews", { op: "day", crewId: crew.dataset.crew, day: date, off: true, note: crew.querySelector("[name=note]").value }); S.day.crewEdit = ""; }, "Saved for that day.", crew).catch(() => {});
+      if (act === "crew-reset") return dayDo(() => api("/api/capacity/crews", { op: "day-clear", crewId: crew.dataset.crew, day: date }), "Back to the standing crew.").catch(() => {});
+      if (act === "hold-open") { S.day.holdOpen = true; S.day.force = null; renderDay(); return $("holdMinutes").focus(); }
+      if (act === "hold-cancel") { S.day.holdOpen = false; S.day.force = null; return renderDay(); }
+      if (act === "hold-release") { const key = "rel:" + hold.dataset.hold; if (S.armed !== key) { S.armed = key; return renderDay(); } return dayDo(() => api("/api/capacity/holds", { op: "release", id: hold.dataset.hold }), "Hold released.").catch(() => {}); }
+      if (act === "hold-ticket") { const box = hold.querySelector("[data-ticket-for]"); if (!box.value.trim()) return box.focus(); return dayDo(() => api("/api/capacity/holds", { op: "ticket", id: hold.dataset.hold, ticket: box.value.trim() }), "Order number added. The hold lets go when that order shows a date in ePASS.").catch(() => {}); }
+      if (act === "adj-open") { S.day.adjOpen = true; renderDay(); return $("adjMinutes").focus(); }
+      if (act === "adj-cancel") { S.day.adjOpen = false; return renderDay(); }
+      if (act === "adj-remove") return dayDo(() => api("/api/capacity/adjustments", { op: "remove", id: adj.dataset.adj }), "Adjustment removed.").catch(() => {});
+    });
+    $("dayBody").addEventListener("change", (e) => {
+      const el = e.target; if (!S.day || el.dataset.act !== "truck-day") return;
+      const truck = el.closest("[data-truck-row]").dataset.truckRow, date = S.day.date, was = el.dataset.was;
+      // with a crew: that crew has this truck for the day. Not going out: the crew that had it has none for the day.
+      const body = el.value ? { op: "day", day: date, crewId: el.value, vehicle: truck } : was ? { op: "day", day: date, crewId: was, vehicle: "none" } : null;
+      if (!body) return;
+      dayDo(() => api("/api/capacity/trucks", body), "Saved for that day.").catch(() => renderDay());
+    });
+    $("dayBody").addEventListener("submit", (e) => {
+      e.preventDefault(); if (!S.day) return;
+      const f = e.target, date = S.day.date, kind = f.dataset.form;
+      if (kind === "crew-day") return dayDo(async () => { await api("/api/capacity/crews", { op: "day", crewId: f.dataset.crew, day: date, members: checked(f, "member"), start: f.start.value, end: f.end.value, note: f.note.value, ...(f.vehicle ? { vehicle: f.vehicle.value } : {}) }); S.day.crewEdit = ""; }, "Saved for that day.", f).catch(() => {});
+      if (kind === "adj") { const [scope, id] = f.on.value.split(":"); return dayDo(async () => { await api("/api/capacity/adjustments", { op: "add", day: date, scope, crewId: scope === "crew" ? id : "", skillsetId: scope === "skillset" ? id : "", minutes: Number(f.dir.value) * Number(f.minutes.value), reason: f.reason.value }); S.day.adjOpen = false; }, "Adjustment saved.", f).catch(() => {}); }
+      if (kind === "hold") {
+        const keep = { minutes: f.minutes.value, points: f.points.value, ticket: f.ticket.value, label: f.label.value, skills: checked(f, "holdSkill") };
+        return dayDo(async () => { await api("/api/capacity/holds", { op: "place", day: date, minutes: Number(f.minutes.value), points: Number(f.points.value) || 0, ticket: f.ticket.value.trim(), label: f.label.value.trim(), skillsets: keep.skills, ...(S.day.force ? { force: true, forceReason: f.reason.value } : {}) }); S.day.holdOpen = false; S.day.force = null; },
+          "Held. Put that date on the order in ePASS; the hold ends at midnight.", f).catch((err) => {
+          // it does not fit: Dispatch may still place it, with a reason
+          if (err.status === 409 && S.day && S.day.data.can.manage && !S.day.force && err.body && err.body.fit) {
+            S.day.force = err.message; renderDay();
+            const g = $("dayBody").querySelector("form[data-form=hold]"); g.minutes.value = keep.minutes; g.points.value = keep.points; g.ticket.value = keep.ticket; g.label.value = keep.label;
+            g.querySelectorAll("input[name=holdSkill]").forEach((x) => (x.checked = keep.skills.includes(x.value))); $("holdReason").focus();
+          }
+        });
+      }
+    });
+    $("dayClose").addEventListener("click", closeDay);
+    $("dayOverlay").addEventListener("click", (e) => { if (e.target === $("dayOverlay")) closeDay(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.day) closeDay(); });
+    $("calBody").addEventListener("click", (e) => { const c = e.target.closest("button.cell[data-date]"); if (c) openDay(c.dataset.date); });
+    $("calPrev").addEventListener("click", () => { S.from = addDays(S.from, -CAL_DAYS); if (S.from < mondayOf(CAL.today)) S.from = mondayOf(CAL.today); loadCal(); });
+    $("calNext").addEventListener("click", () => { S.from = addDays(S.from, CAL_DAYS); loadCal(); });
+    $("calToday").addEventListener("click", () => { S.from = mondayOf(CAL.today); loadCal(); });
+    $("calSkill").addEventListener("change", (e) => { S.skill = e.target.value; renderCal(); });
+
+    // ---------- find a date ----------
+    async function runFind(args) {
+      S.findArgs = args; S.holding = ""; S.findAll = false;
+      $("findBody").innerHTML = `<p class="mut" style="margin-top:14px;">Looking…</p>`;
+      try { S.find = await api("/api/capacity/find", args); S.findAll = !S.find.days.some((d) => d.fits && !d.already); renderAsOf(S.find.feed); renderFind(); }
+      catch (e) { S.find = null; $("findBody").innerHTML = `<p class="status show error">${esc(e.message)}</p>`; }
+    }
+    function renderFind() {
+      const F = S.find; if (!F) return;
+      const j = F.job, manage = F.can.manage, sp = F.spaceOn;
+      const basis = j.onsiteFrom === "netsuite" ? `NetSuite minutes${j.timed && j.timed.standard ? `, ${j.timed.standard} line${j.timed.standard === 1 ? "" : "s"} on a standard` : ""}` : j.onsiteFrom === "curve" ? `calibration curve, ${j.units} ePASS unit${j.units === 1 ? "" : "s"}` : j.onsiteFrom === "standards" ? "standard minutes" : j.onsiteFrom === "entered" ? "as entered" : "no time on file";
+      const way = j.milesFrom === "zip" ? `${j.miles} mi by ZIP` : j.milesFrom === "coordinates" ? `${j.miles} mi` : j.zip ? `ZIP ${esc(j.zip)} has no miles on file, default` : "no ZIP, default";
+      const notes = [];
+      if (j.source === "order" && !j.isWork) notes.push("Nothing on this order reads as delivery or install work, so only the trip is counted. Check the order's lines.");
+      if (j.onsiteFrom === "none" && j.isWork) notes.push("Nothing on this order has minutes in NetSuite or a standard time, so only the trip is counted.");
+      if (j.noSize) notes.push(`${j.noSize} item${j.noSize === 1 ? "" : "s"} on it ${j.noSize === 1 ? "has" : "have"} no size on file, so ${j.noSize === 1 ? "it takes" : "they take"} no truck space here.`);
+      if (j.noSkill.length) notes.push(`${j.noSkill.length === 1 ? "A service code on it has" : "Service codes on it have"} no skillset yet (${esc(j.noSkill.join(", "))}), so any crew is assumed able to do that part.`);
+      if (j.pastDate) notes.push(`Its date in ePASS, ${esc(dayShort(j.pastDate))}, has passed.`);
+      if (j.scheduledFor) notes.push(`It already has a date in ePASS: ${esc(dayShort(j.scheduledFor))}. It is counted there; the days below are what moving it would take.`);
+      if (F.hold) notes.push(`It already has a hold on ${esc(dayShort(F.hold.day))}${F.hold.by ? ", placed by " + esc(F.hold.by) : ""}. Release that one before holding another day.`);
+      const rows = F.days.filter((d) => S.findAll || d.fits || d.date === S.holding);
+      const fitCount = F.days.filter((d) => d.fits && !d.already).length;
+      const cols = sp ? 5 : 4;
+      const what = `${dur(j.minutes)}${j.points ? ` and ${pts(j.points)}` : ""}`;
+      const row = (d) => {
+        if (d.date === S.holding) {
+          const force = !d.fits;
+          return `<tr class="holding" data-date="${d.date}"><td colspan="${cols}"><form data-form="find-hold"><b>Hold ${esc(dayShort(d.date))} for ${what}${j.skills.length ? " of " + esc(j.skills.map(skillName).join(" + ")) + " work" : ""}?</b>
+            <div class="mut" style="margin:4px 0 8px;">The hold ends tonight at midnight${j.ticket ? `, or as soon as ${esc(j.ticket)} shows a date in ePASS` : ""}. It is not a booking until the date is on the order in ePASS.</div>
+            <div class="form-grid">${j.ticket ? "" : `<div><label class="f" for="fhTicket">ePASS order (if there is one)</label><input type="text" id="fhTicket" name="ticket" maxlength="40" autocomplete="off" style="text-transform:uppercase;"></div><div><label class="f" for="fhLabel">For</label><input type="text" id="fhLabel" name="label" maxlength="120" value="${esc(j.customer)}" autocomplete="off"></div>`}
+              ${force ? `<div class="wide"><div class="inline-status error" style="margin:0 0 6px;">${esc(d.why)}</div><label class="f" for="fhReason">Why it is going on this day anyway</label><input type="text" id="fhReason" name="reason" maxlength="200" required></div>` : ""}</div>
+            <div class="row-actions"><button type="submit" class="${force ? "danger" : ""}">${force ? "Place it anyway" : "Place the hold"}</button><button type="button" class="quiet" data-act="find-cancel">Cancel</button></div><div class="inline-status error" data-msg></div></form></td></tr>`;
+        }
+        if (d.already) return `<tr data-date="${d.date}"><td><b>${esc(dayShort(d.date))}</b></td><td colspan="${cols - 2}" class="mut">Scheduled here in ePASS now</td><td></td></tr>`;
+        if (!d.fits) return `<tr class="nofit" data-date="${d.date}"><td>${esc(dayShort(d.date))}</td><td colspan="${cols - 2}">${esc(d.why)}</td><td class="num">${manage && !d.closed && !F.hold ? `<button type="button" class="link" data-act="find-hold">Hold anyway</button>` : ""}</td></tr>`;
+        return `<tr data-date="${d.date}"><td><b>${esc(dayShort(d.date))}</b>${d.tight ? ` <span class="state tight">Tight</span>` : ""}</td><td class="num">${dur(d.remaining)}</td><td class="num">${dur(d.after)}</td>${sp ? `<td class="num">${d.spaceRemaining == null || !j.points ? `<span class="mut">nothing to carry</span>` : `${pts(d.spaceAfter)} <span class="mut">of ${Math.round(d.spaceRemaining * 10) / 10}</span>`}</td>` : ""}<td class="num">${F.hold ? "" : `<button type="button" class="small" data-act="find-hold">Hold this day</button>`}</td></tr>`;
+      };
+      const boxes = (j.boxes || []).filter((b) => b.points > 0 || b.from === "none");
+      $("findBody").innerHTML = `<div class="job"><div class="head"><b>${esc(j.ticket ? `${j.ticket}${j.customer ? " · " + j.customer : ""}` : j.customer || "Work not in ePASS yet")}</b><span class="mut">${esc([j.city, j.zip].filter(Boolean).join(" "))}${j.jobStatus ? ` · ${esc(JOB_STATUS[j.jobStatus] || j.jobStatus)}` : ""}</span></div>
+          <div class="big" style="margin-top:6px;">${dur(j.minutes)} <span class="mut" style="font-weight:400;">of crew time</span>${sp || j.points ? ` · ${pts(j.points)} <span class="mut" style="font-weight:400;">of truck space${j.pointsEst ? (j.pointsEst === j.points ? ", estimated" : `, ${pts(j.pointsEst)} of it estimated`) : ""}</span>` : ""}</div>
+          <div class="mut">${dur(j.onsite)} on site (${basis}) + ${dur(j.transition)} to get there (${way})</div>
+          <div class="mut" style="margin-top:8px;">Needs ${j.skills.map((id) => `<span class="tag">${esc(skillName(id))}</span>`).join(" ") || `<span class="tag">Any crew</span>`}</div>
+          ${j.services.length ? `<div class="mut" style="margin-top:8px;">${j.services.map((v) => `${esc(v.description || v.code)}${v.qty !== 1 ? " ×" + v.qty : ""}${v.minutes != null ? ` (${dur(v.minutes)})` : ""}`).join(" · ")}</div>` : ""}
+          ${boxes.length ? `<div class="mut" style="margin-top:4px;">${boxes.map((b) => `${esc(b.model)}${b.qty !== 1 ? " ×" + b.qty : ""} (${b.from === "none" ? "no size" : pts(b.points) + (b.from === "item" ? "" : b.from === "dimensions" ? ", from its dimensions" : ", by product type")})`).join(" · ")}</div>` : ""}
+          ${notes.map((n) => `<div class="warn">${n}</div>`).join("")}</div>
+        <div class="bar" style="margin-bottom:6px;"><span class="range">${fitCount ? `${fitCount} day${fitCount === 1 ? "" : "s"} with room, through ${esc(monthDay(F.to))}` : `No day through ${esc(monthDay(F.to))} has room for this`}</span><div class="grow"></div><label class="mut" style="display:inline-flex; gap:6px; align-items:center;"><input type="checkbox" id="findAll"${S.findAll ? " checked" : ""}> Show the days it does not fit</label></div>
+        <div class="scroll"><table><thead><tr><th>Day</th><th class="num">Time for this work</th><th class="num">Time left after it</th>${sp ? `<th class="num">Truck space left after it</th>` : ""}<th></th></tr></thead><tbody>${rows.map(row).join("")}</tbody></table></div>`;
+    }
+    $("findTicketForm").addEventListener("submit", (e) => { e.preventDefault(); const t = $("findTicket").value.trim(); if (!t) return $("findTicket").focus(); runFind({ ticket: t }); });
+    $("findManualForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      runFind({ minutes: Number($("findMinutes").value) || 0, points: Number($("findPoints").value) || 0, zip: $("findZip").value.trim(), label: $("findLabel").value.trim(), skillsets: checked($("findSkills"), "findSkill") });
+    });
+    $("findBody").addEventListener("change", (e) => { if (e.target.id === "findAll") { S.findAll = e.target.checked; renderFind(); } });
+    $("findBody").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      if (b.dataset.act === "find-hold") { S.holding = b.closest("tr").dataset.date; renderFind(); const f = $("findBody").querySelector("form[data-form=find-hold]"); (f.querySelector("input") || f.querySelector("button")).focus(); }
+      if (b.dataset.act === "find-cancel") { S.holding = ""; renderFind(); }
+    });
+    $("findBody").addEventListener("submit", async (e) => {
+      e.preventDefault(); const f = e.target; if (f.dataset.form !== "find-hold" || S.busy) return;
+      const j = S.find.job, day = S.holding; S.busy = true;
+      try {
+        await api("/api/capacity/holds", { op: "place", day, minutes: j.minutes, points: j.points || 0, skillsets: j.skills, ticket: j.ticket || (f.ticket ? f.ticket.value.trim() : ""), label: j.ticket ? j.customer : (f.label ? f.label.value.trim() : ""), ...(f.reason ? { force: true, forceReason: f.reason.value } : {}) });
+        setStatus(`Held ${dayShort(day)} for ${dur(j.minutes)}${j.points ? ` and ${pts(j.points)}` : ""}. Now put that date on the order in ePASS. The hold ends at midnight${j.ticket ? `, or as soon as ${j.ticket} shows a date there` : ""}.`, "ok");
+        S.busy = false; await Promise.all([runFind(S.findArgs), loadCal()]);
+      } catch (err) { f.querySelector("[data-msg]").textContent = err.message; }
+      S.busy = false;
+    });
+
+    // ---------- crews, people, settings (Dispatch) ----------
+    // Read again when a tab is opened, but only redrawn when something is different: a redraw would throw away
+    // a choice being made in a form.
+    async function loadSetup() {
+      try { const next = await api("/api/capacity/setup"), same = SETUP && JSON.stringify({ ...next, reading: 0 }) === JSON.stringify({ ...SETUP, reading: 0, ok: undefined }); SETUP = next; if (!same || S.tab === "settings" && !S.settingsDirty) renderSetup(); }
+      catch (e) { for (const id of ["crewsBody", "trucksBody", "peopleBody", "settingsBody"]) { $(id).className = ""; $(id).innerHTML = `<p class="status show error">${esc(e.message)}</p>`; } }
+    }
+    async function setupDo(path, body, done) {
+      if (S.busy) return false; S.busy = true; setStatus("");
+      try { SETUP = await api(path, body); S.armed = ""; S.settingsDirty = false; setStatus(done || "Saved.", "ok"); renderSetup(); loadCal(); return true; }
+      catch (e) { setStatus(e.message || "That could not be saved.", "error"); return false; }
+      finally { S.busy = false; }
+    }
+    function renderSetup() { if (!SETUP) return; if (S.tab === "crews") renderCrews(); else if (S.tab === "trucks") renderTrucks(); else if (S.tab === "people") renderPeople(); else if (S.tab === "settings") renderSettings(); }
+    const truckName = (t) => (t.code && t.name && t.code !== t.name ? `${t.code} ${t.name}` : t.code || t.name || "Truck");
+    const CLASS_WORD = { BOX_TRUCK: "Box truck", CARGO_VAN: "Cargo van", PICKUP: "Pickup", SERVICE_VAN: "Service van", TRAILER: "Trailer", CAR: "Car" };
+    const AVAIL_WORD = { in_shop: "In the shop", out_of_service: "Out of service", spare: "Spare" };
+    // ---------- trucks: each one's size, and the crew it goes with ----------
+    function renderTrucks() {
+      const T = SETUP.trucks, sized = T.filter((t) => t.points > 0).length, paired = T.filter((t) => t.crewId).length;
+      $("trucksBody").className = ""; $("trucksBody").innerHTML = T.length ? `<p class="mut" style="margin:0 0 10px;">${sized} of ${T.length} vehicle${T.length === 1 ? "" : "s"} ${sized === 1 ? "has" : "have"} a size, and ${paired} ${paired === 1 ? "is" : "are"} with a crew.${SETUP.spaceOn ? "" : " Truck space is checked once a crew has a truck with a size."}</p>
+        <div class="scroll"><table class="trk"><thead><tr><th>Vehicle</th><th>Size, in points</th><th class="num">Seats</th><th>Crew</th></tr></thead><tbody>${T.map((t) => `<tr data-truck="${esc(t.id)}">
+          <td><b>${esc(truckName(t))}</b><div class="mut">${esc(CLASS_WORD[t.vehicleClass] || t.vehicleClass || "")}${AVAIL_WORD[t.availability] ? ` · <span class="tag warnt" title="${esc(t.availabilityNote)}">${AVAIL_WORD[t.availability]}</span>` : ""}</div></td>
+          <td><form data-form="truck-size" style="display:flex; gap:6px; align-items:center;"><input type="number" class="pts" name="points" min="0" max="150" step="0.5" value="${t.points || ""}" placeholder="0" aria-label="Size of ${esc(truckName(t))} in points"><button type="submit" class="quiet small">Save</button></form></td>
+          <td class="num seats">${t.maxCrew || ""}</td>
+          <td><select class="pair" data-act="truck-pair" aria-label="Crew for ${esc(truckName(t))}"><option value="">No crew</option>${SETUP.crews.map((c) => `<option value="${esc(c.id)}"${t.crewId === c.id ? " selected" : ""}>${esc(c.name)}${(() => { const has = c.vehicleId && c.vehicleId !== t.id && T.find((x) => x.id === c.vehicleId); return has ? ` (now has ${esc(truckName(has))})` : ""; })()}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div>
+        <p class="mut" style="margin:10px 0 0; max-width:92ch;">For a truck's size, measure the cargo box in feet, multiply length by width by height, and divide by ${SETUP.policy.truck.cubicFeetPerPoint}. A 26-foot box truck at 26 × 8 × 8 feet is about ${Math.round(26 * 8 * 8 / SETUP.policy.truck.cubicFeetPerPoint)} points. Enter what you would really load rather than the full box if the two differ.</p>`
+        : `<p class="mut">Fleet Management has no vehicles yet. Add them there, then give each one its size and its crew here.</p>`;
+    }
+    $("trucksBody").addEventListener("submit", (e) => {
+      e.preventDefault(); const f = e.target; if (f.dataset.form !== "truck-size") return;
+      const id = f.closest("tr").dataset.truck, t = SETUP.trucks.find((x) => x.id === id);
+      setupDo("/api/capacity/trucks", { op: "points", vehicleId: id, points: f.points.value }, `${t ? truckName(t) : "Truck"} is ${pts(f.points.value)}. Fleet Management shows the same.`);
+    });
+    $("trucksBody").addEventListener("change", (e) => {
+      const el = e.target; if (el.dataset.act !== "truck-pair") return;
+      const id = el.closest("tr").dataset.truck, t = SETUP.trucks.find((x) => x.id === id), c = SETUP.crews.find((x) => x.id === el.value);
+      setupDo("/api/capacity/trucks", { op: "pair", vehicleId: id, crewId: el.value }, c ? `${t ? truckName(t) : "The truck"} is ${c.name}'s truck.` : `${t ? truckName(t) : "The truck"} is with no crew.`).then((ok) => { if (!ok) renderTrucks(); });
+    });
+    const daysText = (days) => { const on = WEEK.filter(([k]) => days.includes(k)); if (!on.length) return "No standing days"; const runs = []; for (const [k, l] of on) { const i = WEEK.findIndex((w) => w[0] === k), last = runs[runs.length - 1]; if (last && last.to === i - 1) { last.to = i; last.toLabel = l; } else runs.push({ from: i, to: i, fromLabel: l, toLabel: l }); } return runs.map((r) => (r.from === r.to ? r.fromLabel : `${r.fromLabel} to ${r.toLabel}`)).join(", "); };
+    const hhmm = (t) => { const m = /^(\d\d):(\d\d)$/.exec(t || ""); return m ? clock(Number(m[1]) * 60 + Number(m[2])) : ""; };
+    function crewForm(c) {
+      const P = SETUP.policy, people = SETUP.people.filter((p) => !p.gone);
+      return `<form class="card" data-form="crew" data-id="${esc(c.id || "")}"><div class="form-grid">
+          <div><label class="f" for="crewName">Crew name</label><input type="text" id="crewName" name="name" maxlength="60" required value="${esc(c.name || "")}"></div>
+          <div><label class="f" for="crewMin">Fewest people it can run with</label><input type="number" id="crewMin" name="minPeople" min="1" max="6" step="1" value="${c.minPeople == null ? "" : c.minPeople}" placeholder="${P.minCrew}"></div>
+          <div><label class="f" for="crewStart">Start (optional)</label><input type="time" id="crewStart" name="start" value="${esc(c.start || "")}"></div>
+          <div><label class="f" for="crewEnd">End (optional)</label><input type="time" id="crewEnd" name="end" value="${esc(c.end || "")}"></div>
+          <div class="wide"><span class="f">Days it runs</span><div class="checks">${WEEK.map(([k, l]) => `<label><input type="checkbox" name="day" value="${k}"${(c.days || ["mon", "tue", "wed", "thu", "fri"]).includes(k) ? " checked" : ""}> ${l}</label>`).join("")}</div></div>
+          <div class="wide"><span class="f">Who is on it</span><div class="checks">${people.length ? people.map((p) => `<label><input type="checkbox" name="member" value="${esc(p.code)}"${(c.members || []).includes(p.code) ? " checked" : ""}> ${esc(p.name)}</label>`).join("") : `<span class="mut">Nobody is on the People list yet. Add them there first.</span>`}</div></div>
+          <div class="wide" style="max-width:420px;"><label class="f" for="crewTruck">Its usual truck</label><select id="crewTruck" name="vehicleId" style="width:100%;"><option value="">No truck</option>${SETUP.trucks.map((t) => `<option value="${esc(t.id)}"${c.vehicleId === t.id ? " selected" : ""}>${esc(truckName(t))} · ${t.points ? pts(t.points) : "no size yet"}${t.crewId && t.crewId !== c.id ? ` (now with ${esc(t.crewName)})` : ""}</option>`).join("")}</select></div></div>
+        <p class="mut" style="margin:8px 0 0;">With no start or end, the crew runs the route window (${hhmm(P.routeStart)} to ${hhmm(P.routeEnd)}), cut to the hours its people all work.</p>
+        <div class="row-actions"><button type="submit">Save the crew</button><button type="button" class="quiet" data-act="crew-cancel">Cancel</button></div></form>`;
+    }
+    function renderCrews() {
+      const name = (code) => (SETUP.people.find((p) => p.code === code) || {}).name || code;
+      const cards = SETUP.crews.map((c, i) => S.crewEdit === c.id ? crewForm(c) : `<div class="card" data-id="${esc(c.id)}"><div class="head"><b>${esc(c.name)}</b><span class="mut">${esc(daysText(c.days))}${c.start || c.end ? ` · ${esc(hhmm(c.start) || hhmm(SETUP.policy.routeStart))} to ${esc(hhmm(c.end) || hhmm(SETUP.policy.routeEnd))}` : ""} · runs with ${c.minPeople || SETUP.policy.minCrew} or more</span></div>
+          <div class="who">${c.members.length ? c.members.map((m) => `<span>${esc(name(m))}</span>`).join("") : `<span class="out">Nobody on it yet</span>`}</div>
+          <div class="mut" style="margin-top:8px;">Truck: ${(() => { const t = SETUP.trucks.find((x) => x.id === c.vehicleId); return t ? `<b style="color:var(--text);">${esc(truckName(t))}</b> · ${t.points ? pts(t.points) : "no size yet"}` : c.vehicleId ? "one Fleet Management no longer has" : `<b style="color:var(--text);">none</b>`; })()}</div>
+          <div class="row-actions"><button type="button" class="quiet small" data-act="crew-edit">Edit</button><button type="button" class="quiet small" data-act="crew-up" ${i ? "" : "disabled"} aria-label="Move ${esc(c.name)} up">↑</button><button type="button" class="quiet small" data-act="crew-down" ${i < SETUP.crews.length - 1 ? "" : "disabled"} aria-label="Move ${esc(c.name)} down">↓</button><button type="button" class="${S.armed === "crew:" + c.id ? "danger" : "quiet"} small" data-act="crew-remove">${S.armed === "crew:" + c.id ? "Yes, remove this crew" : "Remove"}</button></div></div>`).join("");
+      $("crewsBody").className = ""; $("crewsBody").innerHTML = (cards || `<p class="mut">No crews yet.</p>`) + (S.crewEdit === "new" ? crewForm({}) : `<div class="row-actions"><button type="button" data-act="crew-new">New crew</button></div>`);
+    }
+    $("crewsBody").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      const act = b.dataset.act, card = b.closest("[data-id]"), id = card ? card.dataset.id : "";
+      if (act === "crew-new") { S.crewEdit = "new"; renderCrews(); return $("crewName").focus(); }
+      if (act === "crew-edit") { S.crewEdit = id; renderCrews(); return $("crewName").focus(); }
+      if (act === "crew-cancel") { S.crewEdit = ""; return renderCrews(); }
+      if (act === "crew-remove") { if (S.armed !== "crew:" + id) { S.armed = "crew:" + id; return renderCrews(); } return setupDo("/api/capacity/crews", { op: "remove", id }, "Crew removed."); }
+      if (act === "crew-up" || act === "crew-down") { const ids = SETUP.crews.map((c) => c.id), i = ids.indexOf(id), k = i + (act === "crew-up" ? -1 : 1); if (k < 0 || k >= ids.length) return; [ids[i], ids[k]] = [ids[k], ids[i]]; return setupDo("/api/capacity/crews", { op: "order", ids }, "Order saved."); }
+    });
+    $("crewsBody").addEventListener("submit", async (e) => {
+      e.preventDefault(); const f = e.target; if (f.dataset.form !== "crew") return;
+      const ok = await setupDo("/api/capacity/crews", { op: "save", id: f.dataset.id, name: f.name.value, minPeople: f.minPeople.value, start: f.start.value, end: f.end.value, days: checked(f, "day"), members: checked(f, "member"), vehicleId: f.vehicleId.value }, "Crew saved.");
+      if (ok) { S.crewEdit = ""; renderCrews(); }
+    });
+    function renderPeople() {
+      const sk = SETUP.skillsets;
+      const rows = SETUP.people.map((p) => `<tr data-code="${esc(p.code)}"><td><b>${esc(p.name)}</b><div class="mut">${esc([p.title, p.department].filter(Boolean).join(" · "))}</div>${p.gone ? `<span class="tag warnt">No longer in the directory: not counted</span>` : ""}</td>
+          <td class="mut">${p.gone ? "" : p.schedule ? esc(p.schedule) + (p.scheduleFrom === "job" ? " (the schedule for the job)" : "") : "No schedule on file: route hours assumed on weekdays"}</td>
+          <td><div class="checks">${sk.length ? sk.map((x) => `<label><input type="checkbox" name="skill" value="${esc(x.id)}"${p.skillsets.includes(x.id) ? " checked" : ""}> ${esc(x.name)}</label>`).join("") : `<span class="mut">No skillsets named yet</span>`}</div></td>
+          <td><label style="display:inline-flex; gap:6px; align-items:center; font-size:13px;"><input type="checkbox" name="drive"${p.canDrive ? " checked" : ""}> Drives</label></td>
+          <td class="mut">${esc(p.crews.join(", "))}</td>
+          <td class="num"><button type="button" class="${S.armed === "person:" + p.code ? "danger" : "quiet"} small" data-act="person-remove">${S.armed === "person:" + p.code ? (p.crews.length ? "Yes, and take them off their crew" : "Yes, remove") : "Remove"}</button></td></tr>`).join("");
+      $("peopleBody").className = ""; $("peopleBody").innerHTML = `<form class="bar" id="personAdd"><div class="grow" style="max-width:420px;"><label class="f" for="personPick">Add someone from the employee directory</label><select id="personPick" style="width:100%;"><option value="">Choose a person…</option>${SETUP.directory.map((d) => `<option value="${esc(d.code)}">${esc(d.name)}${d.title || d.department ? " · " + esc(d.title || d.department) : ""}</option>`).join("")}</select></div><button type="submit">Add to the list</button></form>
+        ${SETUP.people.length ? `<div class="scroll"><table style="min-width:860px;"><thead><tr><th>Person</th><th>Works</th><th>Skillsets held</th><th>Driver</th><th>Crew</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="mut">Nobody yet. Add the people who go out on deliveries and installs.</p>`}`;
+    }
+    $("peopleBody").addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id !== "personAdd") return; const code = $("personPick").value; if (!code) return $("personPick").focus(); setupDo("/api/capacity/people", { op: "save", code, skillsets: [], canDrive: true }, "Added. Tick the skillsets they hold."); });
+    $("peopleBody").addEventListener("change", (e) => {
+      const tr = e.target.closest("tr[data-code]"); if (!tr || !/^(skill|drive)$/.test(e.target.name)) return;
+      const p = SETUP.people.find((x) => x.code === tr.dataset.code);
+      setupDo("/api/capacity/people", { op: "save", code: tr.dataset.code, skillsets: checked(tr, "skill"), canDrive: tr.querySelector("[name=drive]").checked }, `${p ? p.name : "Person"} saved.`).then((ok) => { if (!ok) renderPeople(); });
+    });
+    $("peopleBody").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act=person-remove]"); if (!b) return;
+      const code = b.closest("tr").dataset.code;
+      if (S.armed !== "person:" + code) { S.armed = "person:" + code; return renderPeople(); }
+      setupDo("/api/capacity/people", { op: "remove", code }, "Removed from the list.");
+    });
+    function curveRows(o) {
+      const at = (p) => Math.round(p <= o.breakUnits ? o.base + o.perUnit * p : o.bigBase + o.bigPerUnit * p);
+      return [1, 2, 3, 4, 6, 8, 12, 16].map((p) => `<tr><td class="num">${p}</td><td class="num">${dur(at(p))}</td></tr>`).join("");
+    }
+    const typeRow = (code, value) => `<label data-type-row="${esc(code)}">${code === "default" ? "Any other type" : esc(code)}<input type="number" data-type="${esc(code)}" min="0" max="100" step="0.1" value="${value}" aria-label="Points for product type ${esc(code)}">${code === "default" ? "" : `<button type="button" data-act="type-remove" aria-label="Remove ${esc(code)}" title="Remove">×</button>`}</label>`;
+    function renderSettings() {
+      const P = SETUP.policy, R = SETUP.reading, o = P.onsite, t = P.transition, k = P.truck;
+      const n = (id, label, value, attrs, hint) => `<div><label class="f" for="${id}">${label}</label><input type="number" id="${id}" name="${id}" value="${value == null ? "" : value}" ${attrs || ""}>${hint ? `<div class="mut">${hint}</div>` : ""}</div>`;
+      const types = Object.entries(k.typePoints).sort((a, b) => (a[0] === "default") - (b[0] === "default") || a[0].localeCompare(b[0]));
+      const when = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }) : "");
+      $("settingsBody").className = ""; $("settingsBody").innerHTML = `<form id="settingsForm">
+        <h4 style="margin-top:0;">The route day</h4><div class="form-grid top">
+          <div><label class="f" for="routeStart">Trucks leave</label><input type="time" id="routeStart" name="routeStart" value="${esc(P.routeStart)}" required></div>
+          <div><label class="f" for="routeEnd">Back by</label><input type="time" id="routeEnd" name="routeEnd" value="${esc(P.routeEnd)}" required></div>
+          ${n("breakMinutes", "Break, minutes", P.breakMinutes, `min="0" max="120" step="1"`, "On days over five hours")}${n("bufferMinutes", "Kept back each day, minutes", P.bufferMinutes, `min="0" max="180" step="1"`, "For the day running long")}${n("minCrew", "Fewest people on a crew", P.minCrew, `min="1" max="6" step="1"`)}</div>
+        <h4>Time on site</h4><div class="form-grid top">
+          <div class="wide" style="max-width:640px;"><label class="f" for="method">Worked out from</label><select id="method" name="method" style="width:100%;">${Object.entries(SETUP.onsiteMethods).map(([key, l]) => `<option value="${key}"${o.method === key ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+          ${n("stopBase", "Minutes added to every stop", o.stopBase, `min="0" max="240" step="1"`, "For the walk-through and paperwork")}</div>
+        <details id="curveBox" style="margin-top:10px;"${o.method === "curve" || o.method === "larger" ? " open" : ""}><summary class="mut" style="cursor:pointer; font-weight:700;">The calibration curve's numbers</summary>
+          <p class="mut" style="margin:8px 0; max-width:80ch;">The curve turns ePASS's own figure on each service code (its units) into minutes on site. It is used only when chosen above.</p>
+          <div class="form-grid top">${n("base", "Minutes before any units", o.base, `min="0" max="600" step="1"`)}${n("perUnit", "Minutes a unit", o.perUnit, `min="0" max="120" step="0.5"`)}${n("breakUnits", "Big jobs start above, units", o.breakUnits, `min="1" max="60" step="1"`)}${n("bigBase", "Big jobs: minutes before units", o.bigBase, `min="0" max="900" step="1"`)}${n("bigPerUnit", "Big jobs: minutes a unit", o.bigPerUnit, `min="0" max="120" step="0.5"`)}
+            <div><label class="f" for="unitsColumn">Units come from the ePASS column</label><select id="unitsColumn" name="unitsColumn" style="width:100%;"><option value="">Find it${R.unitsColumn && !P.unitsColumn ? ` (using ${esc(R.unitsColumn)})` : ""}</option>${R.columns.map((c) => `<option value="${esc(c)}"${P.unitsColumn.toLowerCase() === c.toLowerCase() ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div></div>
+          <div class="scroll" style="max-width:300px; margin-top:8px;"><table class="curve"><thead><tr><th class="num">Units</th><th class="num">On site</th></tr></thead><tbody id="curveBody">${curveRows(o)}</tbody></table></div></details>
+        <h4>Getting to a stop</h4><p class="mut" style="margin:0 0 8px; max-width:80ch;">Until there are routes, every stop is allowed a fixed part plus the drive from the store, one way. Miles come from the stop's coordinates when the store's are entered below, otherwise from the ZIP's miles on the delivery-area list, otherwise the default.</p><div class="form-grid top">
+          ${n("fixedMinutes", "Fixed part of a stop change, minutes", t.fixedMinutes, `min="0" max="180" step="1"`)}${n("mph", "Driving speed, mph", t.mph, `min="5" max="80" step="1"`)}${n("roadFactor", "Road miles for each straight mile", t.roadFactor, `min="1" max="3" step="0.05"`)}${n("defaultMiles", "Road miles when the address is unknown", t.defaultMiles, `min="0" max="200" step="1"`)}${n("originLat", "Store latitude (optional)", t.originLat, `step="any"`)}${n("originLng", "Store longitude (optional)", t.originLng, `step="any"`)}
+          <div class="wide"><label style="display:inline-flex; gap:8px; align-items:center; font-size:13.5px;"><input type="checkbox" id="zipMilesAreRoad" name="zipMilesAreRoad"${t.zipMilesAreRoad ? " checked" : ""}> The miles on the delivery-area list are already road miles</label><div class="mut">Left unticked, they are taken as straight-line miles and multiplied by the road factor.</div></div></div>
+        <h4>Truck space</h4><p class="mut" style="margin:0 0 8px; max-width:84ch;">A point is the size of a box: 1% of a 53-foot trailer. An item's points come from its NetSuite item record. Until an item has them, its size is worked out from its width, height and depth when all three are on the record, and otherwise taken from the table by product type below.</p><div class="form-grid top">
+          ${n("cubicFeetPerPoint", "Cubic feet in one point", k.cubicFeetPerPoint, `min="10" max="100" step="0.5"`, "38 is 1% of a 3,800 cubic foot trailer")}${n("boxAllowancePct", "Added for the box, %", k.boxAllowancePct, `min="0" max="100" step="1"`, "When a size is worked out from an item's own dimensions")}${n("loadsPerDay", "Loads a truck takes in a day", k.loadsPerDay, `min="1" max="4" step="0.5"`)}${n("tightPoints", "Tight under, points left", k.tightPoints, `min="0" max="100" step="0.5"`)}</div>
+        <span class="f" style="margin-top:12px;">Points by ePASS product type, for an item with no size on its record</span>
+        <div class="types" id="typeGrid">${types.map(([code, v]) => typeRow(code, v)).join("")}</div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin-top:8px;"><div><label class="f" for="typeNew">Add a product type code</label><input type="text" id="typeNew" maxlength="12" style="width:150px; text-transform:uppercase;" placeholder="REBI"></div><div><label class="f" for="typeNewPts">Points</label><input type="number" id="typeNewPts" min="0" max="100" step="0.1" style="width:100px;"></div><button type="button" class="quiet" data-act="type-add">Add</button><span class="mut">The longest code that starts a product's type wins: REBI before RE.</span></div>
+        <h4>Which orders count</h4><div class="form-grid">
+          <div><label class="f" for="departments">Invoice types</label><input type="text" id="departments" name="departments" value="${esc(P.departments.join(", "))}" required></div>
+          <div><label class="f" for="skip">Job statuses left out (they start with)</label><input type="text" id="skip" name="skip" value="${esc(P.skipStatusPrefixes.join(", "))}"></div>
+          <div><label class="f" for="defaultSkillset">Work with no service line needs</label><select id="defaultSkillset" name="defaultSkillset" style="width:100%;"><option value="">No skillset: any crew</option>${SETUP.skillsets.map((x) => `<option value="${esc(x.id)}"${P.defaultSkillset === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div></div>
+        <h4>The calendar</h4><div class="form-grid">${n("tightMinutes", "Tight under, minutes left", P.tightMinutes, `min="0" max="600" step="1"`)}${n("horizonDays", "Days ahead", P.horizonDays, `min="7" max="180" step="1"`)}</div>
+        <div class="row-actions" style="margin-top:16px;"><button type="submit">Save the settings</button><button type="button" class="${S.armed === "reset" ? "danger" : "quiet"}" id="settingsReset">${S.armed === "reset" ? "Yes, put every number back" : "Back to the starting numbers"}</button><span class="mut">${SETUP.policySaved ? `Last changed ${when(SETUP.policyUpdatedAt)}${SETUP.policyUpdatedBy ? " by " + esc(SETUP.policyUpdatedBy) : ""}.` : "These are the starting numbers; nothing has been changed."}</span></div></form>
+        <h4>An item's minutes and points</h4>
+        <div class="card"><form id="itemLookup" style="display:flex; flex-wrap:wrap; gap:8px; align-items:end;"><div><label class="f" for="itemModel">Look up a model</label><input type="text" id="itemModel" maxlength="60" autocomplete="off" spellcheck="false" style="min-width:220px;"></div><div><label class="f" for="itemType">Its ePASS product type (optional)</label><input type="text" id="itemType" maxlength="12" autocomplete="off" style="width:150px; text-transform:uppercase;"></div><button type="submit" class="quiet">Look up</button></form>
+          <div id="itemResult" class="mut" style="margin-top:8px;"></div>
+          <form id="itemPaste" style="margin-top:14px;"><label class="f" for="itemText">Add or update points from a spreadsheet</label><textarea id="itemText" spellcheck="false" placeholder="Model number, Points&#10;SHP78CM5N, 0.4&#10;B36CL80ENS, 1.6"></textarea>
+            <div class="row-actions"><button type="submit" class="quiet">Add or update from paste</button><span class="mut">One model a line: the model number, its points, and its minutes if you want to set those too. Only models already on NetSuite's item list are updated.</span></div></form>
+          <p class="mut" style="margin:10px 0 0; max-width:90ch;">The usual way in is the NetSuite items upload on <a href="written-models.html">Written Models</a>: it reads the Time (in minutes) column, and a Points column as soon as the export has one. A file there with only model numbers and points updates those models and leaves the rest of the list alone.</p></div>
+        <h4>What the engine is reading</h4>
+        <div class="card"><table><tbody>
+          <tr><td>Last ePASS pull</td><td>${R.receivedAt ? `${timeOf(R.receivedAt)}, ${R.minutesOld} min ago` : "None yet"}</td></tr>
+          <tr><td>Open orders of those invoice types</td><td>${R.openOrders}, of which ${R.scheduledOrders} carry a schedule date</td></tr>
+          <tr><td>NetSuite item list</td><td>${R.items.items ? `${R.items.items.toLocaleString("en-US")} items${R.items.uploadedAt ? `, loaded ${when(R.items.uploadedAt)}` : ""}: <b>${R.items.withTime.toLocaleString("en-US")}</b> with minutes, <b>${R.items.withPoints.toLocaleString("en-US")}</b> with points${R.items.withTime ? "" : `. <b>None has minutes yet:</b> upload the items export again so its Time (in minutes) column is read`}` : "Not loaded yet"}</td></tr>
+          <tr><td>Stops from today on</td><td>${R.upcomingStops}: ${R.timedBy.netsuite} timed from NetSuite minutes, ${R.timedBy.standards} by standard minutes, ${R.timedBy.curve} by the curve${R.timedBy.none ? `, <b>${R.timedBy.none} with no time at all</b>` : ""}</td></tr>
+          <tr><td>Lines on those stops</td><td>${R.lines.netsuite} with NetSuite minutes, ${R.lines.standard} on an Agility standard because NetSuite had none${R.lines.none ? `, ${R.lines.none} with no time` : ""}</td></tr>
+          <tr><td>ePASS codes on those stops</td><td>${R.codes.onOrders}: ${R.codes.linked} tied to a NetSuite service, ${R.codes.withMinutes} of those with minutes${R.codes.unlinked.length ? `. Not tied: ${R.codes.unlinked.map(esc).join(", ")} <span class="mut">(tie them on <a href="shop-services.html">Services, Connectors &amp; Accessories</a>, under Skillsets)</span>` : ""}</td></tr>
+          <tr><td>Truck space on those stops</td><td>${pts(R.points)}${R.pointsEstimated ? `, ${pts(R.pointsEstimated)} of it estimated` : ""}. Pieces: ${R.pieces.item} with points on the item record, ${R.pieces.dimensions} worked out from dimensions, ${R.pieces.type} by product type${R.pieces.none ? `, <b>${R.pieces.none} with no size</b>` : ""}</td></tr>
+          <tr><td>Miles to those stops</td><td>${R.milesBy.coordinates} by coordinates, ${R.milesBy.zip} by ZIP, ${R.milesBy.default} on the default${R.milesBy.default ? ` <span class="mut">(their ZIP has no miles on the delivery-area list)</span>` : ""}</td></tr>
+          <tr><td>The curve's units</td><td>${R.unitsColumn ? `ePASS column <b>${esc(R.unitsColumn)}</b>: ${R.withUnits} of ${R.serviceCodes} service codes carry a figure; ${R.units} on those stops${R.epassUnits ? `, beside ePASS's own Dispatch Units of ${R.epassUnits} on the same orders` : ""}` : R.unitsColumnAsked ? `<b>${esc(R.unitsColumnAsked)} is not a column in the pull.</b> Choose another under the curve's numbers.` : R.serviceCodes ? "No column found. It only matters if the curve is chosen." : "No service codes in the pull yet"}</td></tr>
+          <tr><td>Service codes with no skillset</td><td>${R.noSkillCodes.length ? R.noSkillCodes.map((c) => `${esc(c.code)} <span class="mut">(${c.orders})</span>`).join(", ") : "None on scheduled orders"}</td></tr>
+        </tbody></table></div>`;
+    }
+    const settingsPolicy = (f) => ({
+      routeStart: f.routeStart.value, routeEnd: f.routeEnd.value, breakMinutes: f.breakMinutes.value, bufferMinutes: f.bufferMinutes.value, minCrew: f.minCrew.value,
+      onsite: { method: f.method.value, stopBase: f.stopBase.value, base: f.base.value, perUnit: f.perUnit.value, breakUnits: f.breakUnits.value, bigBase: f.bigBase.value, bigPerUnit: f.bigPerUnit.value },
+      transition: { fixedMinutes: f.fixedMinutes.value, mph: f.mph.value, roadFactor: f.roadFactor.value, defaultMiles: f.defaultMiles.value, originLat: f.originLat.value, originLng: f.originLng.value, zipMilesAreRoad: f.zipMilesAreRoad.checked },
+      truck: { cubicFeetPerPoint: f.cubicFeetPerPoint.value, boxAllowancePct: f.boxAllowancePct.value, loadsPerDay: f.loadsPerDay.value, tightPoints: f.tightPoints.value, typePoints: Object.fromEntries([...f.querySelectorAll("input[data-type]")].map((x) => [x.dataset.type, x.value])) },
+      departments: f.departments.value, skipStatusPrefixes: f.skip.value.trim() ? f.skip.value : [], defaultSkillset: f.defaultSkillset.value, unitsColumn: f.unitsColumn.value, tightMinutes: f.tightMinutes.value, horizonDays: f.horizonDays.value
+    });
+    $("settingsBody").addEventListener("change", (e) => { if (e.target.closest("#settingsForm")) S.settingsDirty = true; });
+    $("settingsBody").addEventListener("input", (e) => {
+      if (e.target.closest("#settingsForm")) S.settingsDirty = true;
+      if (!/^(base|perUnit|breakUnits|bigBase|bigPerUnit)$/.test(e.target.name || "")) return;
+      const f = $("settingsForm"), v = (key) => Number(f[key].value) || 0;
+      $("curveBody").innerHTML = curveRows({ base: v("base"), perUnit: v("perUnit"), breakUnits: v("breakUnits"), bigBase: v("bigBase"), bigPerUnit: v("bigPerUnit") });
+    });
+    $("settingsBody").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (e.target.id === "settingsForm") return setupDo("/api/capacity/settings", { policy: settingsPolicy(e.target) }, "Settings saved. Every day has been worked out again.");
+      if (e.target.id === "itemLookup") {
+        const model = $("itemModel").value.trim(); if (!model) return $("itemModel").focus();
+        $("itemResult").textContent = "Looking…";
+        try {
+          const r = await api("/api/capacity/items", { op: "lookup", model, productCode: $("itemType").value.trim() });
+          const size = r.box.from === "item" ? `${pts(r.box.points)}, from its item record` : r.box.from === "dimensions" ? `${pts(r.box.points)}, worked out from ${r.width} × ${r.height} × ${r.depth} in` : r.box.from === "type" ? `${pts(r.box.points)}, by product type` : $("itemType").value.trim() ? "no size: nothing on its record and no product type that matches" : "no size on its record; enter its product type to see what the table would give it";
+          $("itemResult").innerHTML = r.onFile ? `<b style="color:var(--text);">${esc(r.name || r.model)}</b>${r.type ? ` · ${esc(r.type)}` : ""}<br>Minutes: ${r.minutes == null ? "none on its record, so a line with it uses Agility's standard" : `<b style="color:var(--text);">${r.minutes}</b>`}<br>Truck space: ${size}` : `${esc(r.model)} is not on NetSuite's item list. ${r.box.from === "type" ? `By product type it would take ${pts(r.box.points)}.` : "A line with it uses Agility's standard minutes, and its size comes from the table by product type."}`;
+        } catch (err) { $("itemResult").textContent = err.message; }
+        return;
+      }
+      if (e.target.id === "itemPaste") {
+        if (S.busy) return; const text = $("itemText").value; if (!text.trim()) return $("itemText").focus();
+        S.busy = true; setStatus("");
+        try {
+          const r = await api("/api/capacity/items", { op: "paste", text });
+          SETUP = r.setup; S.settingsDirty = false;
+          setStatus(`Updated ${r.updated} item${r.updated === 1 ? "" : "s"}.${r.unknownCount ? ` ${r.unknownCount} ${r.unknownCount === 1 ? "model is" : "models are"} not on NetSuite's item list and ${r.unknownCount === 1 ? "was" : "were"} skipped: ${r.unknown.slice(0, 8).join(", ")}${r.unknownCount > 8 ? "…" : ""}.` : ""}${r.unreadableCount ? ` ${r.unreadableCount} line${r.unreadableCount === 1 ? "" : "s"} could not be read.` : ""}`, r.updated ? "ok" : "error");
+          renderSettings(); loadCal();
+        } catch (err) { setStatus(err.message, "error"); }
+        S.busy = false;
+      }
+    });
+    $("settingsBody").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]");
+      if (b && b.dataset.act === "type-remove") { b.closest("[data-type-row]").remove(); S.settingsDirty = true; return; }
+      if (b && b.dataset.act === "type-add") {
+        const code = $("typeNew").value.trim().toUpperCase(), v = $("typeNewPts").value;
+        if (!/^[A-Z0-9-]{1,12}$/.test(code)) return $("typeNew").focus();
+        if (v === "" || !(Number(v) >= 0)) return $("typeNewPts").focus();
+        const had = $("typeGrid").querySelector(`[data-type-row="${code}"]`);
+        if (had) had.querySelector("input").value = v; else $("typeGrid").insertAdjacentHTML("afterbegin", typeRow(code, v));
+        $("typeNew").value = ""; $("typeNewPts").value = ""; S.settingsDirty = true; return;
+      }
+      if (!e.target.closest("#settingsReset")) return;
+      if (S.armed !== "reset") { S.armed = "reset"; return renderSettings(); }
+      setupDo("/api/capacity/settings", { reset: true }, "Every number is back where it started.");
+    });
+
+    // ---------- tabs ----------
+    function showTab(tab) {
+      S.tab = tab; S.armed = ""; setStatus("");
+      for (const [t, id] of [["cal", "tabCal"], ["find", "tabFind"], ["crews", "tabCrews"], ["trucks", "tabTrucks"], ["people", "tabPeople"], ["settings", "tabSettings"]]) $(id).hidden = t !== tab;
+      document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
+      S.settingsDirty = false; S.crewEdit = "";
+      if (tab === "crews" || tab === "trucks" || tab === "people" || tab === "settings") { if (SETUP) renderSetup(); loadSetup(); }
+      if (tab === "find") $("findTicket").focus();
+    }
+    document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) showTab(b.dataset.tab); });
+    $("setupNote").addEventListener("click", (e) => { const b = e.target.closest("button[data-go]"); if (b) showTab(b.dataset.go); });
+    // the pull lands every 15 minutes: keep the calendar current while it is the thing on screen
+    setInterval(() => { if (S.tab === "cal" && !S.day && !document.hidden && CAL) loadCal(); }, 5 * 60 * 1000);
+    loadCal();
+  </script>
+</body>
+</html>

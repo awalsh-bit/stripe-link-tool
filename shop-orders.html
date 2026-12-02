@@ -610,7 +610,7 @@
 
         const lines = [
           ...(order.items || []).map((i) =>
-            `<div>${esc(i.brand)} ${esc(i.model)}${i.condition === "new" ? " · New in Box" : i.condition === "open" ? " · Open Box" : ""} <span class="ws-serial">SN ${esc(i.serial)}${i.serialType ? " · " + esc(i.serialType) : ""}</span> — ${money(i.price)}</div>`),
+            `<div>${esc(i.brand)} ${esc(i.model)}${i.closeout ? " · Closeout" : i.condition === "new" ? " · New in Box" : i.condition === "open" ? " · Open Box" : ""} <span class="ws-serial">SN ${esc(i.serial)}${i.serialType ? " · " + esc(i.serialType) : ""}</span> — ${money(i.price)}</div>`),
           // Special-order lines (the standalone checkout, 11/30): not in stock, sold at the advertised price with the
           // card on file. Nothing is held for them - they have to be ordered in.
           ...(order.special || []).map((sp) =>

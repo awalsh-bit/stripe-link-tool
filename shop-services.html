@@ -111,6 +111,38 @@
     .pick { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--hair, #e7ebf2); font-size: 13.5px; }
     .pick:first-of-type { border-top: 0; } .pick .sub { display: block; font-size: 12px; color: var(--muted); }
     .pick button { min-height: 30px; padding: 4px 12px; font-size: 12.5px; flex: none; }
+
+    /* skillsets (12/2): the names and their groups, then every service under the skillset it calls for */
+    .sk-names { border: 1.5px solid var(--border); border-radius: 14px; padding: 4px 14px 12px; margin-bottom: 16px; }
+    .sk-names table td, .sk-names table th { vertical-align: middle; }
+    .sk-names input[type="text"] { width: 100%; min-width: 120px; }
+    .sk-names td.act { white-space: nowrap; text-align: right; }
+    .sk-names td.act button { min-height: 32px; padding: 5px 11px; font-size: 12.5px; margin-left: 4px; }
+    .sk-names button.arrow { background: var(--soft-2, #eef2f7); color: var(--text); width: 32px; padding: 0; }
+    .sk-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; padding-top: 12px; }
+    .sk-bulk { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--surface, #fff); border: 1.5px solid var(--primary); border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; font-size: 13.5px; }
+    .sk-group { border: 1.5px solid var(--border); border-radius: 14px; margin-bottom: 12px; overflow: hidden; }
+    .sk-group > header { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 10px 14px; background: var(--primary-wash, #f4f9f5); }
+    html[data-theme="dark"] .sk-group > header { background: var(--row-alt); }
+    .sk-group > header b { font-size: 14.5px; } .sk-group.none > header { background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); }
+    .sk-group.none { color: var(--text); font-size: inherit; }   /* "none" is also the page's mark for an empty value; this is a whole group */
+    .sk-group table td { vertical-align: middle; } .sk-group table tr:last-child td { border-bottom: 0; }
+    .sk-group td.tick { width: 34px; } .sk-group td.tick input { width: 18px; height: 18px; }
+    .sk-group td.pick-sk select { min-height: 34px; max-width: 230px; }
+    .sk-warn { background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; line-height: 1.5; margin-bottom: 14px; }
+    .sk-warn button.link { color: inherit; }
+    .sk-warn.soft { background: var(--soft-2, #eef2f7); color: var(--text); }
+    .sk-link { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 4px; font-size: 12.5px; }
+    .sk-link select { min-height: 32px; width: 100%; max-width: 340px; font-size: 13px; }
+    @media (max-width: 760px) {
+      .sk-group th.opt, .sk-group td.opt { display: none; } .sk-group td.pick-sk select { max-width: 138px; } .sk-group td, .sk-group th { padding: 8px 6px; }
+      .sk-link select { max-width: 100%; }
+      .sk-names thead { display: none; } .sk-names table, .sk-names tbody { display: block; }
+      .sk-names tr { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--hair, #e7ebf2); }
+      .sk-names td { display: block; border: 0; padding: 0; } .sk-names td.num::after { content: attr(data-l); color: var(--muted); }
+      .sk-names td.act { flex: 1 1 100%; text-align: left; } .sk-names td.act button:first-child { margin-left: 0; }
+      .sk-names tr:has(#skEditName) td:not(.act):not(.num) { flex: 1 1 100%; }
+    }
   </style>
 </head>
 <body data-shell-label="Services, Connectors & Accessories" data-shell-icon="sales">
@@ -135,6 +167,7 @@
         <button type="button" data-tab="items" aria-pressed="false">All items</button>
         <button type="button" data-tab="check" aria-pressed="false">Check a model</button>
         <button type="button" data-tab="rules" aria-pressed="false">Rules set in the file</button>
+        <button type="button" data-tab="skills" aria-pressed="false">Skillsets</button>
       </div>
 
       <!-- by class and brand -->
@@ -181,6 +214,19 @@
         <p class="section-note">These rules still live in <code>data/shop-addons.json</code> and apply on top of everything set on this page. They are shown here so the picture is complete; changing one is a change to the file.</p>
         <div id="rulesBody"></div>
       </div>
+
+      <!-- skillsets -->
+      <div id="tabSkills" hidden>
+        <p class="section-note">A skillset is what a crew has to be able to do to take a service. Name each one, put related ones in a group, and give every service one skillset. <a href="capacity.html">Capacity</a> reads this: a job only counts against the crews that hold every skillset its services call for. Who holds which skillset is set there, under People. Each ePASS service code is also tied here to the NetSuite service it stands for, so a ticket line takes that service's minutes and, unless the code has a skillset of its own, its skillset.</p>
+        <div id="skillWarn"></div>
+        <div class="sk-names" id="skillNames"></div>
+        <div class="bar">
+          <div><label class="f" for="skillShow">Show</label><select id="skillShow"><option value="">Every service</option><option value="none">Without a skillset</option><option value="orders">On scheduled orders</option><option value="shop">Shop services</option><option value="netsuite">Other NetSuite services</option><option value="epass">ePASS service codes</option><option value="unlinked">ePASS codes with no NetSuite service</option></select></div>
+          <div class="grow"><label class="f" for="skillFind">Find</label><input type="search" id="skillFind" placeholder="A service or an ePASS code…" autocomplete="off"></div>
+        </div>
+        <div id="skillBulk"></div>
+        <div id="skillServices" class="mut">Loading…</div>
+      </div>
     </div>
   </div>
 
@@ -209,7 +255,9 @@
     const KIND_WORD = { service: "Service", connector: "Connector", accessory: "Accessory" };
 
     let D = null;                                   // the server's view
-    const S = { tab: "map", brand: "", category: "", find: "", ownOnly: true, emptyOnly: false, itemKind: "", itemFind: "", reqEdit: "", reqDraft: null, pick: null, armed: "" };
+    const S = { tab: "map", brand: "", category: "", find: "", ownOnly: true, emptyOnly: false, itemKind: "", itemFind: "", reqEdit: "", reqDraft: null, pick: null, armed: "",
+      skShow: "", skFind: "", skPicked: new Set(), skEdit: "", skArmed: "", skLink: "" };
+    let K = null;                                   // skillsets: the names and every service with the one it calls for
 
     // ---------- the data, read the way the server lays it ----------
     const item = (id) => D.items[id] || { id, name: id.replace(/^(misc|model):/, ""), kind: "connector", price: null, missing: true };
@@ -350,6 +398,86 @@
       $("rulesBody").innerHTML = (v + p) || `<p class="mut">No rules in the file.</p>`;
     }
 
+    // ---------- skillsets ----------
+    // One skillset per service. An ePASS code is tied to the NetSuite service it stands for: it takes that service's
+    // minutes and, with no skillset of its own, that service's skillset.
+    const skTied = (r) => Boolean(r.link && r.link.via !== "none" && r.link.onFile);
+    const postSkill = (body) => api("/api/skillsets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const skName = (id) => (K.skillsets.find((x) => x.id === id) || {}).name || "";
+    const skOf = (r) => r.skillset || (r.follows ? r.follows.skillset : "");
+    const skOptions = (current, blank) => `<option value="">${blank}</option>` + K.skillsets.map((x) => `<option value="${esc(x.id)}"${x.id === current ? " selected" : ""}>${esc(x.group ? x.group + " · " + x.name : x.name)}</option>`).join("");
+    async function loadSkills() {
+      try { K = await api("/api/skillsets"); renderSkills(); }
+      catch (e) { $("skillServices").className = ""; $("skillServices").innerHTML = `<p class="status show error">${esc(e.message || "Unable to load the skillsets.")}</p>`; }
+    }
+    async function changeSkill(body, done) {
+      if (saving) return; saving = true; setStatus("");
+      try { K = await postSkill(body); setStatus(done || "Saved.", "ok"); }
+      catch (e) { setStatus(e.message || "That change couldn't be saved.", "error"); }
+      saving = false; S.skArmed = ""; renderSkills();
+    }
+    function renderSkillNames() {
+      const groups = [...new Set(K.skillsets.map((x) => x.group).filter(Boolean))];
+      const rows = K.skillsets.map((x, i) => S.skEdit === x.id
+        ? `<tr data-sk="${esc(x.id)}"><td><input type="text" id="skEditName" value="${esc(x.name)}" maxlength="60" aria-label="Skillset name"></td><td><input type="text" id="skEditGroup" value="${esc(x.group)}" maxlength="60" list="skGroups" aria-label="Group" placeholder="No group"></td><td class="num mut" data-l=" services">${x.services}</td><td class="num mut" data-l=" people">${x.people}</td>
+            <td class="act"><button type="button" data-act="sk-save">Save</button><button type="button" class="quiet" data-act="sk-cancel">Cancel</button></td></tr>`
+        : `<tr data-sk="${esc(x.id)}"><td><b>${esc(x.name)}</b></td><td>${x.group ? esc(x.group) : `<span class="mut">No group</span>`}</td><td class="num" data-l=" services">${x.services}</td><td class="num" data-l=" people">${x.people}</td>
+            <td class="act"><button type="button" class="arrow" data-act="sk-up" ${i ? "" : "disabled"} aria-label="Move ${esc(x.name)} up" title="Move up">↑</button><button type="button" class="arrow" data-act="sk-down" ${i < K.skillsets.length - 1 ? "" : "disabled"} aria-label="Move ${esc(x.name)} down" title="Move down">↓</button><button type="button" class="quiet" data-act="sk-edit">Rename</button><button type="button" class="${S.skArmed === x.id ? "danger" : "quiet"}" data-act="sk-remove">${S.skArmed === x.id ? (x.services ? `Yes, remove it from ${x.services} service${x.services === 1 ? "" : "s"}` : "Yes, remove it") : "Remove"}</button></td></tr>`).join("");
+      $("skillNames").innerHTML = `<datalist id="skGroups">${groups.map((g) => `<option value="${esc(g)}">`).join("")}</datalist>
+        ${K.skillsets.length ? `<table><thead><tr><th>Skillset</th><th>Group</th><th>Services</th><th>People who hold it</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="mut" style="margin:12px 0 0;">No skillsets yet. Name the first one below, for example the kinds of work only some crews can do.</p>`}
+        <form class="sk-add" id="skAddForm"><div><label class="f" for="skNewName">New skillset</label><input type="text" id="skNewName" maxlength="60" placeholder="Name" style="min-width:200px;"></div><div><label class="f" for="skNewGroup">Group (optional)</label><input type="text" id="skNewGroup" maxlength="60" list="skGroups" placeholder="For example Install" style="min-width:170px;"></div><button type="submit">Add skillset</button></form>`;
+    }
+    function skillRows() {
+      const q = S.skFind.trim().toLowerCase();
+      return K.services.filter((r) => (!q || `${r.name} ${r.code || ""} ${r.link && r.link.name ? r.link.name : ""} ${(r.codes || []).join(" ")}`.toLowerCase().includes(q))
+        && (S.skShow === "" || (S.skShow === "none" && !skOf(r)) || (S.skShow === "orders" && r.onOrders) || (S.skShow === "shop" && r.source === "shop") || (S.skShow === "netsuite" && r.source === "netsuite") || (S.skShow === "epass" && r.source === "epass") || (S.skShow === "unlinked" && r.source === "epass" && !skTied(r))));
+    }
+    function renderSkills() {
+      if (!K) return;
+      renderSkillNames();
+      // what Capacity is missing: an ePASS code on scheduled work with no skillset of its own or through its service
+      const waiting = K.services.filter((r) => r.source === "epass" && r.onOrders && !skOf(r));
+      $("skillWarn").innerHTML = (waiting.length ? `<div class="sk-warn"><b>${waiting.length} service${waiting.length === 1 ? "" : "s"} on scheduled orders ${waiting.length === 1 ? "has" : "have"} no skillset yet.</b> Until ${waiting.length === 1 ? "it does" : "they do"}, Capacity assumes any crew can do that work. <button type="button" class="link" data-act="sk-show-orders">Show ${waiting.length === 1 ? "it" : "them"}</button></div>` : "")
+        + (K.unlinked ? `<div class="sk-warn soft"><b>${K.unlinked} ePASS code${K.unlinked === 1 ? "" : "s"} on scheduled orders ${K.unlinked === 1 ? "is" : "are"} not tied to a NetSuite service.</b> ${K.unlinked === 1 ? "Its" : "Their"} time comes from Agility's standard minutes until ${K.unlinked === 1 ? "it is" : "they are"}. <button type="button" class="link" data-act="sk-show-unlinked">Show ${K.unlinked === 1 ? "it" : "them"}</button></div>` : "")
+        + (K.feed && K.feed.receivedAt ? "" : `<div class="sk-warn">No ePASS pull has arrived yet, so only NetSuite's services are listed. ePASS service codes show here after the next pull.</div>`);
+      const rows = skillRows(), shown = new Set(rows.map((r) => r.id));
+      for (const id of [...S.skPicked]) if (!shown.has(id)) S.skPicked.delete(id);
+      const n = S.skPicked.size;
+      $("skillBulk").innerHTML = n ? `<div class="sk-bulk"><b>${n} ticked</b><label for="skBulkTo" class="mut">Give ${n === 1 ? "it" : "them"}</label><select id="skBulkTo">${skOptions("", "Choose a skillset…")}<option value="__none">No skillset</option></select><button type="button" data-act="sk-bulk">Apply</button><button type="button" class="quiet" data-act="sk-clear">Clear the ticks</button></div>` : "";
+      const FROM = { shop: "Shop service", netsuite: "NetSuite service" };
+      const VIA = { file: "match file", name: "same name", chosen: "chosen here" };
+      const linkLine = (r) => {
+        const l = r.link;
+        if (S.skLink === r.code) {
+          const cur = l && l.via !== "none" && l.onFile ? l.key : l && l.via === "none" ? "__none" : "";
+          return `<div class="sk-link"><label for="skLinkTo" class="mut">NetSuite service</label><select id="skLinkTo" data-act="sk-link"><option value="">Choose…</option><option value="__none"${cur === "__none" ? " selected" : ""}>None of NetSuite's services</option>${l && (l.via === "chosen" || l.via === "none") ? `<option value="__auto">Back to the automatic match</option>` : ""}${K.netsuiteServices.map((x) => `<option value="${esc(x.key)}"${x.key === cur ? " selected" : ""}>${esc(x.name)}${x.minutes != null ? ` · ${x.minutes} min` : ""}</option>`).join("")}</select><button type="button" class="link" data-act="sk-link-cancel">Cancel</button></div>`;
+        }
+        const text = !l ? `<span>Not tied to a NetSuite service</span>` : l.via === "none" ? `<span>Not a NetSuite service</span>` : !l.onFile ? `<span>Tied to ${esc(l.name)}, which NetSuite's item list does not have</span>` : `<span>NetSuite: <b style="color:var(--text);">${esc(l.name)}</b></span><span class="tag">${VIA[l.via] || ""}</span>`;
+        return `<div class="sk-link mut">${text}<button type="button" class="link" data-act="sk-link-edit">${l ? "Change" : "Tie it"}</button></div>`;
+      };
+      const mins = (r) => r.minutes != null ? `${r.minutes} min${r.source !== "epass" && r.minutesFrom === "file" ? ` <span class="mut" title="From the shop's own file: NetSuite's item list has no minutes for it yet">shop file</span>` : ""}`
+        : r.source === "epass" && r.standard ? `<span class="mut" title="Agility's standard minutes: no NetSuite minutes for this code">${r.standard} min, standard</span>` : `<span class="mut">no time</span>`;
+      const row = (r) => {
+        const sub = [r.source === "epass" ? `ePASS ${r.code}` : "", r.follows ? `follows the skillset of ${r.follows.name}` : "", r.obsolete ? "obsolete in ePASS" : "", r.source !== "epass" && r.codes && r.codes.length ? `ePASS ${r.codes.length === 1 ? "code" : "codes"} ${r.codes.join(", ")}` : ""].filter(Boolean).join(" · ");
+        return `<tr data-id="${esc(r.id)}"${r.code ? ` data-code="${esc(r.code)}"` : ""}><td class="tick"><input type="checkbox" data-act="sk-tick" ${S.skPicked.has(r.id) ? "checked" : ""} aria-label="Tick ${esc(r.name)}"></td>
+          <td><b>${esc(r.name)}</b>${sub ? `<div class="mut">${esc(sub)}</div>` : ""}${r.source === "epass" ? linkLine(r) : ""}</td>
+          <td class="opt"><span class="tag">${FROM[r.source] || (r.kind === "delivery" ? "ePASS delivery" : r.kind === "survey" ? "ePASS survey" : "ePASS install")}</span></td>
+          <td class="num opt">${mins(r)}</td>
+          <td class="num opt">${r.onOrders ? `${r.onOrders} scheduled` : ""}</td>
+          <td class="pick-sk"><select data-act="sk-set" aria-label="Skillset for ${esc(r.name)}">${skOptions(r.skillset, r.follows ? `Follows ${r.follows.name}` : "No skillset")}</select></td></tr>`;
+      };
+      const table = (list) => `<table><thead><tr><th></th><th>Service</th><th class="opt">From</th><th class="opt">Minutes</th><th class="opt">Orders</th><th>Skillset</th></tr></thead><tbody>${list.map(row).join("")}</tbody></table>`;
+      const blocks = [];
+      const none = rows.filter((r) => !skOf(r));
+      if (none.length) blocks.push(`<div class="sk-group none"><header><b>No skillset yet</b><span>${none.length} service${none.length === 1 ? "" : "s"} · any crew is assumed able</span><button type="button" class="link" data-act="sk-tick-all" data-sk="">Tick all ${none.length}</button></header>${table(none)}</div>`);
+      for (const x of K.skillsets) {
+        const mine = rows.filter((r) => skOf(r) === x.id);
+        if (!mine.length) continue;
+        blocks.push(`<div class="sk-group"><header><b>${esc(x.name)}</b>${x.group ? `<span class="tag">${esc(x.group)}</span>` : ""}<span class="mut">${mine.length} service${mine.length === 1 ? "" : "s"}</span><button type="button" class="link" data-act="sk-tick-all" data-sk="${esc(x.id)}">Tick all</button></header>${table(mine)}</div>`);
+      }
+      $("skillServices").className = ""; $("skillServices").innerHTML = blocks.join("") || `<p class="mut">Nothing matches.</p>`;
+    }
+
     // ---------- check a model ----------
     async function runCheck() {
       const model = $("checkModel").value.trim(); if (!model) return;
@@ -404,9 +532,9 @@
       $("lastChange").textContent = D.lastChange ? `Last change ${new Date(D.lastChange.at).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${D.lastChange.by ? " by " + D.lastChange.by : ""}.` : (D.seeded ? "" : "Nothing has been changed here yet: the shop is running on the map in the file.");
     }
     function render() {
-      for (const [tab, id] of [["map", "tabMap"], ["items", "tabItems"], ["check", "tabCheck"], ["rules", "tabRules"]]) $(id).hidden = S.tab !== tab;
+      for (const [tab, id] of [["map", "tabMap"], ["items", "tabItems"], ["check", "tabCheck"], ["rules", "tabRules"], ["skills", "tabSkills"]]) $(id).hidden = S.tab !== tab;
       document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === S.tab)));
-      if (S.tab === "map") renderMap(); else if (S.tab === "items") renderItems(); else if (S.tab === "rules") renderRules();
+      if (S.tab === "map") renderMap(); else if (S.tab === "items") renderItems(); else if (S.tab === "rules") renderRules(); else if (S.tab === "skills") { if (K) renderSkills(); else loadSkills(); }
     }
     let saving = false;
     async function change(body, done) {
@@ -462,6 +590,57 @@
       if (act === "req-del") { const g = S.reqDraft[Number(b.dataset.g)]; g.splice(g.indexOf(b.dataset.id), 1); return renderItems(); }
       if (act === "req-save") { const id = S.reqEdit; S.reqEdit = ""; return change({ op: "requires", installId: id, groups: S.reqDraft.filter((g) => g.length) }, "Saved. The shop adds those parts when the service is picked."); }
       if (act === "req-file") { const id = S.reqEdit; S.reqEdit = ""; return change({ op: "requires", installId: id, groups: null }, "Back to the file's rule."); }
+    });
+
+    // skillsets
+    $("skillShow").addEventListener("change", (e) => { S.skShow = e.target.value; renderSkills(); });
+    $("skillFind").addEventListener("input", (e) => { S.skFind = e.target.value; renderSkills(); });
+    $("skillWarn").addEventListener("click", (e) => {
+      const show = e.target.closest("[data-act=sk-show-orders]") ? "none" : e.target.closest("[data-act=sk-show-unlinked]") ? "unlinked" : "";
+      if (show) { S.skShow = show; S.skFind = ""; $("skillShow").value = show; $("skillFind").value = ""; renderSkills(); }
+    });
+    $("skillNames").addEventListener("submit", (e) => {
+      if (e.target.id !== "skAddForm") return; e.preventDefault();
+      const name = $("skNewName").value.trim(); if (!name) return $("skNewName").focus();
+      changeSkill({ op: "save", name, group: $("skNewGroup").value.trim() }, `${name} added. Give it to the services that call for it below.`);
+    });
+    $("skillNames").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.target.id === "skEditName" || e.target.id === "skEditGroup")) { e.preventDefault(); $("skillNames").querySelector("[data-act=sk-save]").click(); } });
+    $("skillNames").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      const tr = b.closest("tr[data-sk]"), id = tr ? tr.dataset.sk : "", act = b.dataset.act;
+      if (act === "sk-edit") { S.skEdit = id; S.skArmed = ""; renderSkillNames(); return $("skEditName").focus(); }
+      if (act === "sk-cancel") { S.skEdit = ""; return renderSkillNames(); }
+      if (act === "sk-save") { S.skEdit = ""; return changeSkill({ op: "save", id, name: $("skEditName").value.trim(), group: $("skEditGroup").value.trim() }, "Saved."); }
+      if (act === "sk-remove") { if (S.skArmed !== id) { S.skArmed = id; return renderSkillNames(); } return changeSkill({ op: "remove", id }, "Removed. Its services have no skillset now."); }
+      if (act === "sk-up" || act === "sk-down") {
+        const ids = K.skillsets.map((x) => x.id), i = ids.indexOf(id), j = i + (act === "sk-up" ? -1 : 1);
+        if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]];
+        return changeSkill({ op: "order", ids }, "Order saved.");
+      }
+    });
+    $("skillBulk").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      if (b.dataset.act === "sk-clear") { S.skPicked.clear(); return renderSkills(); }
+      const to = $("skBulkTo").value; if (!to) return $("skBulkTo").focus();
+      const ids = [...S.skPicked]; S.skPicked.clear();
+      changeSkill({ op: "assign", itemIds: ids, skillsetId: to === "__none" ? "" : to }, to === "__none" ? `Skillset taken off ${ids.length} service${ids.length === 1 ? "" : "s"}.` : `${ids.length} service${ids.length === 1 ? "" : "s"} now call${ids.length === 1 ? "s" : ""} for ${skName(to)}.`);
+    });
+    $("skillServices").addEventListener("change", (e) => {
+      const el = e.target, tr = el.closest("tr[data-id]"); if (!tr) return;
+      if (el.dataset.act === "sk-tick") { if (el.checked) S.skPicked.add(tr.dataset.id); else S.skPicked.delete(tr.dataset.id); return renderSkills(); }
+      if (el.dataset.act === "sk-link") {
+        const code = tr.dataset.code, v = el.value, to = K.netsuiteServices.find((x) => x.key === v); if (!v) return;
+        S.skLink = "";
+        return changeSkill(v === "__auto" ? { op: "unlink", code } : { op: "link", code, service: v === "__none" ? "" : v }, v === "__auto" ? `${code} is back on the automatic match.` : v === "__none" ? `${code} is marked as none of NetSuite's services.` : `${code} is ${to ? to.name : "tied"}.`);
+      }
+      if (el.dataset.act === "sk-set") { const r = K.services.find((x) => x.id === tr.dataset.id); return changeSkill({ op: "assign", itemIds: [tr.dataset.id], skillsetId: el.value }, el.value ? `${r ? r.name : "It"} now calls for ${skName(el.value)}.` : "Skillset taken off."); }
+    });
+    $("skillServices").addEventListener("click", (e) => {
+      const l = e.target.closest("button[data-act=sk-link-edit], button[data-act=sk-link-cancel]");
+      if (l) { S.skLink = l.dataset.act === "sk-link-edit" ? l.closest("tr[data-id]").dataset.code : ""; renderSkills(); if (S.skLink) { const sel = $("skLinkTo"); if (sel) sel.focus(); } return; }
+      const b = e.target.closest("button[data-act=sk-tick-all]"); if (!b) return;
+      for (const r of skillRows()) if (skOf(r) === b.dataset.sk) S.skPicked.add(r.id);
+      renderSkills();
     });
 
     (async () => {

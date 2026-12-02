@@ -264,6 +264,7 @@
           { href: "sales-order-health.html", title: "Sales Order Health Report" },
           { href: "sales-order-detail.html", title: "Sales Order Detail" },
           { href: "brand-sales.html", title: "Brand Sales" },
+          { href: "model-replacements.html", title: "Model Replacements" },
           { href: "lead-report.html", title: "DIBS Lead Report" },
           { href: "builder-prospects.html", title: "Builder Prospect List" },
           { href: "builder-prospect-manager.html", title: "Builder Prospect Manager" },
@@ -314,6 +315,7 @@
           { href: "dispatch.html", title: "Delivery Dispatch" },
           { href: "driver.html", title: "Driver Run Sheet" },
           { href: "dispatch-work.html", title: "Dispatch Work" },
+          { href: "capacity.html", title: "Capacity" },
           { href: "fleet.html", title: "Fleet Management" }
         ]
       },

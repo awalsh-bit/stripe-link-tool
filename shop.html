@@ -286,6 +286,7 @@
     .item-card.has-eye .item-img { margin-top: 18px; }
     .item-card.has-eye .eye-badge + .item-brand, .item-card.has-eye .eye-badge + .cond-badge + .item-brand { margin-top: 24px; }
     .cond-badge.open { background: #fef3c7; color: #92400e; }
+    .cond-badge.closeout { background: #fef3c7; color: #92400e; } /* a sealed unit at its own price (12/1) */
     .cond-badge.stock-in { background: #dcfce7; color: #166534; }
     .cond-badge.stock-low { background: #fef3c7; color: #92400e; }
     .item-price.incart { font-size: 12.5px; font-weight: 600; color: var(--muted); line-height: 1.25; }
@@ -777,7 +778,7 @@
     .skel { border-radius: 3px; background: linear-gradient(90deg, #EDEAE4 25%, #F2F1EE 50%, #EDEAE4 75%); background-size: 200% 100%; }
     .cond-badge { left: 10px; right: auto; border-radius: 3px; box-shadow: none; font-weight: 700; letter-spacing: .02em; text-transform: none; font-size: 11px; padding: 4px 8px; }
     .cond-badge.new, .cond-badge.stock-in { background: var(--ok); color: #fff; }
-    .cond-badge.open, .cond-badge.stock-low { background: var(--copper); color: #fff; }
+    .cond-badge.open, .cond-badge.stock-low, .cond-badge.closeout { background: var(--copper); color: #fff; }
     .item-card.has-eye .eye-badge { left: auto; right: 10px; }
     .eye-badge { border-radius: 3px; box-shadow: none; font-weight: 700; }
     .item-brand { color: var(--muted); font-size: 11px; letter-spacing: .09em; font-weight: 600; }
@@ -2046,6 +2047,8 @@
         ? `<span class="cond-badge stock-in">In Stock</span>`
         : `<span class="cond-badge stock-low">Low Stock</span>`;
     }
+    // Closeout (Andrew 12/1): a sealed unit sold at its own price. Still new in the box - the word names the deal.
+    if (item.closeout) return `<span class="cond-badge closeout">Closeout</span>`;
     if (item.condition === "new") return `<span class="cond-badge new">New in Box</span>`;
     if (item.condition === "open") return `<span class="cond-badge open">${item.serialType === "DISPLAY" ? "Floor Model" : "Open Box"}</span>`;
     return "";
@@ -3062,7 +3065,7 @@
   function gaItem(i) {
     return {
       item_id: String(i.model || ""), item_name: [i.brand, i.model].filter(Boolean).join(" "), item_brand: i.brand || "",
-      item_category: gaDept(i), item_variant: i.condition === "new" ? "New in Box" : i.condition === "open" ? (i.serialType === "DISPLAY" ? "Floor Model" : "Open Box") : "",
+      item_category: gaDept(i), item_variant: i.closeout ? "Closeout" : i.condition === "new" ? "New in Box" : i.condition === "open" ? (i.serialType === "DISPLAY" ? "Floor Model" : "Open Box") : "",
       ...(Number(i.price) > 0 ? { price: r2(i.price) } : {}), quantity: 1
     };
   }
@@ -3709,7 +3712,7 @@
       line.innerHTML = `
         <div class="info">
           <div class="nm">${esc(item.brand)} ${esc(item.model)}</div>
-          <div class="ds">${item.condition === "new" ? "New in Box · " : item.condition === "open" ? (item.serialType === "DISPLAY" ? "Floor Model · " : "Open Box · ") : ""}${esc(item.description)}</div>
+          <div class="ds">${item.closeout ? "Closeout · " : item.condition === "new" ? "New in Box · " : item.condition === "open" ? (item.serialType === "DISPLAY" ? "Floor Model · " : "Open Box · ") : ""}${esc(item.description)}</div>
           <button class="rm-btn" data-rm-item="${esc(item.id)}">Remove</button>
         </div>
         <div class="pr">${item.price != null ? money(item.price) : state.cartPriceError ? '<span class="muted" style="font-size:12px;">price unavailable — <a href="tel:512-894-0907">call</a> or <a class="text-us" href="sms:+15128940907"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Text Us</a></span>' : '<span class="muted" style="font-size:12px;">pricing…</span>'}</div>`;

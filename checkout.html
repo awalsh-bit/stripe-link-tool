@@ -138,7 +138,7 @@
     .part { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 14px; }
     .part .p-what { min-width: 0; }
     .tag { display: inline-block; font-family: var(--f-display); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--ok-line); background: var(--ok-bg); color: var(--ok-text); margin-right: 6px; white-space: nowrap; }
-    .tag.special { border-color: var(--copper-line); background: var(--copper-soft); color: var(--accent-dark); }
+    .tag.special, .tag.closeout { border-color: var(--copper-line); background: var(--copper-soft); color: var(--accent-dark); }
     .tag.quote { border-color: var(--line); background: var(--sunk); color: var(--muted); }
     .tag.gone { border-color: var(--danger-line); background: var(--danger-bg); color: #991B1B; }
     .was { color: var(--muted); text-decoration: line-through; margin-right: 6px; font-size: 13px; }
@@ -249,7 +249,7 @@
   function gaItems() {
     const out = [];
     for (const v of S.view?.view || []) {
-      for (const p of v.parts) if ((p.kind === "stock" || p.kind === "special") && p.each > 0) out.push({ item_id: v.itemModel, item_name: [v.brand, v.shown].filter(Boolean).join(" "), item_brand: v.brand || "", item_category: v.merchSubclass || "", item_variant: p.kind === "special" ? "Special Order" : p.condition === "new" ? "New in Box" : "Open Box", price: r2(p.each), quantity: p.qty });
+      for (const p of v.parts) if ((p.kind === "stock" || p.kind === "special") && p.each > 0) out.push({ item_id: v.itemModel, item_name: [v.brand, v.shown].filter(Boolean).join(" "), item_brand: v.brand || "", item_category: v.merchSubclass || "", item_variant: p.kind === "special" ? "Special Order" : p.closeout ? "Closeout" : p.condition === "new" ? "New in Box" : "Open Box", price: r2(p.each), quantity: p.qty });
       for (const s of v.services) { const a = S.view.addons[s.id]; if (a && s.charged > 0 && a.price > 0) out.push({ item_id: a.id, item_name: a.name, item_category: a.type === "install" ? "Installation" : "Parts", price: r2(a.price), quantity: s.charged }); }
     }
     return out;
@@ -301,7 +301,7 @@
     : p.reason === "area" ? "A special order for your area. A consultant will confirm price, timing and delivery."
     : p.reason === "discontinued" ? "This model may be discontinued. A consultant will confirm what is available."
     : "A consultant will confirm price and availability.";
-  const partTag = (p) => p.kind === "stock" ? `<span class="tag">${p.condition === "new" ? "In stock" : "Open box"}</span>`
+  const partTag = (p) => p.kind === "stock" ? (p.closeout ? '<span class="tag closeout">Closeout</span>' : `<span class="tag">${p.condition === "new" ? "In stock" : "Open box"}</span>`) // closeout: a sealed unit at its own price (12/1)
     : p.kind === "special" ? '<span class="tag special">Special order</span>'
     : p.kind === "gone" ? '<span class="tag gone">No longer available</span>'
     : p.kind === "paused" ? '<span class="tag quote">Checking stock</span>'

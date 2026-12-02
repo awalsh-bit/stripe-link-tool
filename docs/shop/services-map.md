@@ -20,7 +20,7 @@ What is set here is what the Express shop's *Complete the setup* prompt offers, 
 
 The kind belongs to the item, not to where it is given. To begin with the 62 NetSuite service items are services and the 11 install parts are connectors; nothing is an accessory until something is filed as one.
 
-## The four tabs
+## The tabs
 
 **By class and brand.** One block per Merch Class: the class row on top, its subclasses under it, and a column for each kind.
 
@@ -38,6 +38,19 @@ The kind belongs to the item, not to where it is given. To begin with the 62 Net
 - Fisher & Paykel `DD…` models take the DishDrawer install.
 - Cove, Miele, Gaggenau and Thermador dishwashers take the pro dishwasher install.
 - Where a subclass offers both a no-panel and a with-panel install, NetSuite's finish picks one.
+
+**Skillsets** (12/2). What a crew has to be able to do to take a service. This tab does not change what the shop offers; the capacity engine reads it (`docs/dispatch/capacity-engine.md`).
+
+- Name each skillset and, if you like, put related ones in a group. Skillsets are separate qualifications, not levels: holding one says nothing about another. Rename, reorder or remove them in the list at the top; removing one takes it off its services.
+- Give every service one skillset. The list has NetSuite's services (the ones the shop sells and the rest of NetSuite's service items) and the ePASS service codes: every misc charge Dispatch Work's line rules read as an install, a survey or a delivery. Each shows its minutes and how many scheduled orders it is on. Change one from its own row, or tick several and give them a skillset together.
+- **Each ePASS code is tied to the NetSuite service it stands for** (added 12/2 with NetSuite's minutes). ePASS is where tickets are written, so a ticket line is an ePASS code; the tie is how that line gets the NetSuite service's minutes and, unless the code has a skillset of its own, its skillset. The row says which service and how that was decided: "match file" (the 62 matches marked Sure in the draft of 12/2, kept in `data/epass-service-links.json`), "same name" (the names match once ePASS's abbreviations are spelled out), or "chosen here". Change picks another service, or "None of NetSuite's services"; a choice made here wins over the file and is kept. "Back to the automatic match" forgets the choice.
+- The match file's rows were never confirmed one by one, so treat them as a starting point and correct them here.
+- A code tied to nothing takes Agility's standard minutes and has no service to follow. A note at the top counts the ones on scheduled orders and shows them.
+- The Minutes column is NetSuite's Time (in minutes) for the service. "shop file" beside it means NetSuite's item list has no minutes on file for that service yet, so the shop file's own figure is shown. For an ePASS code with no NetSuite minutes it shows Agility's standard and says so.
+- A service with no skillset can be done by any crew as far as Capacity is concerned. A banner counts the ePASS codes on scheduled orders that end up with none.
+- Who holds which skillset is set on Capacity, under People.
+
+Stored in `skillsets (id, name, group_name, sort)`, `skillset_items (item_id, skillset_id)` and `service_code_links (code, service_key, service_name)`. An `item_id` is a shop service id, `ns:<KEY>` for a NetSuite service the shop does not sell, or `misc:<ePASS code>` (`lib/skillsets.js`). Routes: `GET /api/skillsets`, `POST /api/skillsets` with `{ op: "save", id?, name, group }`, `{ op: "remove", id }`, `{ op: "order", ids }`, `{ op: "assign", itemIds, skillsetId }`, `{ op: "link", code, service }` (an empty service marks the code as none of them) or `{ op: "unlink", code }`. Open to the Online Shop Orders grant and to Dispatch. Changes are in the Activity Audit as `skillsets_changed`.
 
 ## How it resolves
 

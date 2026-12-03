@@ -132,6 +132,13 @@
     .who { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
     .who span { font-size: 12.5px; border-radius: 999px; padding: 3px 10px; background: var(--soft-2, #eef2f7); } .who span.out { background: none; border: 1.5px dashed var(--border); color: var(--muted); }
     .stop { border-top: 1px solid var(--hair, #e7ebf2); padding: 10px 0; } .stop:first-child { border-top: 0; }
+    /* D2R: routed before its product arrived. Yellow, and it says so in words. */
+    .stop.wait { background: var(--wait-bg, #fef9c3); margin: 0 -10px; padding: 10px; border-radius: 10px; border-top-color: transparent; } .tag.waitt { background: var(--wait-line, #facc15); color: var(--wait-tag, #422006); } .tag.late { background: var(--pill-over-bg); color: var(--pill-over-ink); }
+    html[data-theme="dark"] { --wait-bg: #3a2f07; --wait-line: #a16207; --wait-tag: #fef9c3; }
+    .waitlist { border: 1.5px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 14px 0 0; } .waitlist summary { cursor: pointer; font-weight: 700; font-size: 14px; }
+    .waitlist table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; } .waitlist th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 6px 8px; border-bottom: 1.5px solid var(--border); }
+    .waitlist td { padding: 7px 8px; border-bottom: 1px solid var(--hair, #eef2f7); vertical-align: top; } .waitlist tr > td:first-child { background: var(--wait-bg, #fef9c3); }
+    .cell .waitn { display: inline-block; margin-top: 3px; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 7px; background: var(--wait-line, #facc15); color: var(--wait-tag, #422006); }
     .stop .line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; } .stop .line b { font-size: 14px; }
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; align-items: end; }
     .form-grid .wide { grid-column: 1 / -1; } .form-grid.top { align-items: start; }
@@ -160,7 +167,7 @@
 
     <div class="surface">
       <h2>Capacity</h2>
-      <p class="section-note">How much more delivery and install work each day can take: in crew time and in truck space, overall and for each skillset. Find room here, put that date on the order in ePASS, and the next pull counts it. A hold keeps the room in between and ends at midnight.</p>
+      <p class="section-note">How much more delivery and install work each day can take: in crew time and in truck space, overall and for each skillset. Only orders ePASS has as <b>D4</b> or <b>D2R</b> hold time: find room here, put that date on the order in ePASS with one of those statuses, and the next pull counts it. A hold keeps the room in between and ends at midnight.</p>
       <div class="asof" id="asOf"></div>
       <div id="setupNote"></div>
       <div id="status" class="status" role="status"></div>
@@ -189,7 +196,8 @@
         <div class="legend" id="calLegend"></div>
         <div class="cal-head"><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div></div>
         <div id="calBody" class="mut">Working it out…</div>
-        <p class="mut" style="margin:12px 0 0; max-width:92ch;">Time is crew time on the route, not person-hours. Each booked stop counts its time on site plus an allowance for getting there. Truck space is in points: one point is 1% of a 53-foot trailer. There are no routes or load plans yet, so read these as what should fit, not a promise of an arrival time.</p>
+        <details class="waitlist" id="calWait" hidden><summary id="calWaitSum"></summary><div id="calWaitBody"></div></details>
+        <p class="mut" style="margin:12px 0 0; max-width:92ch;">Time is crew time on the route, not person-hours. Each booked stop counts its time on site plus an allowance for getting there. Truck space is in points: one point is 1% of a 53-foot trailer. Each crew's route for a day is on the <a href="route-board.html">Route Board</a>; read these as what should fit, not a promise of an arrival time.</p>
       </div>
 
       <!-- find a date -->
@@ -293,7 +301,7 @@
     function renderAsOf(feed) {
       if (!feed) return;
       $("asOf").innerHTML = feed.receivedAt
-        ? `Booked work as of <b>${timeOf(feed.receivedAt)}</b> (${feed.minutesOld < 1 ? "just now" : feed.minutesOld < 90 ? feed.minutesOld + " min ago" : dur(feed.minutesOld) + " ago"}) · ${feed.scheduledOrders} scheduled order${feed.scheduledOrders === 1 ? "" : "s"} in the pull${feed.stale ? ` <span class="tag warnt">The pull is late: an order dated since then is not counted yet</span>` : ""}`
+        ? `Booked work as of <b>${timeOf(feed.receivedAt)}</b> (${feed.minutesOld < 1 ? "just now" : feed.minutesOld < 90 ? feed.minutesOld + " min ago" : dur(feed.minutesOld) + " ago"}) · ${feed.holdingOrders} order${feed.holdingOrders === 1 ? "" : "s"} holding time (dated D4 or D2R)${feed.stale ? ` <span class="tag warnt">The pull is late: an order dated since then is not counted yet</span>` : ""}`
         : `<span class="tag warnt">No ePASS pull has arrived yet, so no booked work is counted</span>`;
     }
     function renderSetupNote() {
@@ -347,23 +355,42 @@
         : `<span class="left">${dur(v.left)}<small>left of ${dur(v.total)}</small></span>`;
       const space = v.space && t !== "closed" && t !== "none" ? spaceText(v.space) : "";
       const short = d.crews.filter((c) => c.runs && c.short).length;
+      const waitN = (CAL.waiting || []).filter((w) => w.day === d.date).length;
       const sub = [d.stops ? `${d.stops} stop${d.stops === 1 ? "" : "s"}` : "", d.blockers ? `${d.blockers} hold${d.blockers === 1 ? "" : "s"}` : "", short ? `${short} crew${short === 1 ? "" : "s"} short` : ""].filter(Boolean).join(" · ");
-      const say = `${dayLong(d.date)}: ${STATUS[v.status]}${t === "deficit" ? `, ${dur(v.over)} more booked than fits` : v.total > 0 ? `, ${dur(v.left)} left of ${dur(v.total)}` : ""}${space ? `, ${space}` : ""}${sub ? ". " + sub : ""}`;
+      const say = `${dayLong(d.date)}: ${STATUS[v.status]}${t === "deficit" ? `, ${dur(v.over)} more booked than fits` : v.total > 0 ? `, ${dur(v.left)} left of ${dur(v.total)}` : ""}${space ? `, ${space}` : ""}${sub ? ". " + sub : ""}${waitN ? `. ${waitN} waiting on product` : ""}`;
       return `<button type="button" class="cell${d.date === CAL.today ? " today" : ""}${beyond ? " beyond" : ""}" data-date="${d.date}" aria-label="${esc(say)}" title="${esc(v.total > 0 ? `${dur(used)} taken of ${dur(v.total)}` : STATUS[v.status])}">${head}${what}
-        <span class="meter ${t}" aria-hidden="true"><i style="width:${share}%"></i></span>${space ? `<span class="space${v.limit === "space" ? " limit" : ""}">${esc(space)}</span>` : ""}<span class="sub">${esc(sub) || (v.status === "open" ? "Nothing booked" : "&nbsp;")}</span></button>`;
+        <span class="meter ${t}" aria-hidden="true"><i style="width:${share}%"></i></span>${space ? `<span class="space${v.limit === "space" ? " limit" : ""}">${esc(space)}</span>` : ""}<span class="sub">${esc(sub) || (v.status === "open" ? "Nothing booked" : "&nbsp;")}</span>${waitN ? `<span class="waitn">${waitN} waiting on product</span>` : ""}</button>`;
     }
     function renderCal() {
       const weeks = [];
       for (let i = 0; i < CAL.days.length; i += 7) weeks.push(`<div class="cal-week">${CAL.days.slice(i, i + 7).map(cellHtml).join("")}</div>`);
       $("calBody").className = ""; $("calBody").innerHTML = weeks.join("");
       $("calRange").textContent = `${monthDay(CAL.from)} to ${monthDay(CAL.to)}`;
+      renderWaiting();
       $("calPrev").disabled = S.from <= mondayOf(CAL.today);
       $("calNext").disabled = addDays(S.from, CAL_DAYS) > CAL.horizon;
       $("calLegend").innerHTML = `${pill("open")}${pill("tight")}<span>under ${dur(CAL.policy.tightMinutes)}${CAL.spaceOn ? ` or ${pts(CAL.policy.tightPoints)}` : ""} left</span>${pill("full")}${pill("deficit")}<span>more booked than fits</span>${pill("none")}${CAL.spaceOn ? pill("notruck") : ""}${pill("closed")}${CAL.spaceOn ? `<span>The state is the worse of time and truck space.</span>` : ""}`;
     }
 
+    // The D2R watch: every dated ticket ePASS has as routed before its product arrived, soonest first.
+    const WAIT_STATE = { ready: "All reserved: ready for D4", late: "Product due late", noeta: "No date for the product", ok: "Due before the day", none: "No product on it" };
+    function renderWaiting() {
+      const list = CAL.waiting || [];
+      $("calWait").hidden = !list.length; if (!list.length) return;
+      const late = list.filter((w) => w.state === "late").length;
+      $("calWaitSum").textContent = `Waiting on product: ${list.length} routed before ${list.length === 1 ? "its" : "their"} product arrived${late ? `, ${late} due late` : ""}`;
+      const away = (n) => (n === 0 ? "today" : n === 1 ? "tomorrow" : n < 0 ? `${-n} days ago` : `in ${n} days`);
+      $("calWaitBody").innerHTML = `<p class="mut" style="margin:8px 0 0;">These are D2R in ePASS. Each leaves the list when ePASS has it as D4, which is when every unit on it has a serial reserved.</p>
+        <div style="overflow-x:auto;"><table><thead><tr><th>Day</th><th>Order</th><th>Sales</th><th>Product</th><th></th></tr></thead><tbody>${list.map((w) => `<tr data-wait="${esc(w.ticket)}"><td><b>${esc(dayShort(w.day))}</b><div class="mut">${away(w.daysAway)}</div></td><td><b>${esc(w.ticket)}</b><div class="mut">${esc(w.customer)}${w.city ? " · " + esc(w.city) : ""}</div></td><td>${esc(w.salesperson)}</td>
+          <td>${w.product.map((x) => `<div>${esc(x.model)}${x.qty > 1 ? ` × ${x.qty}` : ""}: ${x.missing > 0 ? `<b>${x.reserved} of ${x.qty} reserved</b>${x.po ? ` · PO ${esc(x.po)}${x.eta ? ` due ${esc(monthDay(x.eta))}` : " (no date)"}` : ` · <span class="mut">no purchase order tied to it</span>`}` : "reserved"}</div>`).join("") || `<span class="mut">No product lines on it.</span>`}</td>
+          <td><span class="tag ${w.state === "late" ? "late" : w.state === "noeta" ? "warnt" : w.state === "ready" ? "waitt" : ""}">${WAIT_STATE[w.state] || ""}</span></td></tr>`).join("")}</tbody></table></div>`;
+    }
+
     // ---------- one day ----------
-    const JOB_STATUS = { D1: "Entered", D2: "Ready to schedule", D2R: "Rescheduled", D3: "Scheduled", D4: "Confirmed", D7: "Out for delivery", D8: "Delivered" };
+    const JOB_STATUS = { D1: "Waiting to order", D1T: "Tract project, do not order", D2: "Procurement", D2R: "Routed before product arrival", D2T: "Tract project, unscheduled", D3: "Serials reserved, unassigned", "D3-PRE": "Pre-schedule partial install",
+      D4: "Models reserved, date confirmed", D4T: "Tract project, scheduled", D5: "Delivery (estimated)", D6: "Delivery confirmed", D7: "Job complete", D8: "Job cancelled", "D-RESEARCH": "Order issue" };
+    // D2R: routed before its product arrived. Yellow wherever it shows, for Dispatch and Sales to watch.
+    const isWaiting = (t) => t.jobStatus === "D2R";
     async function openDay(date) {
       S.day = { date, data: null, crewEdit: "", adjOpen: false, holdOpen: false, force: null };
       $("dayTitle").textContent = dayLong(date); $("daySub").textContent = ""; $("dayMsg").textContent = ""; $("dayBody").innerHTML = `<p class="mut">Loading…</p>`;
@@ -398,11 +425,12 @@
         <div class="row-actions"><button type="submit">Save for this day</button><button type="button" class="quiet" data-act="crew-off">Not running this day</button><button type="button" class="quiet" data-act="crew-cancel">Cancel</button></div><div class="inline-status error" data-msg></div></form>`;
     }
     function stopHtml(s, R) {
-      const tickets = s.tickets.map((t) => `${esc(t.code)}${t.jobStatus ? ` <span class="mut">(${esc(JOB_STATUS[t.jobStatus] || t.jobStatus)})</span>` : ""}`).join(", ");
+      const tickets = s.tickets.map((t) => `${esc(t.code)}${t.jobStatus ? ` <span class="mut">(${esc(t.jobStatus)}${JOB_STATUS[t.jobStatus] ? ": " + esc(JOB_STATUS[t.jobStatus]) : ""})</span>` : ""}`).join(", ");
+      const waiting = s.tickets.some(isWaiting);
       const basis = s.onsiteFrom === "netsuite" ? `NetSuite minutes${s.timed && s.timed.standard ? `, ${s.timed.standard} line${s.timed.standard === 1 ? "" : "s"} on a standard` : ""}` : s.onsiteFrom === "curve" ? `calibration curve, ${s.units} ePASS unit${s.units === 1 ? "" : "s"}` : s.onsiteFrom === "standards" ? "standard minutes" : "no time on file";
       const room = R.spaceOn || s.points ? `<div class="mut">${pts(s.points)} of truck space${s.pointsEst ? ` (${s.pointsEst === s.points ? "estimated" : pts(s.pointsEst) + " of it estimated"})` : ""}${s.noSize ? ` · ${s.noSize} item${s.noSize === 1 ? "" : "s"} with no size on file` : ""}</div>` : "";
       const way = s.milesFrom === "zip" ? `${s.miles} mi by ZIP` : s.milesFrom === "coordinates" ? `${s.miles} mi` : "address not placed, default";
-      return `<div class="stop"><div class="line"><b>${esc(s.customer || "No name")}</b><b>${dur(s.minutes)}</b></div>
+      return `<div class="stop${waiting ? " wait" : ""}"><div class="line"><b>${esc(s.customer || "No name")}${waiting ? ` <span class="tag waitt" title="Routed before its product arrived (D2R)">Waiting on product</span>` : ""}</b><b>${dur(s.minutes)}</b></div>
         <div class="mut">${esc([s.address, s.city, s.zip].filter(Boolean).join(", "))}</div>
         <div class="mut">${tickets}</div>
         <div class="mut">${dur(s.onsite)} on site (${basis}) + ${dur(s.transition)} to get there (${way})</div>${room}
@@ -418,7 +446,7 @@
           <div class="wide"><span class="f">Skillsets it needs</span><div class="checks">${skillChecks("holdSkill")}</div></div>
           ${f ? `<div class="wide"><label class="f" for="holdReason">Why it is going on a day it does not fit</label><input type="text" id="holdReason" name="reason" maxlength="200" required></div>` : ""}</div>
         <div class="row-actions"><button type="submit" class="${f ? "danger" : ""}">${f ? "Place it anyway" : "Place the hold"}</button><button type="button" class="quiet" data-act="hold-cancel">Cancel</button></div>
-        <p class="mut" style="margin:8px 0 0;">With the order number on it, the hold lets go by itself as soon as the order shows a date in ePASS. To have the minutes and points worked out from an order, use Find a date.</p>
+        <p class="mut" style="margin:8px 0 0;">With the order number on it, the hold lets go by itself as soon as ePASS has the order dated as D4 or D2R. To have the minutes and points worked out from an order, use Find a date.</p>
         <div class="inline-status error" data-msg>${f ? esc(f) : ""}</div></form>`;
     }
     function renderDay() {
@@ -477,7 +505,7 @@
       if (act === "hold-open") { S.day.holdOpen = true; S.day.force = null; renderDay(); return $("holdMinutes").focus(); }
       if (act === "hold-cancel") { S.day.holdOpen = false; S.day.force = null; return renderDay(); }
       if (act === "hold-release") { const key = "rel:" + hold.dataset.hold; if (S.armed !== key) { S.armed = key; return renderDay(); } return dayDo(() => api("/api/capacity/holds", { op: "release", id: hold.dataset.hold }), "Hold released.").catch(() => {}); }
-      if (act === "hold-ticket") { const box = hold.querySelector("[data-ticket-for]"); if (!box.value.trim()) return box.focus(); return dayDo(() => api("/api/capacity/holds", { op: "ticket", id: hold.dataset.hold, ticket: box.value.trim() }), "Order number added. The hold lets go when that order shows a date in ePASS.").catch(() => {}); }
+      if (act === "hold-ticket") { const box = hold.querySelector("[data-ticket-for]"); if (!box.value.trim()) return box.focus(); return dayDo(() => api("/api/capacity/holds", { op: "ticket", id: hold.dataset.hold, ticket: box.value.trim() }), "Order number added. The hold lets go when ePASS has that order dated as D4 or D2R.").catch(() => {}); }
       if (act === "adj-open") { S.day.adjOpen = true; renderDay(); return $("adjMinutes").focus(); }
       if (act === "adj-cancel") { S.day.adjOpen = false; return renderDay(); }
       if (act === "adj-remove") return dayDo(() => api("/api/capacity/adjustments", { op: "remove", id: adj.dataset.adj }), "Adjustment removed.").catch(() => {});
@@ -536,6 +564,10 @@
       if (j.noSkill.length) notes.push(`${j.noSkill.length === 1 ? "A service code on it has" : "Service codes on it have"} no skillset yet (${esc(j.noSkill.join(", "))}), so any crew is assumed able to do that part.`);
       if (j.pastDate) notes.push(`Its date in ePASS, ${esc(dayShort(j.pastDate))}, has passed.`);
       if (j.scheduledFor) notes.push(`It already has a date in ePASS: ${esc(dayShort(j.scheduledFor))}. It is counted there; the days below are what moving it would take.`);
+      // dated, or on the Route Board, in a status that holds nothing
+      if (j.ticket && !j.holds && j.datedFor) notes.push(`ePASS has it dated ${esc(dayShort(j.datedFor))} as ${esc(j.jobStatus || "no status")}. <b>It holds no time there</b> until ePASS has it as D4 or D2R.`);
+      if (j.ticket && !j.holds && j.boardFor) notes.push(`Dispatch has it on the <a href="route-board.html">Route Board</a> for ${esc(dayShort(j.boardFor))}. <b>It holds no time there</b> until ePASS has it as D4 or D2R.`);
+      if (j.plannedFor && j.plannedFor !== j.scheduledFor) notes.push(`Dispatch has it on the <a href="route-board.html">Route Board</a> for ${esc(dayShort(j.plannedFor))}. It is counted there, and ePASS does not show that date yet.`);
       if (F.hold) notes.push(`It already has a hold on ${esc(dayShort(F.hold.day))}${F.hold.by ? ", placed by " + esc(F.hold.by) : ""}. Release that one before holding another day.`);
       const rows = F.days.filter((d) => S.findAll || d.fits || d.date === S.holding);
       const fitCount = F.days.filter((d) => d.fits && !d.already).length;
@@ -545,12 +577,12 @@
         if (d.date === S.holding) {
           const force = !d.fits;
           return `<tr class="holding" data-date="${d.date}"><td colspan="${cols}"><form data-form="find-hold"><b>Hold ${esc(dayShort(d.date))} for ${what}${j.skills.length ? " of " + esc(j.skills.map(skillName).join(" + ")) + " work" : ""}?</b>
-            <div class="mut" style="margin:4px 0 8px;">The hold ends tonight at midnight${j.ticket ? `, or as soon as ${esc(j.ticket)} shows a date in ePASS` : ""}. It is not a booking until the date is on the order in ePASS.</div>
+            <div class="mut" style="margin:4px 0 8px;">The hold ends tonight at midnight${j.ticket ? `, or as soon as ePASS has ${esc(j.ticket)} dated as D4 or D2R` : ""}. It is not a booking: the order holds time only once ePASS has it dated as D4 or D2R.</div>
             <div class="form-grid">${j.ticket ? "" : `<div><label class="f" for="fhTicket">ePASS order (if there is one)</label><input type="text" id="fhTicket" name="ticket" maxlength="40" autocomplete="off" style="text-transform:uppercase;"></div><div><label class="f" for="fhLabel">For</label><input type="text" id="fhLabel" name="label" maxlength="120" value="${esc(j.customer)}" autocomplete="off"></div>`}
               ${force ? `<div class="wide"><div class="inline-status error" style="margin:0 0 6px;">${esc(d.why)}</div><label class="f" for="fhReason">Why it is going on this day anyway</label><input type="text" id="fhReason" name="reason" maxlength="200" required></div>` : ""}</div>
             <div class="row-actions"><button type="submit" class="${force ? "danger" : ""}">${force ? "Place it anyway" : "Place the hold"}</button><button type="button" class="quiet" data-act="find-cancel">Cancel</button></div><div class="inline-status error" data-msg></div></form></td></tr>`;
         }
-        if (d.already) return `<tr data-date="${d.date}"><td><b>${esc(dayShort(d.date))}</b></td><td colspan="${cols - 2}" class="mut">Scheduled here in ePASS now</td><td></td></tr>`;
+        if (d.already) return `<tr data-date="${d.date}"><td><b>${esc(dayShort(d.date))}</b></td><td colspan="${cols - 2}" class="mut">${d.planned ? "On the route board for this day" : "Scheduled here in ePASS now"}</td><td></td></tr>`;
         if (!d.fits) return `<tr class="nofit" data-date="${d.date}"><td>${esc(dayShort(d.date))}</td><td colspan="${cols - 2}">${esc(d.why)}</td><td class="num">${manage && !d.closed && !F.hold ? `<button type="button" class="link" data-act="find-hold">Hold anyway</button>` : ""}</td></tr>`;
         return `<tr data-date="${d.date}"><td><b>${esc(dayShort(d.date))}</b>${d.tight ? ` <span class="state tight">Tight</span>` : ""}</td><td class="num">${dur(d.remaining)}</td><td class="num">${dur(d.after)}</td>${sp ? `<td class="num">${d.spaceRemaining == null || !j.points ? `<span class="mut">nothing to carry</span>` : `${pts(d.spaceAfter)} <span class="mut">of ${Math.round(d.spaceRemaining * 10) / 10}</span>`}</td>` : ""}<td class="num">${F.hold ? "" : `<button type="button" class="small" data-act="find-hold">Hold this day</button>`}</td></tr>`;
       };
@@ -719,7 +751,7 @@
         <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin-top:8px;"><div><label class="f" for="typeNew">Add a product type code</label><input type="text" id="typeNew" maxlength="12" style="width:150px; text-transform:uppercase;" placeholder="REBI"></div><div><label class="f" for="typeNewPts">Points</label><input type="number" id="typeNewPts" min="0" max="100" step="0.1" style="width:100px;"></div><button type="button" class="quiet" data-act="type-add">Add</button><span class="mut">The longest code that starts a product's type wins: REBI before RE.</span></div>
         <h4>Which orders count</h4><div class="form-grid">
           <div><label class="f" for="departments">Invoice types</label><input type="text" id="departments" name="departments" value="${esc(P.departments.join(", "))}" required></div>
-          <div><label class="f" for="skip">Job statuses left out (they start with)</label><input type="text" id="skip" name="skip" value="${esc(P.skipStatusPrefixes.join(", "))}"></div>
+          <div><label class="f">Job statuses that hold time</label><div style="padding:9px 0; font-weight:700;">D4 and D2R</div><div class="mut">A rule, not a setting: a dated order in any other status holds nothing.</div></div>
           <div><label class="f" for="defaultSkillset">Work with no service line needs</label><select id="defaultSkillset" name="defaultSkillset" style="width:100%;"><option value="">No skillset: any crew</option>${SETUP.skillsets.map((x) => `<option value="${esc(x.id)}"${P.defaultSkillset === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div></div>
         <h4>The calendar</h4><div class="form-grid">${n("tightMinutes", "Tight under, minutes left", P.tightMinutes, `min="0" max="600" step="1"`)}${n("horizonDays", "Days ahead", P.horizonDays, `min="7" max="180" step="1"`)}</div>
         <div class="row-actions" style="margin-top:16px;"><button type="submit">Save the settings</button><button type="button" class="${S.armed === "reset" ? "danger" : "quiet"}" id="settingsReset">${S.armed === "reset" ? "Yes, put every number back" : "Back to the starting numbers"}</button><span class="mut">${SETUP.policySaved ? `Last changed ${when(SETUP.policyUpdatedAt)}${SETUP.policyUpdatedBy ? " by " + esc(SETUP.policyUpdatedBy) : ""}.` : "These are the starting numbers; nothing has been changed."}</span></div></form>
@@ -732,7 +764,7 @@
         <h4>What the engine is reading</h4>
         <div class="card"><table><tbody>
           <tr><td>Last ePASS pull</td><td>${R.receivedAt ? `${timeOf(R.receivedAt)}, ${R.minutesOld} min ago` : "None yet"}</td></tr>
-          <tr><td>Open orders of those invoice types</td><td>${R.openOrders}, of which ${R.scheduledOrders} carry a schedule date</td></tr>
+          <tr><td>Open orders of those invoice types</td><td>${R.openOrders}, of which ${R.scheduledOrders} carry a schedule date and <b>${R.holdingOrders}</b> hold time (dated D4 or D2R)</td></tr>
           <tr><td>NetSuite item list</td><td>${R.items.items ? `${R.items.items.toLocaleString("en-US")} items${R.items.uploadedAt ? `, loaded ${when(R.items.uploadedAt)}` : ""}: <b>${R.items.withTime.toLocaleString("en-US")}</b> with minutes, <b>${R.items.withPoints.toLocaleString("en-US")}</b> with points${R.items.withTime ? "" : `. <b>None has minutes yet:</b> upload the items export again so its Time (in minutes) column is read`}` : "Not loaded yet"}</td></tr>
           <tr><td>Stops from today on</td><td>${R.upcomingStops}: ${R.timedBy.netsuite} timed from NetSuite minutes, ${R.timedBy.standards} by standard minutes, ${R.timedBy.curve} by the curve${R.timedBy.none ? `, <b>${R.timedBy.none} with no time at all</b>` : ""}</td></tr>
           <tr><td>Lines on those stops</td><td>${R.lines.netsuite} with NetSuite minutes, ${R.lines.standard} on an Agility standard because NetSuite had none${R.lines.none ? `, ${R.lines.none} with no time` : ""}</td></tr>
@@ -748,7 +780,7 @@
       onsite: { method: f.method.value, stopBase: f.stopBase.value, base: f.base.value, perUnit: f.perUnit.value, breakUnits: f.breakUnits.value, bigBase: f.bigBase.value, bigPerUnit: f.bigPerUnit.value },
       transition: { fixedMinutes: f.fixedMinutes.value, mph: f.mph.value, roadFactor: f.roadFactor.value, defaultMiles: f.defaultMiles.value, originLat: f.originLat.value, originLng: f.originLng.value, zipMilesAreRoad: f.zipMilesAreRoad.checked },
       truck: { cubicFeetPerPoint: f.cubicFeetPerPoint.value, boxAllowancePct: f.boxAllowancePct.value, loadsPerDay: f.loadsPerDay.value, tightPoints: f.tightPoints.value, typePoints: Object.fromEntries([...f.querySelectorAll("input[data-type]")].map((x) => [x.dataset.type, x.value])) },
-      departments: f.departments.value, skipStatusPrefixes: f.skip.value.trim() ? f.skip.value : [], defaultSkillset: f.defaultSkillset.value, unitsColumn: f.unitsColumn.value, tightMinutes: f.tightMinutes.value, horizonDays: f.horizonDays.value
+      departments: f.departments.value, defaultSkillset: f.defaultSkillset.value, unitsColumn: f.unitsColumn.value, tightMinutes: f.tightMinutes.value, horizonDays: f.horizonDays.value
     });
     $("settingsBody").addEventListener("change", (e) => { if (e.target.closest("#settingsForm")) S.settingsDirty = true; });
     $("settingsBody").addEventListener("input", (e) => {

@@ -15,6 +15,7 @@ The flow it is built for: someone finds room in Agility, puts that date on the o
 
 - **Capacity** in the menu (Delivery): `capacity.html`.
 - **Skillsets** are named on Services, Connectors & Accessories, on its own tab. See `docs/shop/services-map.md`.
+- **Route Board** in the menu is the dispatcher's board built on this engine: crews by days, stops dragged between them. See `docs/dispatch/route-board.md`.
 
 | Who | What they can do |
 | --- | --- |
@@ -34,7 +35,7 @@ Capacity is in the Sales and Delivery page groups in User Admin. It has to be gr
 - Someone Dispatch names on a crew for one date counts even if their schedule has that day off (a Saturday catch-up). Approved time off still takes them out.
 - On a closed day (company holidays and the days on the shop's Closed days list) no crew is counted.
 
-**Booked work (demand).** Every open order in the last ePASS pull that has a schedule date, is invoice type R or S, and whose job status does not start with CPU or QUOTE. Orders at the same address on the same date are one stop. A stop's time is:
+**Booked work (demand).** Every open order in the last ePASS pull that has a schedule date, is invoice type R or S, and that ePASS has as **D4** (models reserved, date confirmed) or **D2R** (routed before product arrival). Those two are the only tickets that hold time on a route and a truck (Andrew 12/2: "the only tickets that we are telling clients are holding time on routes/trucks are D2R and D4. Everything else should be left out of the capacity engine"). An order dated in any other status, D1, D2, D3, a pickup, a quote, a cancelled or a finished job, holds nothing. This is a rule in the code (`HOLDING_STATUSES` in `lib/capacity-engine.js`), not a setting. Orders at the same address on the same date are one stop. A stop's time is:
 
 - **On site**, from NetSuite's minutes. Every line on the ticket is joined to its NetSuite item and takes that item's **Time (in minutes)**, times the quantity, and the lines are added up. A product line is joined by its model number. A service line (an ePASS misc charge) is joined through the NetSuite service that code is tied to (see "ePASS codes and NetSuite services" below). A line NetSuite has no minutes for takes Agility's standard for that line instead (Dispatch Work's delivery level, product handling or install standard), and the stop says how many of its lines did. A stop where NetSuite had minutes for none of its lines is timed by the standards outright and says so.
 - **Getting there**: 35 minutes fixed, plus the one-way drive from the store at 40 mph. Road miles are 1.3 times the straight line. The miles come from the stop's coordinates if the store's coordinates are entered in Settings, otherwise from that ZIP's miles on the delivery-area list, otherwise 16. The list's miles are taken as straight-line miles unless Settings says they are already road miles.
@@ -64,6 +65,10 @@ Truck space is **only checked once a crew has a truck with a size**. Until then 
 
 - Work that has something to carry can only go to a crew with a usable truck. Work with nothing to carry (0 points) needs no truck.
 - Time and space are each solved the way time always was (see the next section), and a day's state is the worse of the two.
+
+**Plans from the Route Board.** When Dispatch drags an order to another day on the Route Board, that is a plan, kept until the date is keyed into ePASS. Capacity counts a planned D4 or D2R order on its planned day straight away, dated in ePASS or not, and stops counting it where ePASS still has it. A planned order in any other status holds nothing until ePASS has it as D4 or D2R. Which crew an order is on does not change what Capacity counts.
+
+**Waiting on product.** A dated order ePASS has as D2R (routed before its product arrived) is yellow in the day view, the calendar marks each day that has one, and "Waiting on product" under the calendar lists them soonest first with what is not reserved yet and the purchase order's ETA. It is the same list Dispatch has on the Route Board. The Route Board carries the same two statuses Capacity counts, D4 and D2R; a dated order in another status is on neither, and the Route Board's day view lists those so a date nobody is holding can be seen.
 
 **Holds and adjustments** are described below. They take or add room the same way booked work does.
 
@@ -104,28 +109,28 @@ Enter an ePASS order number, or describe work that is not in ePASS yet (minutes 
 
 A job fits a day when there is room for its minutes among the crews holding every skillset it needs, room for its Points in those crews' trucks, **and** one of those crews has both a day long enough and a truck big enough for it on its own. Two crews with four hours each do not make room for a seven-hour job, and a crew with the hours and a small truck plus a crew with the big truck and a short day do not make room either. A day it does not fit says which of those is short.
 
-An order that already has a date in ePASS says so; it is counted there already.
+An order that already holds time in ePASS (dated, D4 or D2R) says so; it is counted there already. An order that is dated in another status says that too, and that it holds no time until ePASS has it as D4 or D2R: its date is then just another day to fit it into.
 
 ## Holds
 
-A hold reserves minutes, and Points when the job has a load, on a date, for given skillsets, until the order is dated in ePASS.
+A hold reserves minutes, and Points when the job has a load, on a date, for given skillsets, until the order holds time in ePASS: dated, and D4 or D2R.
 
 - It **ends at midnight** (Central) the day it is placed.
-- With an ePASS order number on it, it **lets go by itself** as soon as that order shows a schedule date in a pull. The order then takes the room, so nothing is counted twice. The order number can be added to a hold afterwards.
+- With an ePASS order number on it, it **lets go by itself** as soon as a pull shows that order dated as D4 or D2R. The order then takes the room, so nothing is counted twice. A date alone does not release it: an order dated as D2 holds nothing, so the hold is still what keeps the room, until midnight. The order number can be added to a hold afterwards.
 - A hold with no order number cannot know its order has arrived. Release it by hand once the order shows on the day, or it will be counted beside the order until midnight.
-- One hold per order. An order that already has a date cannot be held.
+- One hold per order. An order that already holds time (dated, D4 or D2R) cannot be held, and nor can a D4 or D2R order Dispatch has planned on the Route Board (it is counted there). A hold on such an order is let go when Dispatch plans it. An order in any other status can be held whether or not it is dated or on the board, because it holds nothing by itself.
 - A hold that does not fit is refused with the reason. Dispatch can place it anyway with a reason, and it is marked.
 - Two people going for the last room at the same moment are taken one at a time; the second is told it no longer fits.
 
 ## Dispatch's controls
 
 - **People**: who can be put on a crew, the skillsets each holds, whether they drive. Added from the employee directory.
-- **Crews**: name, the weekdays it runs, who is on it, optional hours, the fewest people it can run with, its usual truck.
+- **Crews**: name, the weekdays it runs, who is on it, optional hours, the fewest people it can run with, its usual truck. A crew carries no ePASS route: which crew a ticket is on is set on the Route Board and lives only in Agility.
 - **Trucks**: every active vehicle in Fleet Management with its size in Points, its seats, what Fleet says about it, and the crew it goes with. To size a truck, measure the cargo box in feet, multiply length by width by height and divide by 38; enter what would really be loaded if that is less than the full box.
 - **Change for this day** (in a day): other people, other hours, a note, another truck or none, or not running. "Back to the standing crew" undoes all of it.
 - **Trucks this day** (in a day): which crew each truck goes out with on that date.
 - **Adjustments** (in a day): add or take off minutes on the whole day, one crew or one skillset, with a reason. For a truck down, a job known to run long, help borrowed for an afternoon. Removed, not edited.
-- **Settings**: every number above, how time on site is worked out, the truck numbers (cubic feet in a point, the box allowance, loads a day, the Tight line, the product-type table), which invoice types and job statuses count, a default skillset for work with no service line, and which ePASS column holds the curve's units. A value out of range is refused with a sentence.
+- **Settings**: every number above, how time on site is worked out, the truck numbers (cubic feet in a point, the box allowance, loads a day, the Tight line, the product-type table), which invoice types count (which job statuses hold time is fixed: D4 and D2R), a default skillset for work with no service line, and which ePASS column holds the curve's units. A value out of range is refused with a sentence.
 - **An item's minutes and points** (in Settings): look up one model to see its minutes and how its size was arrived at, or paste model numbers with their Points (and minutes, if wanted) from a spreadsheet. A paste only updates models already on NetSuite's item list and names the ones it skipped.
 - **What the engine is reading** (bottom of Settings): the last pull; how many items have minutes and how many have Points; how the stops ahead were timed and how many of their lines fell back to a standard; which ePASS codes on those stops are tied to a NetSuite service; how their load was sized (item record, dimensions, product type, none); where their miles came from; and the curve's units beside ePASS's own Dispatch Units, which is only a check on the units column.
 

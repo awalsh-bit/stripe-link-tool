@@ -316,6 +316,7 @@
           { href: "driver.html", title: "Driver Run Sheet" },
           { href: "dispatch-work.html", title: "Dispatch Work" },
           { href: "capacity.html", title: "Capacity" },
+          { href: "route-board.html", title: "Route Board" },
           { href: "fleet.html", title: "Fleet Management" }
         ]
       },

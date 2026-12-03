@@ -280,15 +280,18 @@ import { listModelReplacements, createReplacementIndex, setModelReplacement, rem
 import { listSkillsets, listSkillsetItems, saveSkillset, orderSkillsets, removeSkillset, assignSkillset, codeSkillsetResolver, serviceLinkResolver, listServiceCodeLinks, setServiceCodeLink, clearServiceCodeLink, serviceKey, miscItemId, MISC_ITEM_PREFIX, NS_ITEM_PREFIX } from "./lib/skillsets.js";
 import {
   buildStops as buildCapacityStops, computeDay as computeCapacityDay, jobFit as capacityJobFit, personDay as personCapacityDay, crewDay as crewCapacityDay,
-  orderWork as capacityOrderWork, onsiteMinutes as capacityOnsiteMinutes, transitionFor as capacityTransitionFor, isDay as isCapacityDay, addDays as capacityAddDays,
+  orderWork as capacityOrderWork, holdsTime as capacityHoldsTime, onsiteMinutes as capacityOnsiteMinutes, transitionFor as capacityTransitionFor, isDay as isCapacityDay, addDays as capacityAddDays,
   eachDay as capacityEachDay, clockText as capacityClockText, toMin as capacityToMin, WEEK as CAPACITY_WEEK, DEFAULT_POLICY as CAPACITY_DEFAULT_POLICY, ONSITE_METHODS as CAPACITY_ONSITE_METHODS,
   assignTrucks as assignCapacityTrucks, boxPoints as capacityBoxPoints
 } from "./lib/capacity-engine.js";
 import {
   getCapacityPolicy, saveCapacityPolicy, resetCapacityPolicy, listCapacityPeople, saveCapacityPerson, removeCapacityPerson, listCrews, saveCrew, orderCrews, removeCrew,
   listCrewDays, setCrewDay, clearCrewDay, listAdjustments, addAdjustment, removeAdjustment, listHolds, listHoldHistory, getHold, placeHold, releaseHold, setHoldTicket,
-  releaseHoldsNowScheduled, capacityFeedStamp, readScheduledOrders, readOpenOrder, readServiceCodes, setCrewTruck, unpairTruck, setCrewDayTruck, setTruckPoints, changesCrew as capacityChangesCrew
+  releaseHoldsNowScheduled, capacityFeedStamp, readScheduledOrders, readOpenOrder, readServiceCodes, setCrewTruck, unpairTruck, setCrewDayTruck, setTruckPoints, changesCrew as capacityChangesCrew, searchOpenOrders, releaseHoldsForTickets, tidyCrewDays, readProductState
 } from "./lib/capacity-postgres.js";
+import { placement as boardPlacement, reconcile as boardReconcile, onBoard as boardHas, buildLaneStops, laneDay as boardLaneDay, changeFor as boardChangeFor, productState as boardProductState, routable as boardRoutable, neverRouted as boardNever, statusName as boardStatusName,
+  BOARD_STATUSES, WAITING_STATUS as BOARD_WAITING } from "./lib/route-board.js";
+import { listPlans, listSeqs, applyBoardChange, undoBoardChange, reconcilePlans, recordVisits, visitorsAt } from "./lib/route-board-postgres.js";
 import { listModelMasterBrands, findModelMasterByKeys, findModelMasterBySku, searchModelMaster, replaceEpassSoldSerials, listSoldSerialsByModel, listSoldSerialsForModel, getEpassSoldSerialsMeta, listSoldSerialMonths, commissionLinesFromFeed, listSoldUnitsForTicket, listSoldSerialOptions, listSoldSerialDetail, insertHistorySoldSerials } from "./lib/epass-sold-serials-postgres.js";
 import { traceCommissionTicket, baseTicketOf, isTicketNumber } from "./lib/commission-ticket-trace.js";
 // Site walks (Cayden, handoff v0.9.85): the pre-delivery site walk tool. lib/site-walk-*.js are his, as delivered.
@@ -994,6 +997,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/trade-partners.html",
   "/dispatch-work.html",
   "/capacity.html", // Capacity (12/2): how much delivery and install work each day can still take; Dispatch has it through its own pages
+  "/route-board.html", // Route Board (12/2): the dispatcher's board, crews by days, stops dragged between them; Dispatch has it through its own pages
   "/fleet.html",
   "/hr-phone-screen.html",
   "/hr-candidates.html",
@@ -1277,6 +1281,7 @@ const PAGE_LABELS = {
   "/trade-partners.html": "Trade Partners",
   "/dispatch-work.html": "Dispatch Work",
   "/capacity.html": "Capacity",
+  "/route-board.html": "Route Board",
   "/fleet.html": "Fleet Management",
   "/hr-phone-screen.html": "Phone Screen",
   "/hr-candidates.html": "Candidates",
@@ -1460,7 +1465,7 @@ const PAGE_CATEGORIES = [
   {
     key: "delivery",
     label: "Delivery",
-    pages: ["/dispatch-work.html", "/capacity.html", "/fleet.html", "/dispatch.html", "/driver.html"]
+    pages: ["/dispatch-work.html", "/capacity.html", "/route-board.html", "/fleet.html", "/dispatch.html", "/driver.html"]
   },
   {
     key: "installation",
@@ -1754,6 +1759,7 @@ const PAGE_IMPLIED_BY = {
   "/shop-services.html": "/shop-orders.html", // the editor that used to be two sections of Online Shop Orders
   "/model-replacements.html": "/brand-sales.html", // the pointers the Brand Sales YoY compare counts with
   "/capacity.html": ["/dispatch-work.html", "/dispatch.html"], // Dispatch runs the capacity engine; anyone else is granted Capacity itself
+  "/route-board.html": ["/dispatch-work.html", "/dispatch.html"], // Dispatch runs the board; anyone else granted Route Board can look and not move anything
   "/site-walk.html": "/site-walk-office.html", // the phone page and the packet ride the Site Walks grant
   "/site-walk-report.html": "/site-walk-office.html",
   "/clearance.html": "/inventory-lookup.html" // retired 11/11 — the address forwards to Inventory Lookup, so that grant is what it takes to follow it
@@ -10930,16 +10936,50 @@ async function capacityItemFacts() {
 // and the scheduled orders with their lines.
 let capacityCodesCache = { key: "", value: null }, capacityOrdersCache = { key: "", value: null };
 async function capacityContext() {
-  const [saved, skillsets, assignments, config, stamp, shop, items, chosen, seeds] = await Promise.all([
-    getCapacityPolicy(), listSkillsets(), listSkillsetItems(), getDispatchConfig(), capacityFeedStamp(), loadShopData().catch(() => null), capacityItemFacts(), listServiceCodeLinks().catch(() => new Map()), capacityServiceLinkSeeds()]);
+  const [saved, skillsets, assignments, config, stamp, shop, items, chosen, seeds, plansOnFile] = await Promise.all([
+    getCapacityPolicy(), listSkillsets(), listSkillsetItems(), getDispatchConfig(), capacityFeedStamp(), loadShopData().catch(() => null), capacityItemFacts(), listServiceCodeLinks().catch(() => new Map()), capacityServiceLinkSeeds(),
+    listPlans().catch((err) => { console.error("Route board plans failed:", err.message); return []; })]);
   const known = new Set(skillsets.map((s) => s.id));
   // a default skillset that has since been removed stops applying
   const policy = { ...saved.policy, defaultSkillset: known.has(saved.policy.defaultSkillset) ? saved.policy.defaultSkillset : "" };
   const codesKey = `${stamp.receivedAt}|${policy.unitsColumn}`;
   if (capacityCodesCache.key !== codesKey || !capacityCodesCache.value) capacityCodesCache = { key: codesKey, value: await readServiceCodes(policy.unitsColumn) };
-  const ordersKey = `${stamp.receivedAt}|${policy.departments.join(",")}`;
-  if (capacityOrdersCache.key !== ordersKey || !capacityOrdersCache.value) capacityOrdersCache = { key: ordersKey, value: await readScheduledOrders(policy.departments) };
-  const master = capacityCodesCache.value, feed = capacityOrdersCache.value;
+  // What the route board has placed: the day and the crew Dispatch put a ticket on. An order that is placed is
+  // read even when ePASS has no date for it, and everything here counts it on the day it is placed on.
+  const placed = plansOnFile.map((p) => p.ticket).sort();
+  const ordersKey = `${stamp.receivedAt}|${policy.departments.join(",")}|${placed.join(",")}`;
+  if (capacityOrdersCache.key !== ordersKey || !capacityOrdersCache.value) {
+    const read = await readScheduledOrders(policy.departments, placed);
+    // what is reserved to the orders the board carries, and what is still on a purchase order for them
+    const mine = new Set(placed), carried = read.orders.filter((o) => boardRoutable(o.jobStatus) || mine.has(o.code)).map((o) => o.code);
+    const poOf = new Map(carried.map((code) => [code, (read.linesByInvoice.get(code) || []).map((l) => l.po).filter(Boolean)]));
+    read.product = await readProductState(carried, poOf).catch((err) => { console.error("Route board product read failed:", err.message); return new Map(); });
+    capacityOrdersCache = { key: ordersKey, value: read };
+  }
+  const master = capacityCodesCache.value, pull = capacityOrdersCache.value;
+  // ePASS's date always wins. A plan is done once ePASS shows its day (the crew stays); a date that changed in
+  // ePASS to anything else moves the ticket there with no crew; a closed order takes its row with it. "Closed"
+  // is only believed from a pull that arrived after the row was last touched.
+  let plans = plansOnFile;
+  if (plans.length) {
+    const open = new Map([...(pull.all || new Map())].map(([code, o]) => [code, { epassDate: o.scheduleDate }]));
+    const at = stamp.receivedAt ? Date.parse(stamp.receivedAt) : 0;
+    const acts = boardReconcile(plans, open, capacityToday()).filter((d) => d.reason !== "gone" || (pull.open > 0 && at > Date.parse(plans.find((p) => p.ticket === d.ticket)?.updatedAt || 0)));
+    if (acts.length) {
+      const done = await reconcilePlans(acts).catch((err) => { console.error("Route board reconcile failed:", err.message); return []; });
+      const why = { gone: "the order is no longer open", passed: "its day has passed", undated: "ePASS no longer has a date for it" };
+      for (const d of done) {
+        if (d.act === "redate") recordAudit({ ip: "", actorUserId: null, action: "route_redated_in_epass", targetUserId: null, detail: { ticket: d.ticket, to: d.to, wasDay: d.was.day, wasCrewId: d.was.crewId, by: "ePASS feed" } }).catch(() => {});
+        else if (d.act === "confirm") recordAudit({ ip: "", actorUserId: null, action: "route_plan_cleared", targetUserId: null, detail: { ticket: d.ticket, day: d.was.day, crewId: d.was.crewId, by: "ePASS feed", reason: "ePASS now shows it there" } }).catch(() => {});
+        else if (why[d.reason]) recordAudit({ ip: "", actorUserId: null, action: "route_plan_cleared", targetUserId: null, detail: { ticket: d.ticket, day: d.was.day, crewId: d.was.crewId, by: "ePASS feed", reason: why[d.reason] } }).catch(() => {});
+      }
+      if (done.length) plans = await listPlans().catch(() => plans.filter((p) => !done.some((d) => d.ticket === p.ticket)));
+    }
+  }
+  const planOf = new Map(plans.map((p) => [p.ticket, p]));
+  // waiting on ePASS: placed on a day ePASS does not show yet
+  const pending = new Map(plans.filter((p) => p.day !== ((pull.all || new Map()).get(p.ticket)?.scheduleDate || "")).map((p) => [p.ticket, p]));
+  const feed = { ...pull, orders: pull.orders.filter((o) => o.scheduleDate || planOf.has(o.code)).map((o) => { const plan = planOf.get(o.code) || null; return { ...o, epassDate: o.scheduleDate, plan, scheduleDate: plan ? plan.day : o.scheduleDate }; }) };
   // Every NetSuite service. The shop's services are NetSuite service items too (data/shop-addons.json was made
   // from them); a skillset is kept under the shop's id for those and under ns:KEY for the rest. Minutes are the
   // item record's, or the shop file's own figure until an item list with the Time column has been uploaded.
@@ -10958,18 +10998,19 @@ async function capacityContext() {
   const serviceMinutes = (code) => { const m = linkOf(code)?.service?.minutes; return m == null ? null : m; };
   const ctx = { config, classify: classifyLine, master: new Map(master.codes.map((c) => [c.code, c])), codeSkill, policy, zipMiles, item, serviceMinutes };
   const stopsByDate = buildCapacityStops(feed, ctx);
-  // A hold whose order now carries a date in ePASS has done its job. A date that has already passed does not
-  // count as one: that order is being given a new date, which is what a hold is for.
+  // A hold whose order now holds time in ePASS (dated, and D4 or D2R) has done its job. A date that has already
+  // passed does not count as one: that order is being given a new date, which is what a hold is for. Nor does a
+  // date on an order in any other status: it holds nothing yet, so the hold is still what keeps the room.
   const today = capacityToday();
-  const scheduled = new Map(feed.orders.filter((o) => o.scheduleDate >= today).map((o) => [o.code, o.scheduleDate]));
+  const scheduled = new Map(feed.orders.filter((o) => o.epassDate >= today && capacityHoldsTime(o.jobStatus)).map((o) => [o.code, o.epassDate]));
   const released = await releaseHoldsNowScheduled(scheduled).catch((err) => { console.error("Capacity hold release failed:", err.message); return []; });
   for (const h of released) recordAudit({ ip: "", actorUserId: null, action: "capacity_hold_released", targetUserId: null, detail: { id: h.id, day: h.day, ticket: h.ticket, by: "ePASS feed", reason: h.releaseReason } }).catch(() => {});
-  return { policy, policySaved: saved, skillsets, known, assignments, config, master, feed, stamp, ctx, stopsByDate, scheduled, codeSkill, linkOf, services, chosen, seeds, items };
+  return { policy, policySaved: saved, skillsets, known, assignments, config, master, feed, stamp, ctx, stopsByDate, scheduled, codeSkill, linkOf, services, chosen, seeds, items, plans: planOf, pending, product: pull.product || new Map() };
 }
 const capacityFeedInfo = (C) => {
   const at = C.stamp.receivedAt ? Date.parse(C.stamp.receivedAt) : NaN;
   const minutesOld = Number.isFinite(at) ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null;
-  return { receivedAt: C.stamp.receivedAt, minutesOld, stale: minutesOld == null || minutesOld > 45, scheduledOrders: C.feed.orders.length };
+  return { receivedAt: C.stamp.receivedAt, minutesOld, stale: minutesOld == null || minutesOld > 45, scheduledOrders: C.feed.orders.length, holdingOrders: C.feed.orders.filter((o) => o.scheduleDate && capacityHoldsTime(o.jobStatus)).length };
 };
 // Service codes on scheduled work, today onward, that no skillset covers yet.
 function capacityNoSkillCodes(C, today) {
@@ -11117,6 +11158,8 @@ app.get("/api/capacity", requireCapacity, async (req, res) => {
     });
     return res.json({
       today, from, to, horizon, feed: capacityFeedInfo(C), days, spaceOn: S.spaceOn,
+      // dated tickets ePASS has as "routed before product arrival" (D2R): Sales and Dispatch watch that the product lands in time
+      waiting: capacityWaiting(C, new Map(S.crews.map((c) => [c.id, c.name]))),
       skillsets: C.skillsets.map(({ id, name, group }) => ({ id, name, group })),
       can: { manage: capacityCanManage(req.authUser) },
       setup: { crews: S.crews.length, people: S.people.length, skillsets: C.skillsets.length, trucks: [...S.trucks.values()].filter((t) => t.active && t.points > 0).length, crewsWithTruck: S.crews.filter((c) => c.vehicleId).length, noSkillCodes: capacityNoSkillCodes(C, today).slice(0, 30) },
@@ -11162,7 +11205,11 @@ async function capacityJobFor(b, C) {
     const travel = capacityTransitionFor({ lat: found.order.lat, lng: found.order.lng, zipMiles: C.ctx.zipMiles(found.order.zip) }, C.policy);
     const skills = w.skills.length ? w.skills : C.policy.defaultSkillset ? [C.policy.defaultSkillset] : [];
     const dated = found.order.scheduleDate || "", today = capacityToday();
-    return { source: "order", ticket: found.order.code, type: found.order.type, jobStatus: found.order.jobStatus, customer: found.order.customer, city: found.order.city, zip: found.order.zip, scheduledFor: dated >= today ? dated : "", pastDate: dated && dated < today ? dated : "",
+    return { source: "order", ticket: found.order.code, type: found.order.type, jobStatus: found.order.jobStatus, customer: found.order.customer, city: found.order.city, zip: found.order.zip, holds: capacityHoldsTime(found.order.jobStatus),
+      // where it is counted: its ePASS date, or the day Dispatch planned it for. Only a D4 or D2R ticket is counted anywhere.
+      scheduledFor: capacityHoldsTime(found.order.jobStatus) && dated >= today ? dated : "", pastDate: dated && dated < today ? dated : "", plannedFor: capacityHoldsTime(found.order.jobStatus) ? C.pending.get(found.order.code)?.day || "" : "",
+      // what it carries without being counted: a date in ePASS, a day on the Route Board
+      datedFor: dated >= today ? dated : "", boardFor: C.pending.get(found.order.code)?.day || "",
       units: w.units, products: w.products, services: w.services, boxes: w.boxes, timed: w.timed, noSkill: w.noSkill, isWork: w.isWork, onsite: onsite.minutes, onsiteFrom: onsite.from, transition: travel.minutes, miles: travel.miles, milesFrom: travel.from, minutes: onsite.minutes + travel.minutes,
       points: w.points, pointsEst: w.pointsEst, noSize: w.noSize, skills };
   }
@@ -11173,7 +11220,7 @@ async function capacityJobFor(b, C) {
   if (!Number.isFinite(points) || points < 0 || points > 300) throw Object.assign(new Error("Points are between 0 and 300."), { status: 400 });
   const travel = capacityTransitionFor({ zipMiles: zip ? C.ctx.zipMiles(zip) : null }, C.policy);
   const picked = [...new Set((Array.isArray(b.skillsets) ? b.skillsets : []).map(String))].filter((s) => C.known.has(s));
-  return { source: "entered", ticket: "", customer: String(b.label || "").trim().slice(0, 120), city: "", zip, scheduledFor: "", pastDate: "", units: 0, products: 0, services: [], boxes: [], timed: null, noSkill: [], isWork: true,
+  return { source: "entered", ticket: "", customer: String(b.label || "").trim().slice(0, 120), city: "", zip, holds: false, scheduledFor: "", pastDate: "", plannedFor: "", datedFor: "", boardFor: "", units: 0, products: 0, services: [], boxes: [], timed: null, noSkill: [], isWork: true,
     onsite: typed, onsiteFrom: "entered", transition: travel.minutes, miles: travel.miles, milesFrom: travel.from, minutes: typed + travel.minutes, points, pointsEst: 0, noSize: 0, skills: picked.length ? picked : C.policy.defaultSkillset ? [C.policy.defaultSkillset] : [] };
 }
 // Why a job does not fit a day, as a sentence.
@@ -11202,7 +11249,7 @@ app.post("/api/capacity/find", requireCapacity, async (req, res) => {
     const days = capacityEachDay(from, to).map((date) => {
       const input = capacityDayInput(date, S, C);
       if (input.closed) return { date, closed: input.closed, fits: false, why: `Closed: ${input.closed}` };
-      if (job.scheduledFor === date) return { date, fits: true, already: true, why: "" };
+      if (job.scheduledFor === date || (job.plannedFor === date && !job.scheduledFor)) return { date, fits: true, already: true, planned: job.plannedFor === date && job.scheduledFor !== date, why: "" };
       const fit = capacityJobFit(input, { minutes: job.minutes, points: job.points, skills: job.skills }, C.policy);
       const anyCrew = input.crews.some((c) => c.runs && !c.short);
       return { date, fits: fit.fits, remaining: fit.remaining, after: fit.after, spaceRemaining: fit.spaceRemaining, spaceAfter: fit.spaceAfter, tight: fit.tight, crews: fit.crews, noCrew: !anyCrew, why: fit.fits ? "" : capacityWhyNot(fit, job, date, names, anyCrew || fit.remaining > 0) };
@@ -11236,7 +11283,8 @@ app.post("/api/capacity/holds", requireCapacity, async (req, res) => {
     if (day < today) return res.status(400).json({ error: "That date has passed." });
     if (day > capacityAddDays(today, C.policy.horizonDays)) return res.status(400).json({ error: `Holds go up to ${C.policy.horizonDays} days ahead.` });
     if (shopClosedMap.has(day)) return res.status(400).json({ error: `The store is closed on ${capacityDateText(day)} (${shopClosedMap.get(day).label}).` });
-    if (ticket && C.scheduled.has(ticket)) return res.status(409).json({ error: `${ticket} already has a date in ePASS (${capacityDateText(C.scheduled.get(ticket))}), so it is already counted. It does not need a hold.` });
+    if (ticket && C.scheduled.has(ticket)) return res.status(409).json({ error: `${ticket} already holds time in ePASS (${capacityDateText(C.scheduled.get(ticket))}), so it is already counted. It does not need a hold.` });
+    if (ticket && C.pending.has(ticket) && capacityHoldsTime(C.feed.all.get(ticket)?.jobStatus)) return res.status(409).json({ error: `${ticket} is on the route board for ${capacityDateText(C.pending.get(ticket).day)}, so it is already counted there. It does not need a hold.` });
     const force = b.force === true;
     if (force && !manage) return res.status(403).json({ error: "Only Dispatch can put a hold on a day it does not fit." });
     const skills = [...new Set((Array.isArray(b.skillsets) ? b.skillsets : []).map(String))].filter((s) => C.known.has(s));
@@ -11461,6 +11509,414 @@ app.post("/api/capacity/settings", requireCapacityManager, async (req, res) => {
     }
     return res.json({ ok: true, ...(await capacitySetupPayload()) });
   } catch (err) { return capacityFail(res, err, "Unable to save the settings"); }
+});
+
+// ---------------------------------------------------------------------------
+// Route Board (route-board.html, 12/2): the dispatcher's board, the step after
+// the capacity calendar. Crews down the side, days across, every stop a card.
+//
+// ePASS gives the board a ticket's date and its status and nothing else
+// (Andrew 12/2). A ticket dated D4 or D2R arrives on its ePASS date with no
+// crew; the crew, the truck, the stop order and the timing are Agility's and
+// are never keyed into ePASS. Dragging a ticket to another day is a plan,
+// kept until the date is keyed; ePASS's date always wins, and a ticket whose
+// date changes in ePASS goes to that date with no crew. A crew's people and
+// truck for one date are the capacity engine's own day changes. See
+// lib/route-board.js and docs/dispatch/route-board.md.
+//
+//   GET  /api/route-board?from=&days=      the board (1 to 14 days)
+//   GET  /api/route-board/search?q=        open orders by number or name, to bring one on
+//   POST /api/route-board/stop             { tickets, day, crewId, index }          one stop to a crew and day
+//   POST /api/route-board/route            { day, crewId, toDay, toCrewId, mode }   a whole route: "move" or "swap"
+//   POST /api/route-board/order            { day, crewId, tickets | null }          the stop order (null = automatic)
+//   POST /api/route-board/plan             { op: "clear", tickets }                 a planned date dropped: back on its ePASS date
+//   POST /api/route-board/truck            { day, vehicleId, crewId }               a truck to a crew for the day ("" = nobody)
+//   POST /api/route-board/person           { day, code, crewId }                    a person to a crew for the day ("" = off the crews)
+//   POST /api/route-board/crew             { day, crewId, toCrewId }                two crews trade people for the day
+//   POST /api/route-board/undo             { id }
+// Every POST takes { view: { from, days } } and answers with the board for that view.
+// Looking takes the Route Board grant (Dispatch has it through its own pages); changing anything is Dispatch's.
+// ---------------------------------------------------------------------------
+const ROUTE_BOARD_PAGE = "/route-board.html";
+const requireRouteBoard = requirePagePermission(ROUTE_BOARD_PAGE, ...CAPACITY_DISPATCH_PAGES);
+const boardView = (v) => ({ from: isCapacityDay(v?.from) ? String(v.from) : capacityToday(), days: Math.max(1, Math.min(14, Math.round(Number(v?.days)) || 6)) });
+const boardTruckLabel = (t) => (t ? (t.code && t.name && t.code !== t.name ? `${t.code} ${t.name}` : t.code || t.name || "Truck") : "");
+const boardStop = (s) => ({ key: s.key, house: s.house, n: s.n ?? null, tickets: s.tickets, customer: s.customer, address: s.address, city: s.city, zip: s.zip, located: s.lat != null, onsite: s.onsite, onsiteFrom: s.onsiteFrom, timed: s.timed,
+  points: s.points, pointsEst: s.pointsEst, skills: s.skills, noSkill: s.noSkill, lacks: s.lacks || [], window: s.window, arrive: s.arrive ?? null, drive: s.drive ?? null, miles: s.miles ?? null, pending: s.pending, notInEpass: s.notInEpass, redated: s.redated, products: s.products,
+  waiting: s.waiting, toCome: s.toCome, ready: s.ready, etaLate: s.etaLate, unreserved: s.unreserved, done: s.done, cancelled: s.cancelled, offStatus: s.offStatus, seen: [],
+  product: s.product.map(({ model, qty, reserved, missing, pos, ticket, status }) => ({ model, qty, reserved, missing, pos, ticket, status })),
+  services: s.services.map(({ code, description, qty, minutes, ticket }) => ({ code, description, qty, minutes, ticket })), boxes: s.boxes.map(({ model, qty, points, from, ticket }) => ({ model, qty, points, from, ticket })) });
+// Where a ticket sits on the board. A crew that has since been removed is no crew.
+const boardPlace = (o, crewIds) => { const at = boardPlacement(o, o.plan); return at.crewId && !crewIds.has(at.crewId) ? { ...at, crewId: "" } : at; };
+// The lanes of each date asked for (the dates need not be next to each other).
+async function routeBoardDays(dates, C, S) {
+  const today = capacityToday();
+  const sorted = [...dates].sort();
+  const seqs = await listSeqs(sorted[0], sorted[sorted.length - 1]);
+  const inRange = new Set(dates), crewIds = new Set(S.crews.map((c) => c.id));
+  // off: dated in ePASS in some other status. They are not routed (the DispatchTrack export leaves them out too)
+  // and hold no time in Capacity; each day says how many there are, so a date nobody is holding is in plain sight.
+  const tickets = [], off = new Map();
+  for (const o of C.feed.orders) {
+    if (boardNever(o.jobStatus)) continue;
+    const place = boardPlace(o, crewIds);
+    if (!inRange.has(place.day)) continue;
+    const lines = C.feed.linesByInvoice.get(o.code) || [], misc = C.feed.miscByInvoice.get(o.code) || [];
+    if (boardHas(o, o.plan)) tickets.push({ order: o, lines, misc, place, product: boardProductState(lines, C.product.get(o.code) || {}, C.ctx) });
+    else if (capacityOrderWork(o, lines, misc, C.ctx).isWork) { if (!off.has(place.day)) off.set(place.day, []); off.get(place.day).push({ ticket: o.code, customer: o.customer || "", city: o.city || "", jobStatus: o.jobStatus || "", statusName: boardStatusName(o.jobStatus) }); }
+  }
+  const stopsByLane = buildLaneStops(tickets, C.ctx);
+  const skillName = (id) => C.skillsets.find((s) => s.id === id)?.name || "a skillset that was removed";
+  return dates.map((date) => {
+    const input = capacityDayInput(date, S, C);
+    const state = computeCapacityDay(input);
+    // the board shows who has which truck even before any truck has a size
+    if (!S.spaceOn) assignCapacityTrucks(input.crews, { standing: new Map(S.crews.map((c) => [c.id, c.vehicleId])), changes: new Map(S.crews.map((c) => [c.id, S.crewDays.get(`${c.id}|${date}`)?.vehicle]).filter(([, v]) => v)), trucks: S.trucks, date, today, policy: C.policy });
+    const byId = new Map(input.crews.map((c) => [c.id, c]));
+    const lanes = S.crews.map((crew) => {
+      const c = byId.get(crew.id) || null;
+      const L = boardLaneDay({ crew: c, stops: stopsByLane.get(`${date}|${crew.id}`) || [], seq: seqs.get(`${date}|${crew.id}`) || null, policy: C.policy, names: skillName, spaceOn: S.spaceOn, today });
+      return { crewId: crew.id, runs: Boolean(c?.runs), off: Boolean(c?.off), short: Boolean(c?.short), changed: Boolean(c?.changed), note: c?.note || "", start: c?.start ?? null, end: c?.end ?? null,
+        people: (c?.members || []).map((m) => ({ code: m.code, name: m.name, in: m.in, why: m.why })),
+        truck: c?.truck ? { id: c.truck.id, name: c.truck.name, points: c.truck.points, usable: c.truck.usable, why: c.truck.why, changed: c.truck.changed } : null,
+        stops: L.stops.map(boardStop), manual: L.manual, back: L.back, limit: L.limit, late: L.late, drive: L.drive, onsite: L.onsite, miles: L.miles, points: L.points, space: L.space, spaceLeft: L.spaceLeft, waiting: L.waiting, issues: L.issues, worst: L.worst };
+    });
+    const loose = boardLaneDay({ crew: null, stops: stopsByLane.get(`${date}|`) || [], policy: C.policy, names: skillName }).stops.map((s) => boardStop({ ...s, n: null, arrive: null }));
+    // who and what is free that day: people on the list who are in and on no crew, trucks no crew has
+    const counted = new Set(input.crews.flatMap((c) => (c.members || []).filter((m) => m.in).map((m) => m.code)));
+    const people = input.closed ? [] : S.people.filter((p) => !p.gone && !counted.has(p.code)).filter((p) => personCapacityDay(p.state, date, (S.offBy.get(p.code) || []).filter((t) => t.startDate <= date && t.endDate >= date), C.policy).works).map((p) => ({ code: p.code, name: p.name }));
+    const used = new Set(input.crews.map((c) => c.truck?.id).filter(Boolean));
+    const trucks = [...S.trucks.values()].filter((t) => t.active && !used.has(t.id)).map((t) => ({ id: t.id, name: boardTruckLabel(t), points: t.points, availability: t.availability }));
+    return { date, weekday: state.weekday, closed: input.closed, state: { status: state.status, limit: state.limit, remaining: state.remaining, supply: state.supply, unplaced: state.unplaced, space: state.space ? { remaining: state.space.remaining, supply: state.space.supply, unplaced: state.space.unplaced } : null },
+      lanes, loose, off: (off.get(date) || []).sort((a, b) => a.ticket.localeCompare(b.ticket)), bench: { people, trucks } };
+  });
+}
+// The D2R watch: every dated ticket ePASS has as "routed before product arrival", soonest first, with what is not
+// reserved to it yet and when a purchase order tied to it is due. Dispatch and Sales both watch this.
+//   state  "ready"  everything on it is reserved now: it can be made D4 in ePASS
+//          "late"   a purchase order for it is due on or after its day
+//          "noeta"  something is still to come and no purchase order tied to it carries a date
+//          "ok"     what is still to come is due before its day
+//          "none"   there is no product line on it to wait for
+function capacityWaiting(C, crewName = new Map()) {
+  const today = capacityToday(), out = [];
+  for (const o of C.feed.orders) {
+    if (String(o.jobStatus || "").toUpperCase() !== BOARD_WAITING) continue;
+    const at = boardPlacement(o, o.plan);
+    if (!at.day) continue;
+    const lines = C.feed.linesByInvoice.get(o.code) || [];
+    if (!capacityOrderWork(o, lines, C.feed.miscByInvoice.get(o.code) || [], C.ctx).isWork) continue;
+    const product = boardProductState(lines, C.product.get(o.code) || {}, C.ctx).map((p) => {
+      const eta = p.pos.map((x) => x.eta).filter(Boolean).sort()[0] || "";
+      return { model: p.model, qty: p.qty, reserved: p.reserved, missing: p.missing, po: p.pos.map((x) => x.po).filter(Boolean).join(", "), eta, state: p.missing <= 0 ? "ready" : !eta ? "noeta" : eta >= at.day ? "late" : "ok" };
+    });
+    const short = product.filter((p) => p.missing > 0);
+    const state = !product.length ? "none" : !short.length ? "ready" : short.some((p) => p.state === "late") ? "late" : short.some((p) => p.state === "noeta") ? "noeta" : "ok";
+    out.push({ ticket: o.code, customer: o.customer || "", city: o.city || "", salesperson: o.salesperson || "", day: at.day, daysAway: Math.round((Date.parse(at.day + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400000), pending: at.pending,
+      crew: crewName.get(at.crewId) || "", state, product });
+  }
+  return out.sort((a, b) => a.day.localeCompare(b.day) || a.ticket.localeCompare(b.ticket));
+}
+// Who has been to a house in the last year, kept ten minutes per house.
+const boardSeenCache = new Map();
+async function boardSeen(stops) {
+  const today = capacityToday(), now = Date.now(), ask = new Map();
+  for (const s of stops) if (s.house) { const c = boardSeenCache.get(s.house); if (!c || c.day !== today || now - c.at > 10 * 60000) ask.set(s.house, { house: s.house, zip: s.zip }); }
+  if (ask.size) {
+    const found = await visitorsAt([...ask.values()], capacityAddDays(today, -365), today).catch((err) => { console.error("Route board history failed:", err.message); return new Map(); });
+    for (const house of ask.keys()) boardSeenCache.set(house, { at: now, day: today, list: found.get(house) || [] });
+    if (boardSeenCache.size > 4000) for (const [k, v] of boardSeenCache) if (now - v.at > 10 * 60000) boardSeenCache.delete(k);
+  }
+  for (const s of stops) s.seen = (boardSeenCache.get(s.house)?.list || []).slice(0, 12);
+}
+// Today's routes as they stand, written to the visit record (lib/route-board-postgres.js rb_visits) whenever they
+// have changed: when the board is worked out with today in view, and after each ePASS pull, so the day is on
+// record without anyone doing anything. A stop that is only planned for today (ePASS has another date) is not a visit.
+let boardVisitsSig = "";
+function boardRecord(day, C, S) {
+  const rows = day.lanes.flatMap((l) => { const people = l.people.filter((p) => p.in).map(({ code, name }) => ({ code, name }));
+    return people.length ? l.stops.filter((s) => !s.pending && !s.cancelled).map((s) => ({ house: s.house, crewId: l.crewId, crewName: S.crews.find((c) => c.id === l.crewId)?.name || "", people, truck: l.truck?.name || "", tickets: s.tickets.map((t) => t.code) })) : []; });
+  const sig = day.date + JSON.stringify(rows);
+  if (sig === boardVisitsSig) return;
+  boardVisitsSig = sig;
+  recordVisits(day.date, rows, new Set(C.feed.all.keys())).catch((err) => { boardVisitsSig = ""; console.error("Route board visit record failed:", err.message); });
+}
+async function boardRecordToday() {
+  const today = capacityToday();
+  const C = await capacityContext(), S = await capacitySupply(today, today);
+  boardRecord((await routeBoardDays([today], C, S))[0], C, S);
+}
+async function routeBoardPayload(view, req) {
+  const today = capacityToday();
+  const dates = capacityEachDay(view.from, capacityAddDays(view.from, view.days - 1));
+  const C = await capacityContext();
+  const S = await capacitySupply(dates[0], dates[dates.length - 1]);
+  const days = await routeBoardDays(dates, C, S);
+  await boardSeen(days.flatMap((d) => [...d.loose, ...d.lanes.flatMap((l) => l.stops)]));
+  const crewName = new Map(S.crews.map((c) => [c.id, c.name]));
+  const orderOf = new Map(C.feed.orders.map((o) => [o.code, o]));
+  // what is left to key into ePASS: the date of a ticket Dispatch moved to another day, and the status of one it
+  // routed that ePASS does not have as D4 or D2R
+  const changes = [...C.plans.values()].map((p) => {
+    const o = orderOf.get(p.ticket);
+    const what = o ? boardChangeFor(o, p) : [];
+    return what.length ? { ticket: p.ticket, customer: o.customer || "", day: p.day, crewId: p.crewId, crew: crewName.get(p.crewId) || "", epassDay: o.epassDate || "", jobStatus: o.jobStatus || "", statusName: boardStatusName(o.jobStatus), changes: what, by: p.by, at: p.updatedAt || p.at } : null;
+  }).filter(Boolean).sort((a, b) => a.day.localeCompare(b.day) || a.ticket.localeCompare(b.ticket));
+  const now = days.find((d) => d.date === today);
+  if (now) boardRecord(now, C, S);
+  return {
+    today, from: dates[0], to: dates[dates.length - 1], horizon: capacityAddDays(today, C.policy.horizonDays), days,
+    crews: S.crews.map((c) => ({ id: c.id, name: c.name, usualTruck: boardTruckLabel(S.trucks.get(c.vehicleId)), days: c.days })),
+    skillsets: C.skillsets.map(({ id, name }) => ({ id, name })), changes, waiting: capacityWaiting(C, crewName), statuses: BOARD_STATUSES,
+    feed: capacityFeedInfo(C), spaceOn: S.spaceOn, can: { manage: capacityCanManage(req.authUser) }, policy: { routeStart: C.policy.routeStart, routeEnd: C.policy.routeEnd }
+  };
+}
+const boardReply = async (req, res, extra = {}) => res.json({ ok: true, ...extra, board: await routeBoardPayload(boardView(req.body?.view), req) });
+// A day something can be put on: a real date, not gone by, inside the horizon, and not a day the store is closed.
+function boardDayOrThrow(day, C) {
+  const today = capacityToday();
+  if (!isCapacityDay(day)) throw Object.assign(new Error("Pick a date."), { status: 400 });
+  if (day < today) throw Object.assign(new Error("That date has passed."), { status: 400 });
+  if (day > capacityAddDays(today, C.policy.horizonDays)) throw Object.assign(new Error(`The board plans up to ${C.policy.horizonDays} days ahead.`), { status: 400 });
+  if (shopClosedMap.has(day)) throw Object.assign(new Error(`The store is closed on ${capacityDateText(day)} (${shopClosedMap.get(day).label}).`), { status: 400 });
+  return day;
+}
+const boardCodes = (v, max = 40) => [...new Set((Array.isArray(v) ? v : []).map((x) => String(x || "").trim().toUpperCase()).filter(Boolean))].slice(0, max);
+const boardLane = (days, date, crewId) => days.find((d) => d.date === date)?.lanes.find((l) => l.crewId === crewId) || null;
+const boardTickets = (stops) => stops.flatMap((s) => s.tickets.map((t) => t.code));
+// The row for one ticket going to a day and crew. On its own ePASS date with no crew there is nothing to keep.
+// A ticket moved off its ePASS date remembers the crew it had there, so a planned date that is dropped puts it back.
+function boardRowFor(code, day, crewId, C) {
+  const epassDay = C.feed.all.get(code)?.scheduleDate || "", had = C.plans.get(code) || null;
+  if (day === epassDay && !crewId) return { ticket: code, clear: true };
+  return { ticket: code, day, crewId, epassDay, fromCrewId: day === epassDay ? "" : had ? (had.day === epassDay ? had.crewId : had.fromCrewId) : "" };
+}
+// Said after a move when a ticket in it is not one ePASS sends to dispatch.
+function boardStatusNote(codes, C) {
+  const odd = codes.map((c) => ({ c, st: String(C.feed.all.get(c)?.jobStatus || "").toUpperCase() })).filter((x) => !boardRoutable(x.st) && x.st !== "D7" && x.st !== "D8");
+  return odd.length ? ` ${odd.map((x) => `${x.c} is ${x.st || "without a status"} in ePASS`).join("; ")}: it needs to be D4 or D2R there.` : "";
+}
+app.get("/api/route-board", requireRouteBoard, async (req, res) => {
+  try { res.setHeader("Cache-Control", "no-store"); return res.json(await routeBoardPayload(boardView(req.query), req)); }
+  catch (err) { console.error("Route board failed:", err.message); return res.status(500).json({ error: "Unable to load the board right now." }); }
+});
+app.get("/api/route-board/search", requireRouteBoard, async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    const C = await capacityContext();
+    const found = await searchOpenOrders(String(req.query.q || ""), C.policy.departments, 12);
+    const crews = new Map((await listCrews()).map((c) => [c.id, c.name]));
+    return res.json({ orders: found.map(({ order, lines, misc }) => {
+      const w = capacityOrderWork(order, lines, misc, C.ctx);
+      const onsite = capacityOnsiteMinutes({ itemMinutes: w.itemMinutes, netsuiteLines: w.timed.netsuite, units: w.units, standardsMinutes: w.standardsMinutes + w.deliveryBase }, C.policy);
+      const row = C.plans.get(order.code) || null, o = { epassDate: order.scheduleDate, jobStatus: order.jobStatus };
+      const at = boardPlacement(o, row);
+      const skip = boardNever(order.jobStatus);
+      return { ticket: order.code, customer: order.customer, city: order.city, jobStatus: order.jobStatus, statusName: boardStatusName(order.jobStatus), routable: boardRoutable(order.jobStatus), isWork: w.isWork && !skip,
+        why: !w.isWork ? "nothing on it for a crew" : skip ? `${order.jobStatus} is never truck work` : "",
+        onsite: onsite.minutes, points: w.points, skills: w.skills, day: at.day, crew: crews.get(at.crewId) || "", onBoard: boardHas(o, row), pending: at.pending, epassDay: order.scheduleDate || "" };
+    }) });
+  } catch (err) { console.error("Route board search failed:", err.message); return res.status(500).json({ error: "Unable to search right now." }); }
+});
+app.post("/api/route-board/stop", requireRouteBoard, requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, me = capacityMe(req);
+    const C = await capacityContext();
+    const codes = boardCodes(b.tickets, 12), crewId = String(b.crewId || "");
+    if (!codes.length) return res.status(400).json({ error: "Pick a stop." });
+    const missing = codes.filter((c) => !C.feed.all.has(c));
+    if (missing.length) return res.status(404).json({ error: `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not an open order in the last ePASS pull.` });
+    const day = boardDayOrThrow(String(b.day || ""), C);
+    const crews = await listCrews(), crew = crews.find((c) => c.id === crewId) || null, crewIds = new Set(crews.map((c) => c.id));
+    if (crewId && !crew) return res.status(400).json({ error: "That crew is no longer there." });
+    // where they are now, and the lanes that changes
+    const orderOf = new Map(C.feed.orders.map((o) => [o.code, o]));
+    const now = codes.map((code) => { const o = orderOf.get(code); return { code, at: o ? boardPlace(o, crewIds) : { day: "", crewId: "" }, customer: o?.customer || "" }; });
+    const dates = [...new Set([day, ...now.map((x) => x.at.day).filter(Boolean)])].sort();
+    const S = await capacitySupply(dates[0], dates[dates.length - 1]);
+    const before = await routeBoardDays(dates, C, S);
+    const moving = new Set(codes), seqs = [];
+    if (crewId) {
+      const target = boardLane(before, day, crewId);
+      const rest = target.stops.filter((s) => !s.tickets.some((t) => moving.has(t.code)));
+      const index = Number.isInteger(b.index) ? Math.max(0, Math.min(rest.length, b.index)) : null;
+      if (index != null || target.manual) { const order = rest.map((s) => s.tickets.map((t) => t.code)); order.splice(index ?? rest.length, 0, codes); seqs.push({ day, crewId, tickets: order.flat() }); }
+    }
+    for (const x of now) {
+      if (!x.at.day || !x.at.crewId || (x.at.day === day && x.at.crewId === crewId)) continue;
+      const from = boardLane(before, x.at.day, x.at.crewId);
+      if (from?.manual && !seqs.some((s) => s.day === x.at.day && s.crewId === x.at.crewId)) seqs.push({ day: x.at.day, crewId: x.at.crewId, tickets: boardTickets(from.stops).filter((c) => !moving.has(c)) });
+    }
+    const plans = codes.map((code) => boardRowFor(code, day, crewId, C));
+    // dropped on its own ePASS date with no crew, a ticket ePASS does not have as D4 or D2R would be nowhere: say so
+    const nowhere = codes.filter((code, i) => plans[i].clear && !C.plans.has(code) && !boardRoutable(C.feed.all.get(code)?.jobStatus));
+    if (nowhere.length === codes.length) return res.status(400).json({ error: `${nowhere.join(", ")} ${nowhere.length === 1 ? "is" : "are"} ${C.feed.all.get(nowhere[0])?.jobStatus || "without a status"} in ePASS, so ${nowhere.length === 1 ? "it is" : "they are"} not on the board. Drop ${nowhere.length === 1 ? "it" : "them"} on a crew, or make ${nowhere.length === 1 ? "it" : "them"} D4 or D2R in ePASS.` });
+    // an order with no date yet is not among the board's orders: its name comes from the pull itself
+    const who = now.find((x) => x.customer)?.customer || (await readOpenOrder(codes[0]).catch(() => null))?.order?.customer || codes[0];
+    const label = `${who} to ${crew ? crew.name : "no crew"}, ${capacityDateText(day)}`;
+    const { undoId } = await applyBoardChange({ plans, seqs, label }, { by: me.email, byName: me.name });
+    const planned = plans.filter((p) => !p.clear && p.day !== p.epassDay);
+    const held = await releaseHoldsForTickets(planned.filter((p) => capacityHoldsTime(C.feed.all.get(p.ticket)?.jobStatus)).map((p) => p.ticket), me.name || me.email, `placed on the route board for ${capacityDateText(day)}`).catch(() => []);
+    for (const h of held) capacityAudit(req, "capacity_hold_released", { id: h.id, day: h.day, ticket: h.ticket, reason: h.releaseReason });
+    capacityAudit(req, "route_stop_moved", { tickets: codes, toDay: day, toCrew: crew?.name || "", index: Number.isInteger(b.index) ? b.index : null, from: now.map((x) => ({ ticket: x.code, day: x.at.day, crewId: x.at.crewId })), planned: planned.length });
+    // what it did to the lane's day, for the message
+    const C2 = await capacityContext();
+    const after = crewId ? boardLane(await routeBoardDays([day], C2, await capacitySupply(day, day)), day, crewId) : null, was = crewId ? boardLane(before, day, crewId) : null;
+    const back = after && after.back != null ? ` Back about ${capacityClockText(after.back)}${was && was.back != null && was.back !== after.back ? ` (was ${capacityClockText(was.back)})` : ""}.` : "";
+    return boardReply(req, res, { undoId, message: `${label}.${back}${planned.length ? ` The date is to be keyed into ePASS.` : ""}${boardStatusNote(codes, C)}`, planned: planned.length, cleared: plans.every((p) => p.clear) });
+  } catch (err) { return capacityFail(res, err, "Unable to move that stop"); }
+});
+app.post("/api/route-board/route", requireRouteBoard, requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, me = capacityMe(req);
+    const C = await capacityContext();
+    const day = String(b.day || ""), crewId = String(b.crewId || ""), toCrewId = String(b.toCrewId || "");
+    if (!isCapacityDay(day)) return res.status(400).json({ error: "Pick a date." });
+    const toDay = boardDayOrThrow(String(b.toDay || ""), C);
+    const crews = await listCrews(), from = crews.find((c) => c.id === crewId), to = crews.find((c) => c.id === toCrewId);
+    if (!from || !to) return res.status(400).json({ error: "That crew is no longer there." });
+    if (day === toDay && crewId === toCrewId) return res.status(400).json({ error: "That is where the route already is." });
+    const dates = [...new Set([day, toDay])].sort();
+    const before = await routeBoardDays(dates, C, await capacitySupply(dates[0], dates[dates.length - 1]));
+    const src = boardLane(before, day, crewId), dst = boardLane(before, toDay, toCrewId);
+    if (!src.stops.length) return res.status(400).json({ error: `${from.name} has no stops on ${capacityDateText(day)}.` });
+    const swap = b.mode === "swap" && dst.stops.length > 0;
+    if (swap) boardDayOrThrow(day, C);
+    const a = boardTickets(src.stops), z = boardTickets(dst.stops);
+    const plans = [...a.map((code) => boardRowFor(code, toDay, toCrewId, C)), ...(swap ? z.map((code) => boardRowFor(code, day, crewId, C)) : [])];
+    const seqs = swap ? [{ day: toDay, crewId: toCrewId, tickets: a }, { day, crewId, tickets: z }] : [{ day: toDay, crewId: toCrewId, tickets: [...z, ...a] }, { day, crewId, tickets: null }];
+    const label = swap ? (day === toDay ? `${from.name} and ${to.name} traded routes on ${capacityDateText(day)}` : `${from.name}'s ${capacityDateText(day)} route and ${to.name}'s ${capacityDateText(toDay)} route traded places`) : `${from.name}'s ${capacityDateText(day)} route (${src.stops.length} stop${src.stops.length === 1 ? "" : "s"}) to ${to.name}${day === toDay ? "" : `, ${capacityDateText(toDay)}`}`;
+    const { undoId } = await applyBoardChange({ plans, seqs, label }, { by: me.email, byName: me.name });
+    const planned = plans.filter((p) => !p.clear && p.day !== p.epassDay);
+    const held = await releaseHoldsForTickets(planned.filter((p) => capacityHoldsTime(C.feed.all.get(p.ticket)?.jobStatus)).map((p) => p.ticket), me.name || me.email, "placed on the route board").catch(() => []);
+    for (const h of held) capacityAudit(req, "capacity_hold_released", { id: h.id, day: h.day, ticket: h.ticket, reason: h.releaseReason });
+    capacityAudit(req, "route_moved", { mode: swap ? "swap" : "move", day, crew: from.name, toDay, toCrew: to.name, tickets: a, back: swap ? z : [], planned: planned.length });
+    return boardReply(req, res, { undoId, message: `${label}.${planned.length ? ` ${planned.length === 1 ? "One date is" : `${planned.length} dates are`} to be keyed into ePASS.` : ""}`, planned: planned.length });
+  } catch (err) { return capacityFail(res, err, "Unable to move that route"); }
+});
+app.post("/api/route-board/order", requireRouteBoard, requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, me = capacityMe(req);
+    const C = await capacityContext();
+    const day = String(b.day || ""), crewId = String(b.crewId || "");
+    if (!isCapacityDay(day)) return res.status(400).json({ error: "Pick a date." });
+    const crew = (await listCrews()).find((c) => c.id === crewId);
+    if (!crew) return res.status(400).json({ error: "That crew is no longer there." });
+    const lane = boardLane(await routeBoardDays([day], C, await capacitySupply(day, day)), day, crewId);
+    const here = boardTickets(lane.stops);
+    let tickets = null;
+    if (b.tickets != null) { const want = boardCodes(b.tickets, 80).filter((c) => here.includes(c)); tickets = [...want, ...here.filter((c) => !want.includes(c))]; if (!tickets.length) return res.status(400).json({ error: "That route has no stops to put in order." }); }
+    const label = tickets ? `${crew.name}'s stop order on ${capacityDateText(day)}` : `${crew.name}'s stop order on ${capacityDateText(day)} back to automatic`;
+    const { undoId } = await applyBoardChange({ seqs: [{ day, crewId, tickets }], label }, { by: me.email, byName: me.name });
+    capacityAudit(req, "route_order_set", { day, crew: crew.name, tickets: tickets || "automatic" });
+    const after = boardLane(await routeBoardDays([day], C, await capacitySupply(day, day)), day, crewId);
+    return boardReply(req, res, { undoId, message: `${label}.${after.back != null ? ` Back about ${capacityClockText(after.back)}${lane.back != null && lane.back !== after.back ? ` (was ${capacityClockText(lane.back)})` : ""}.` : ""}` });
+  } catch (err) { return capacityFail(res, err, "Unable to save the stop order"); }
+});
+app.post("/api/route-board/plan", requireRouteBoard, requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, me = capacityMe(req);
+    if (b.op !== "clear") return res.status(400).json({ error: "Unknown change." });
+    const C = await capacityContext();
+    const codes = boardCodes(b.tickets, 60).filter((c) => C.pending.has(c));
+    if (!codes.length) return res.status(409).json({ error: "That is no longer waiting on ePASS." });
+    const crewIds = new Set((await listCrews()).map((c) => c.id));
+    // back on its ePASS date, on the crew it had there; an order ePASS has no date for leaves the board
+    const plans = codes.map((ticket) => { const row = C.pending.get(ticket), e = C.feed.all.get(ticket)?.scheduleDate || "";
+      return e && row.fromCrewId && crewIds.has(row.fromCrewId) ? { ticket, day: e, crewId: row.fromCrewId, epassDay: e, fromCrewId: "" } : { ticket, clear: true }; });
+    const one = codes.length === 1;
+    const { undoId } = await applyBoardChange({ plans, label: `${codes.join(", ")} back on ${one ? "its" : "their"} ePASS date` }, { by: me.email, byName: me.name });
+    capacityAudit(req, "route_plan_cleared", { tickets: codes, by: me.name || me.email, reason: "put back by hand" });
+    return boardReply(req, res, { undoId, message: `${codes.join(", ")} ${one ? "is" : "are"} back on ${one ? "its" : "their"} ePASS date.` });
+  } catch (err) { return capacityFail(res, err, "Unable to put that back"); }
+});
+// The people and the truck of a crew for one date are the capacity engine's day changes (cap_crew_days): the
+// board only gives them a drag.
+const boardDayRow = (S, crewId, day) => S.crewDays.get(`${crewId}|${day}`) || null;
+const boardNamed = (S, crew, day) => { const row = boardDayRow(S, crew.id, day); return row && !row.off && row.members.length ? row.members : crew.members; };
+async function boardSetMembers(S, crew, day, members, by) {
+  const row = boardDayRow(S, crew.id, day), list = [...new Set(members)];
+  // back to exactly its usual people: that is no change, and a row that then says nothing is removed.
+  // Nobody left on it: the crew is switched off for the day (an empty list would mean "its usual people").
+  const usual = list.length > 0 && list.length === crew.members.length && list.every((m) => crew.members.includes(m));
+  const saved = await setCrewDay({ crewId: crew.id, day, off: list.length === 0, members: usual ? [] : list, start: row?.start || "", end: row?.end || "", note: row?.note || "" }, by);
+  await tidyCrewDays(day);
+  return saved;
+}
+app.post("/api/route-board/truck", requireRouteBoard, requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, me = capacityMe(req);
+    const C = await capacityContext();
+    const day = boardDayOrThrow(String(b.day || ""), C), crewId = String(b.crewId || "");
+    const t = await capacityKnownTruck(b.vehicleId);
+    if (!t) return res.status(400).json({ error: "Choose a truck." });
+    const S = await capacitySupply(day, day);
+    const crew = S.crews.find((c) => c.id === crewId) || null;
+    if (crewId && !crew) return res.status(400).json({ error: "That crew is no longer there." });
+    const lanes = (await routeBoardDays([day], C, S))[0].lanes;
+    const holder = lanes.find((l) => l.truck?.id === t.id) || null;
+    const usual = (id) => S.crews.find((c) => c.id === id)?.vehicleId || "";
+    const asDay = (id, vehicle) => (vehicle && vehicle === usual(id) ? "" : vehicle);
+    let message;
+    if (!crewId) {
+      if (!holder) return boardReply(req, res, { message: `${boardTruckLabel(t)} is with no crew on ${capacityDateText(day)}.` });
+      await setCrewDayTruck({ crewId: holder.crewId, day, vehicle: "none" }, me.email);
+      message = `${boardTruckLabel(t)} is with no crew on ${capacityDateText(day)}.`;
+    } else {
+      const had = lanes.find((l) => l.crewId === crewId)?.truck?.id || "";
+      if (had === t.id) return boardReply(req, res, { message: `${crew.name} already has ${boardTruckLabel(t)} that day.` });
+      // the crew it came from takes the one this crew had: the two trade for the day
+      if (holder && holder.crewId !== crewId) await setCrewDayTruck({ crewId: holder.crewId, day, vehicle: had ? asDay(holder.crewId, had) : "none" }, me.email);
+      await setCrewDayTruck({ crewId, day, vehicle: asDay(crewId, t.id) }, me.email);
+      const other = holder && holder.crewId !== crewId ? S.crews.find((c) => c.id === holder.crewId)?.name : "";
+      message = `${crew.name} has ${boardTruckLabel(t)} on ${capacityDateText(day)}${other ? (had ? `, and ${other} has ${boardTruckLabel(S.trucks.get(had))}` : `, and ${other} has no truck`) : ""}.`;
+    }
+    capacityAudit(req, "capacity_crew_day_set", { day, crewId, truck: boardTruckLabel(t), from: holder?.crewId || "", via: "route board" });
+    return boardReply(req, res, { message });
+  } catch (err) { return capacityFail(res, err, "Unable to move that truck"); }
+});
+app.post("/api/route-board/person", requireRouteBoard, requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, me = capacityMe(req);
+    const C = await capacityContext();
+    const day = boardDayOrThrow(String(b.day || ""), C), crewId = String(b.crewId || ""), code = String(b.code || "").trim().toUpperCase();
+    const S = await capacitySupply(day, day);
+    const person = S.people.find((p) => p.code === code && !p.gone);
+    if (!person) return res.status(400).json({ error: "That person is not on the People list." });
+    const crew = S.crews.find((c) => c.id === crewId) || null;
+    if (crewId && !crew) return res.status(400).json({ error: "That crew is no longer there." });
+    // off every other crew that names them that day, then onto this one
+    for (const other of S.crews) {
+      if (other.id === crewId) continue;
+      const named = boardNamed(S, other, day);
+      if (named.includes(code) && (crewId ? boardDayRow(S, other.id, day)?.members.includes(code) : true)) await boardSetMembers(S, other, day, named.filter((m) => m !== code), me.email);
+    }
+    if (crew) await boardSetMembers(S, crew, day, [...boardNamed(S, crew, day), code], me.email);
+    capacityAudit(req, "capacity_crew_day_set", { day, crewId, person: code, via: "route board" });
+    return boardReply(req, res, { message: crew ? `${person.name} is on ${crew.name} for ${capacityDateText(day)}.` : `${person.name} is on no crew on ${capacityDateText(day)}.` });
+  } catch (err) { return capacityFail(res, err, "Unable to move that person"); }
+});
+app.post("/api/route-board/crew", requireRouteBoard, requireCapacityManager, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {}, me = capacityMe(req);
+    const C = await capacityContext();
+    const day = boardDayOrThrow(String(b.day || ""), C);
+    const S = await capacitySupply(day, day);
+    const a = S.crews.find((c) => c.id === String(b.crewId || "")), z = S.crews.find((c) => c.id === String(b.toCrewId || ""));
+    if (!a || !z || a.id === z.id) return res.status(400).json({ error: "Choose two crews." });
+    const mine = boardNamed(S, a, day), theirs = boardNamed(S, z, day);
+    await boardSetMembers(S, a, day, theirs, me.email); await boardSetMembers(S, z, day, mine, me.email);
+    capacityAudit(req, "capacity_crew_day_set", { day, crewId: a.id, with: z.id, traded: "people", via: "route board" });
+    return boardReply(req, res, { message: `${a.name} and ${z.name} traded people for ${capacityDateText(day)}. Their routes and trucks stayed where they were.` });
+  } catch (err) { return capacityFail(res, err, "Unable to trade those crews"); }
+});
+app.post("/api/route-board/undo", requireRouteBoard, requireCapacityManager, async (req, res) => {
+  try {
+    const me = capacityMe(req);
+    const done = await undoBoardChange(String(req.body?.id || ""), me.email);
+    capacityAudit(req, "route_change_undone", { what: done.label });
+    return boardReply(req, res, { message: `Undone: ${done.label}.` });
+  } catch (err) { return capacityFail(res, err, "Unable to undo that"); }
 });
 
 app.get("/api/shop/stock-models", requirePagePermission("/shop-orders.html", "/shop-catalog.html"), async (req, res) => {
@@ -15420,6 +15876,7 @@ app.post("/api/epass-agent/upload", requireEpassAgentKeyHeader, express.raw({ ty
           counts.postProcessing = { error: err.message };
         }
         lastSalesPostProcessing = { finishedAt: new Date().toISOString(), pulledAt, filename: sourceFile.slice(0, 120), ...counts };
+        boardRecordToday().catch((err) => console.error("Route board visit record failed:", err.message));   // today's routes as they stand, for "who has been to this house"
         await recordAudit({ ip, actorUserId: null, action: "epass_open_orders_received", targetUserId: null,
           detail: { ...counts, pulledAt, machine, filename: sourceFile.slice(0, 120), via: "epass-agent" } }).catch(() => {});
       });

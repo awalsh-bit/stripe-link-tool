@@ -62,6 +62,10 @@ What runs:
 | `verify-cleanup` | The phone's pick-up list, Not started, room, and the measure step |
 | `verify-prelive` | Who is named as verifier, a second import of the same job, opening a walk from a summary, letting go of walks the server holds, archive and restore |
 | `verify-library-shared` | The shared spec library across two desks: a correction, a revert, confirmed numbers, a change made offline, and a spec book added to the library with no walk |
+| `verify-sheet-text` | Reading what a spec sheet states in words: a scrambled table decoded, labelled cutouts in four layouts, a sentence not taken for a table header, and what the verify screen fills in and what it leaves to a person |
+| `verify-cutouts` | Countertop cutouts: a flush cooktop's rebate and its tolerance, knob holes through the cabinet front, a countertop that is not cut yet, three units in one cutout and where its figure comes from, the 3D drawing on the phone and in the packet, an oven's own readings, and a one-page model on a contents page |
+| `verify-notyet` | "Not yet" as a fourth answer on every check: the opening finishes and reads Verify, the trade gets an open item and Wilson a re-check, on the phone and in the packet; a range's side, rear and wall-cabinet readings and the riser question; the Thermador PRG486WDH against its installation instructions; Wolf side clearances and the side-by-side table; which form a model the library does not hold gets from its description. |
+| `verify-library-round` | The 281 models of the November 2026 request round: the block in the core is whole, every model resolves to its own entry with the opening its sheet prints and lands on the right form, none fails on its own figures, twins resolve, drawing-only figures are declared as held back, the longest entry of every category prints without overflowing a page, a contents row on two page spans is read, the jobsite access screen's buttons record a tap, and every button the phone draws has a handler. |
 
 The suites in `acceptance/suites/` are the standalone tool's own browser suites, copied by `tools/build-acceptance.mjs`. That script changes four things and nothing else: where Playwright comes from, the browser binary, the default address, and three server addresses the suites name directly. The checks are untouched.
 
@@ -74,7 +78,7 @@ Left out, with the reason:
 
 ## What it printed on the stand-in
 
-Run on 17 Nov 2026 against the stand-in, on a clean database: Node 22.23, Postgres 16, Chromium via Playwright 1.63.0. (The platform notes say Agility runs Node 20; nothing here uses a newer feature, but it was not run on 20.)
+Run on 19 Nov 2026 against the stand-in, on a clean database: Node 22.23, Postgres 16, Chromium via Playwright 1.63.0. (The platform notes say Agility runs Node 20; nothing here uses a newer feature, but it was not run on 20.)
 
 ```
 ok   verify-agility-journey       47 passed   0 failed
@@ -94,13 +98,17 @@ ok   verify-sheet-mismatch         8 passed   0 failed
 ok   verify-cleanup               27 passed   0 failed
 ok   verify-prelive               23 passed   0 failed
 ok   verify-library-shared        18 passed   0 failed
+ok   verify-sheet-text            17 passed   0 failed
+ok   verify-cutouts               73 passed   0 failed
+ok   verify-notyet                52 passed   0 failed
+ok   verify-library-round          27 passed   0 failed
 
-602 checks passed across 17 suites; nothing failed.
+771 checks passed across 21 suites; nothing failed.
 ```
 
 `node --test lib/tests/`: 24 tests, 24 passed, with the database tests running against a real Postgres.
 
-The same scripts, as the standalone tool on its Python server, also pass their full regression (v0.9.85): the 16 page suites above plus the Python server's own.
+The same scripts, as the standalone tool on its Python server, also pass their full regression (v0.9.86): the 17 page suites above plus the Python server's own.
 
 One thing the shared library changes about these suites: numbers a suite confirms are now on the server for the next suite. `verify-showroom` and `verify-library-shared` therefore clear the confirmed numbers before they test a book "nobody has checked".
 

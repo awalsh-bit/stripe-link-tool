@@ -77,7 +77,12 @@ supplier-digital-assets/
 # Site walk handoff folder (Cayden, v0.9.85, 11/18): its drop-in/ is copied into the repo (site-walk*.html,
 # site-walk-assets/, site-walk-sw.js, lib/site-walk-*.js, lib/tests/) and its docs into docs/site-walk/.
 # The folder itself (the acceptance tests with the example job's spec book, the demo, the stand-in) stays here.
+# The v0.9.90 update (12/3) is kept inside it, under v0990/.
 wilson_site_walk_agility_handoff/
+# An update unzipped anywhere else in the repo (12/3: it landed in site-walk-assets/, which the server serves)
+# stays off GitHub too: only the files copied out of it belong in the repo.
+site_walk_v*_seven_file_update/
+site-walk-demo-v*.html
 
 # ePASS full history export (11/20): customer PII and files over GitHub's 100 MB limit - never commit
 data/EPASS_FULL_EXPORT_*/

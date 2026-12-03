@@ -358,8 +358,9 @@
       var sugg = SW.suggestMerges(w);
       h += sugg.map(function (g) {
         var names = g.items.map(function (x) { return (x.model || SW.itemTitle(x)) + (x.spec && x.spec.w ? " (" + SW.fmtIn(x.spec.w) + ")" : ""); }).join(" + ");
-        return '<div class="callout info sw-merge-suggest" data-ids="' + esc(g.ids.join(",")) + '"><strong>' + g.items.length + " columns in " + esc(g.area || "the same area") + "</strong> — " + esc(names) +
-          ". Columns side by side almost always share one cavity with a kit between them. " +
+        return '<div class="callout info sw-merge-suggest" data-ids="' + esc(g.ids.join(",")) + '"><strong>' + g.items.length + (g.kind === "cooktop" ? " modular cooktops in " : " columns in ") + esc(g.area || "the same area") + "</strong> — " + esc(names) +
+          (g.kind === "cooktop" ? ". " + (g.strip ? "With the " + esc(g.strip) + " connecting strip on the order these" : "Units like these") + " usually sit in one countertop cutout, joined by strips — and one cutout is not the sum of three. "
+            : ". Columns side by side almost always share one cavity with a kit between them. ") +
           '<span class="inline-actions" style="display:inline-flex;gap:8px;margin-left:6px;vertical-align:middle"><button class="button small" data-act="mergesuggest" data-ids="' + esc(g.ids.join(",")) + '">Merge into one opening</button>' +
           '<button class="button small ghost" data-act="mergedismiss" data-ids="' + esc(g.ids.join(",")) + '">Keep them separate</button></span></div>';
       }).join("");
@@ -375,13 +376,14 @@
         var isM = SW.isMerge(it);
         h += '<tr class="' + (fl.length ? "row-attention" : "") + '">' +
           "<td>" + (isM ? '<span class="badge info">Merged</span>' :
-            '<input type="checkbox" data-act="mergepick" data-id="' + it.id + '"' + (mergeSel.indexOf(it.id) >= 0 ? " checked" : "") + (!SW.isRefrigeration(it) ? ' disabled title="Only refrigeration merges"' : SW.basisPending(it) ? ' disabled title="Choose the install basis first"' : "") + ">") + "</td>" +
+            '<input type="checkbox" data-act="mergepick" data-id="' + it.id + '"' + (mergeSel.indexOf(it.id) >= 0 ? " checked" : "") + (!(SW.isRefrigeration(it) || SW.isCooktopUnit(it)) ? ' disabled title="Only refrigeration, or cooktops sharing one cutout, merge"' : SW.basisPending(it) ? ' disabled title="Choose the install basis first"' : "") + ">") + "</td>" +
           "<td><div class=\"table-title\">" + esc(it.area || "—") + "</div><div class=\"table-sub\">" + esc(it.location || "") + "</div></td>" +
           "<td><div class=\"table-title\">" + esc(SW.itemTitle(it)) + "</div><div class=\"table-sub\">" + esc([it.brand, it.model].filter(Boolean).join(" ")) + "</div>" +
           (isM ? '<div class="table-sub" style="margin-top:4px">' + esc(SW.mergeUnits(it).map(function (u, i) { return SW.unitPos(i, SW.mergeUnits(it).length) + ": " + (u.model || u.appliance); }).join(" · ")) + "</div>" +
             '<div class="table-sub">' + esc(SW.mergeWidthText(it)) + "</div>" +
-            '<div class="inline-actions" style="margin-top:6px"><label class="table-sub">Drawing width <input type="text" data-act="mergewidth" data-id="' + it.id + '" value="' + esc(it.merge.widthBasis === "typed" ? it.spec.w : "") + '" placeholder="sum" style="width:78px;min-height:30px;padding:4px 6px;border:1px solid var(--line-strong);border-radius:7px"></label>' +
-            '<span class="table-sub">Kit: ' + esc(SW.kitLabel(SW.kitState(it)) || "not answered") + "</span>" +
+            '<div class="inline-actions" style="margin-top:6px"><label class="table-sub">' + (SW.isCookMerge(it) ? "Cutout width from the maker's drawing" : "Drawing width") + ' <input type="text" data-act="mergewidth" data-id="' + it.id + '" value="' + esc(it.merge.widthBasis === "typed" ? SW.fmtIn(SW.num(it.spec.w), { mark: false }) : "") + '" placeholder="' + (SW.isCookMerge(it) ? "inches" : "sum") + '" style="width:78px;min-height:30px;padding:4px 6px;border:1px solid var(--line-strong);border-radius:7px"></label>' +
+            (SW.isCookMerge(it) && (SW.cookRunSpec(it) || {}).basis === "worked" && it.merge.widthBasis !== "typed" ? '<button class="button small" data-act="runaccept" data-id="' + it.id + '">Use the worked figure</button>' : "") +
+            '<span class="table-sub">' + (SW.isCookMerge(it) ? "Strips: " : "Kit: ") + esc(SW.kitLabel(SW.kitState(it)) || "not answered") + "</span>" +
             '<button class="remove-button" data-act="unmerge" data-id="' + it.id + '">Unmerge</button></div>' : "") + "</td>" +
           "<td>" + (v ? esc(v.label) + '<div class="table-sub">' + esc(v.page) + "</div>"
             : (SW.basisPending(it) ? '<span class="badge danger">Not chosen</span>' : '<span class="table-sub">—</span>')) +
@@ -702,11 +704,16 @@
       if (t.checked && mat < 0) mergeSel.push(mid); else if (!t.checked && mat >= 0) mergeSel.splice(mat, 1);
       render(); return;
     }
+    if (act === "runaccept" && w) {
+      var rit = SW.item(w, t.getAttribute("data-id"));
+      if (rit && SW.acceptWorkedRun(rit)) { SW.touch(w); SW.save(); ui.toast("Worked figure in use", "It prints as a worked figure and stays on Wilson's list until the manufacturer confirms it."); }
+      render(); return;
+    }
     if (act === "mergego" && w) {
       var mres = SW.mergeItems(w, mergeSel);
       if (mres.error) { ui.toast("Cannot merge", mres.error); return; }
       mergeSel = []; SW.touch(w); SW.save();
-      ui.toast("Merged", SW.mergeUnits(mres.host).length + " units are one opening. Type the drawing's width if the merge kit sheet gives one.");
+      ui.toast("Merged", SW.mergeUnits(mres.host).length + " units are one opening. " + (SW.isCookMerge(mres.host) ? "The combined cutout is on the row — a printed figure, or a worked one to confirm." : "Type the drawing's width if the merge kit sheet gives one."));
       render(); return;
     }
     if (act === "mergesuggest" && w) {
@@ -715,7 +722,7 @@
       if (sres.error) { ui.toast("Cannot merge", sres.error); return; }
       mergeSel = mergeSel.filter(function (id) { return sids.indexOf(id) < 0; });
       SW.touch(w); SW.save();
-      ui.toast("Merged", SW.mergeUnits(sres.host).length + " columns are one opening. Set each unit's hinge side and the kit on the walk, or type the drawing's width here.");
+      ui.toast("Merged", SW.mergeUnits(sres.host).length + (SW.isCookMerge(sres.host) ? " cooktops are one cutout. Set their order left to right on the walk; the combined cutout is on the row." : " columns are one opening. Set each unit's hinge side and the kit on the walk, or type the drawing's width here."));
       render(); return;
     }
     if (act === "mergedismiss" && w) {

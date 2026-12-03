@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Wilson AC & Appliance - Capacity</title>
+  <title>Wilson AC & Appliance - Capacity Engine</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="internal-shell.css" />
   <style>
@@ -161,12 +161,12 @@
     .curve td, .curve th { padding: 5px 10px; }
   </style>
 </head>
-<body data-shell-label="Capacity" data-shell-icon="delivery">
+<body data-shell-label="Capacity Engine" data-shell-icon="delivery">
   <div class="wrap">
     <div id="internal-shell-header"></div>
 
     <div class="surface">
-      <h2>Capacity</h2>
+      <h2>Capacity Engine</h2>
       <p class="section-note">How much more delivery and install work each day can take: in crew time and in truck space, overall and for each skillset. Only orders ePASS has as <b>D4</b> or <b>D2R</b> hold time: find room here, put that date on the order in ePASS with one of those statuses, and the next pull counts it. A hold keeps the room in between and ends at midnight.</p>
       <div class="asof" id="asOf"></div>
       <div id="setupNote"></div>
@@ -197,7 +197,7 @@
         <div class="cal-head"><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div></div>
         <div id="calBody" class="mut">Working it out…</div>
         <details class="waitlist" id="calWait" hidden><summary id="calWaitSum"></summary><div id="calWaitBody"></div></details>
-        <p class="mut" style="margin:12px 0 0; max-width:92ch;">Time is crew time on the route, not person-hours. Each booked stop counts its time on site plus an allowance for getting there. Truck space is in points: one point is 1% of a 53-foot trailer. Each crew's route for a day is on the <a href="route-board.html">Route Board</a>; read these as what should fit, not a promise of an arrival time.</p>
+        <p class="mut" style="margin:12px 0 0; max-width:92ch;">Time is crew time on the route, not person-hours. Each booked stop counts its time on site plus an allowance for getting there. Truck space is in points: one point is 1% of a 53-foot trailer. Each crew's route for a day is on the <a href="route-board.html">Install Route Board</a>; read these as what should fit, not a promise of an arrival time.</p>
       </div>
 
       <!-- find a date -->
@@ -324,7 +324,7 @@
         let r = await api("/api/capacity" + q);
         if (!S.from) { S.from = mondayOf(r.today); r = await api(`/api/capacity?from=${S.from}&to=${addDays(S.from, CAL_DAYS - 1)}`); }
         if (seq !== calSeq) return;
-        CAL = r;
+        CAL = r; sayWhere();
         if (first) {
           document.querySelectorAll("[data-manage]").forEach((b) => (b.hidden = !CAL.can.manage));
           $("findSkills").innerHTML = skillChecks("findSkill");
@@ -333,7 +333,7 @@
         S.skill = keep;
         $("calSkill").innerHTML = `<option value="">All work</option>` + skills().map((x) => `<option value="${esc(x.id)}"${x.id === keep ? " selected" : ""}>${esc(x.group ? x.group + " · " + x.name : x.name)}</option>`).join("");
         renderAsOf(CAL.feed); renderSetupNote(); renderCal();
-      } catch (e) { if (seq !== calSeq) return; $("calBody").className = ""; $("calBody").innerHTML = `<p class="status show error">${esc(e.status === 403 ? "This page needs the Capacity grant. Ask an executive to add it." : e.message || "Unable to work out capacity right now.")}</p>`; }
+      } catch (e) { if (seq !== calSeq) return; $("calBody").className = ""; $("calBody").innerHTML = `<p class="status show error">${esc(e.status === 403 ? "This page needs the Capacity Engine grant. Ask an executive to add it." : e.message || "Unable to work out capacity right now.")}</p>`; }
     }
     // what one day shows, for all work or for the skillset picked: time, and truck space once trucks are set up
     function viewOf(d) {
@@ -391,13 +391,16 @@
       D4: "Models reserved, date confirmed", D4T: "Tract project, scheduled", D5: "Delivery (estimated)", D6: "Delivery confirmed", D7: "Job complete", D8: "Job cancelled", "D-RESEARCH": "Order issue" };
     // D2R: routed before its product arrived. Yellow wherever it shows, for Dispatch and Sales to watch.
     const isWaiting = (t) => t.jobStatus === "D2R";
+    // Which day, or else which week, is on screen: the Install Dispatch switcher in the shell takes it along, so
+    // the Install Route Board opens on the same one (12/3).
+    const sayWhere = () => { document.body.dataset.suiteDay = S.day ? S.day.date : ""; document.body.dataset.suiteWeek = S.from || ""; };
     async function openDay(date) {
-      S.day = { date, data: null, crewEdit: "", adjOpen: false, holdOpen: false, force: null };
+      S.day = { date, data: null, crewEdit: "", adjOpen: false, holdOpen: false, force: null }; sayWhere();
       $("dayTitle").textContent = dayLong(date); $("daySub").textContent = ""; $("dayMsg").textContent = ""; $("dayBody").innerHTML = `<p class="mut">Loading…</p>`;
       $("dayOverlay").classList.add("show"); $("dayClose").focus();
       await loadDay();
     }
-    function closeDay() { S.day = null; $("dayOverlay").classList.remove("show"); }
+    function closeDay() { S.day = null; $("dayOverlay").classList.remove("show"); sayWhere(); }
     async function loadDay() {
       const date = S.day.date, seq = ++daySeq;
       try { const r = await api(`/api/capacity/day?date=${date}`); if (!S.day || S.day.date !== date || seq !== daySeq) return; S.day.data = r; renderAsOf(r.feed); renderDay(); }
@@ -566,8 +569,8 @@
       if (j.scheduledFor) notes.push(`It already has a date in ePASS: ${esc(dayShort(j.scheduledFor))}. It is counted there; the days below are what moving it would take.`);
       // dated, or on the Route Board, in a status that holds nothing
       if (j.ticket && !j.holds && j.datedFor) notes.push(`ePASS has it dated ${esc(dayShort(j.datedFor))} as ${esc(j.jobStatus || "no status")}. <b>It holds no time there</b> until ePASS has it as D4 or D2R.`);
-      if (j.ticket && !j.holds && j.boardFor) notes.push(`Dispatch has it on the <a href="route-board.html">Route Board</a> for ${esc(dayShort(j.boardFor))}. <b>It holds no time there</b> until ePASS has it as D4 or D2R.`);
-      if (j.plannedFor && j.plannedFor !== j.scheduledFor) notes.push(`Dispatch has it on the <a href="route-board.html">Route Board</a> for ${esc(dayShort(j.plannedFor))}. It is counted there, and ePASS does not show that date yet.`);
+      if (j.ticket && !j.holds && j.boardFor) notes.push(`Dispatch has it on the <a href="route-board.html">Install Route Board</a> for ${esc(dayShort(j.boardFor))}. <b>It holds no time there</b> until ePASS has it as D4 or D2R.`);
+      if (j.plannedFor && j.plannedFor !== j.scheduledFor) notes.push(`Dispatch has it on the <a href="route-board.html">Install Route Board</a> for ${esc(dayShort(j.plannedFor))}. It is counted there, and ePASS does not show that date yet.`);
       if (F.hold) notes.push(`It already has a hold on ${esc(dayShort(F.hold.day))}${F.hold.by ? ", placed by " + esc(F.hold.by) : ""}. Release that one before holding another day.`);
       const rows = F.days.filter((d) => S.findAll || d.fits || d.date === S.holding);
       const fitCount = F.days.filter((d) => d.fits && !d.already).length;
@@ -845,7 +848,16 @@
     $("setupNote").addEventListener("click", (e) => { const b = e.target.closest("button[data-go]"); if (b) showTab(b.dataset.go); });
     // the pull lands every 15 minutes: keep the calendar current while it is the thing on screen
     setInterval(() => { if (S.tab === "cal" && !S.day && !document.hidden && CAL) loadCal(); }, 5 * 60 * 1000);
-    loadCal();
+    // Arriving from another page of Install Dispatch with a day or a week in view (?day= or ?week=): show that week,
+    // and open that day when it is one the calendar covers. Anything else in the address is ignored.
+    const arrive = (() => { const p = new URLSearchParams(location.search), ok = (v) => { const s = String(v || ""); if (!/^\d{4}-\d\d-\d\d$/.test(s)) return ""; const d = new Date(s + "T12:00:00Z"); return !isNaN(d) && d.toISOString().slice(0, 10) === s ? s : ""; }; return { day: ok(p.get("day")), week: ok(p.get("week")) }; })();
+    if (arrive.day || arrive.week) { try { history.replaceState(null, "", location.pathname); } catch (e) { /* the address stays as it came */ } }
+    loadCal().then(async () => {
+      const at = arrive.day || arrive.week;
+      if (!CAL || !at || at < CAL.today || at > CAL.horizon) return;
+      if (mondayOf(at) !== S.from) { S.from = mondayOf(at); await loadCal(); }
+      if (arrive.day) openDay(arrive.day);
+    });
   </script>
 </body>
 </html>

@@ -217,7 +217,7 @@
 
       <!-- skillsets -->
       <div id="tabSkills" hidden>
-        <p class="section-note">A skillset is what a crew has to be able to do to take a service. Name each one, put related ones in a group, and give every service one skillset. <a href="capacity.html">Capacity</a> reads this: a job only counts against the crews that hold every skillset its services call for. Who holds which skillset is set there, under People. Each ePASS service code is also tied here to the NetSuite service it stands for, so a ticket line takes that service's minutes and, unless the code has a skillset of its own, its skillset.</p>
+        <p class="section-note">A skillset is what a crew has to be able to do to take a service. Name each one, put related ones in a group, and give every service one skillset. The <a href="capacity.html">Capacity Engine</a> reads this: a job only counts against the crews that hold every skillset its services call for. Who holds which skillset is set there, under People. Each ePASS service code is also tied here to the NetSuite service it stands for, so a ticket line takes that service's minutes and, unless the code has a skillset of its own, its skillset.</p>
         <div id="skillWarn"></div>
         <div class="sk-names" id="skillNames"></div>
         <div class="bar">
@@ -437,7 +437,7 @@
       renderSkillNames();
       // what Capacity is missing: an ePASS code on scheduled work with no skillset of its own or through its service
       const waiting = K.services.filter((r) => r.source === "epass" && r.onOrders && !skOf(r));
-      $("skillWarn").innerHTML = (waiting.length ? `<div class="sk-warn"><b>${waiting.length} service${waiting.length === 1 ? "" : "s"} on scheduled orders ${waiting.length === 1 ? "has" : "have"} no skillset yet.</b> Until ${waiting.length === 1 ? "it does" : "they do"}, Capacity assumes any crew can do that work. <button type="button" class="link" data-act="sk-show-orders">Show ${waiting.length === 1 ? "it" : "them"}</button></div>` : "")
+      $("skillWarn").innerHTML = (waiting.length ? `<div class="sk-warn"><b>${waiting.length} service${waiting.length === 1 ? "" : "s"} on scheduled orders ${waiting.length === 1 ? "has" : "have"} no skillset yet.</b> Until ${waiting.length === 1 ? "it does" : "they do"}, the Capacity Engine assumes any crew can do that work. <button type="button" class="link" data-act="sk-show-orders">Show ${waiting.length === 1 ? "it" : "them"}</button></div>` : "")
         + (K.unlinked ? `<div class="sk-warn soft"><b>${K.unlinked} ePASS code${K.unlinked === 1 ? "" : "s"} on scheduled orders ${K.unlinked === 1 ? "is" : "are"} not tied to a NetSuite service.</b> ${K.unlinked === 1 ? "Its" : "Their"} time comes from Agility's standard minutes until ${K.unlinked === 1 ? "it is" : "they are"}. <button type="button" class="link" data-act="sk-show-unlinked">Show ${K.unlinked === 1 ? "it" : "them"}</button></div>` : "")
         + (K.feed && K.feed.receivedAt ? "" : `<div class="sk-warn">No ePASS pull has arrived yet, so only NetSuite's services are listed. ePASS service codes show here after the next pull.</div>`);
       const rows = skillRows(), shown = new Set(rows.map((r) => r.id));

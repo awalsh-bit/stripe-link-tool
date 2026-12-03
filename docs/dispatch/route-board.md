@@ -20,7 +20,7 @@ A crew does not carry an ePASS route. The route code ePASS has on a ticket is no
 
 ## Where
 
-**Route Board** in the menu (Delivery): `route-board.html`.
+**Install Route Board** in the menu (Delivery): `route-board.html`. It was called Route Board until 12/3; the rest of this page still says Route Board for short. It is one of the pages of **Install Dispatch**, with a switcher to the Capacity Engine at the top: `docs/dispatch/install-dispatch.md`.
 
 | Who | What they can do |
 | --- | --- |
@@ -60,7 +60,7 @@ A routed stop ePASS has as **D7** (job complete) shows as complete. One it has a
 
 A stop names the installers and service techs who have been to that house in the last year. It shows on a stop with no crew yet (which is where it helps decide who to send) and in any opened stop.
 
-- **Service techs** come from ePASS's finished service tickets at the same street line and ZIP.
+- **Service techs** come from ePASS's finished service tickets at the same street line and ZIP. The last year of those tickets is held in the server's memory and read again every half hour, so a ticket finished today shows on a stop within about half an hour of reaching Agility.
 - **Installers** come from the board's own record: each day's routes as they stood (crew, the people on it that day, truck, tickets) are written down on the day, by themselves. That record starts the day the board is first used, because nothing before it says which people went to which house.
 - A house is matched on its street line and ZIP, without the unit.
 
@@ -122,6 +122,24 @@ Moving a truck or a person for a day is the same day change Capacity has ("Chang
 
 The times are a model. They are not a promise of an arrival time and nothing here calls a map.
 
+## How long it takes to load
+
+Andrew, 12/3: "the route board load time is very long, is there any way to speed it up?"
+
+Beside "Booked work as of" the board now says **loaded in 0.4 s**. Hover over it for where the server's part went: *orders* (reading the pull), *crews* (people, schedules, time off, trucks), *routes* (working out each lane) and *who has been there*. A load of three seconds or more spells that out on the page without being asked, and the server logs it ("Route board slow").
+
+What was slow, found by building a made-up copy of the database at the real size (about 119,000 finished service tickets, about 600 open sales orders) and counting what each load read:
+
+| | Before | Now |
+| --- | --- | --- |
+| **Who has been to the house.** Asked for every house not looked up in the last ten minutes. | Read the whole service catalogue, every ticket back to 2006 (171 MB on the test copy), each time. No index could answer the way it asked. | The last year is read once by the finished-date index (23 MB on the test copy) and held in memory. Re-read every half hour: after an ePASS pull when it is due, otherwise behind whoever is looking. Another week's board asks the database nothing. |
+| **Putting a ticket on a crew.** | The first drag of any ticket re-read the whole pull: every order, line, misc charge, serial and purchase-order line. | The pull is read once per pull. It is read again only for an order ePASS has no date for, or one that is not D4 or D2R, the first time it is brought on. |
+| **The item list** (minutes and Points for every NetSuite item). | Re-read every ten minutes by whoever happened to load next. | Re-read behind them: they get the list as it is on file. |
+
+Both versions were run side by side on the same data and give the same board, stop for stop and name for name.
+
+The test copy runs on a fast machine with everything in memory, so its own times are small either way (a drag went from about 270 ms to about 115 ms; another week from 216 ms to 72 ms). What matters on the live server is the megabytes: reading 171 MB from a small database's disk is seconds, and that is gone. **The live server's times were not measured**: nothing here can see them. The "loaded in" note is how to see them; if it is still slow after this, the note says which part.
+
 ## What it does not do yet
 
 - No delivery confirmations. That is where this is going (Andrew 12/2); a routed stop ePASS has as job complete shows as complete, and that is all so far.
@@ -135,7 +153,7 @@ The times are a model. They are not a promise of an arrival time and nothing her
 ## Code
 
 - `lib/route-board.js`: pure functions. `placement` and `onBoard` (where a ticket sits, and whether it is on the board), `reconcile` (what a pull does to what Dispatch placed: ePASS's date wins), `changeFor` (what is left to key), `productState` (what is reserved, what is to come), `buildLaneStops`, `orderStops`, `routeClock`, `laneDay` (a lane's stops, times and flags), `BOARD_STATUSES`, `JOB_STATUS_NAMES`.
-- `lib/route-board-postgres.js`: tables `rb_plans` (one row per ticket Dispatch has placed: day and crew, the ePASS date at the time, and where it was if ePASS re-dated it), `rb_seqs` (a lane-day's dragged stop order), `rb_undo` (what a change replaced, kept two days), `rb_visits` (who was routed to which house on which day); `applyBoardChange`, `undoBoardChange`, `reconcilePlans`, `recordVisits`, `visitorsAt`.
+- `lib/route-board-postgres.js`: the last year of service history by house, held in memory (`readServiceYear`, `warmVisitors`); tables `rb_plans` (one row per ticket Dispatch has placed: day and crew, the ePASS date at the time, and where it was if ePASS re-dated it), `rb_seqs` (a lane-day's dragged stop order), `rb_undo` (what a change replaced, kept two days), `rb_visits` (who was routed to which house on which day); `applyBoardChange`, `undoBoardChange`, `reconcilePlans`, `recordVisits`, `visitorsAt`.
 - `lib/capacity-postgres.js`: `readProductState` (serials on the invoice, units in stock promised to it, purchase-order lines tied to it), `searchOpenOrders`, `releaseHoldsForTickets`, `tidyCrewDays`. The pull's `QtyReserved` and `POCode` are read with each line.
 - `server.js`: `/api/route-board` and `/api/route-board/search`, `/stop`, `/route`, `/order`, `/plan`, `/truck`, `/person`, `/crew`, `/undo`. Placements are applied and reconciled in `capacityContext()`, which is how Capacity counts them. `capacityWaiting()` is the D2R watch list, on the board and on `/api/capacity`. Today's routes are written to `rb_visits` whenever the board is worked out with today in view and after each ePASS pull.
 - Audit actions: `route_stop_moved`, `route_moved`, `route_order_set`, `route_plan_cleared` (by hand or by the ePASS feed, with the reason), `route_redated_in_epass`, `route_change_undone`, and `capacity_crew_day_set` for a truck or a person moved for a day.

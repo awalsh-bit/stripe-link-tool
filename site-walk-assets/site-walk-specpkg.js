@@ -94,10 +94,29 @@
     return ok ? cand : s;
   }
 
+  /* v0.9.86. The same shift, in the runs fixShifted cannot take: a table
+     cell with a space in it, or a number. Shifted by 29, a space becomes
+     \x03, the digits \x13-\x1c, a full stop \x11 — control characters,
+     which never occur in real text, so a run that holds one is shifted for
+     certain. (JennAir's product page, Q00084974: "Cutout Width 28.5" was
+     there on the page and arrived as "&XWRXW\x03:LGWK" and
+     "\x15\x1b\x11\x18", so the tool offered nothing.) A symbol that lands
+     past "~" is dropped; a ligature above that range is kept as it is. */
+  function unshiftControls(s) {
+    if (!s || !/[\x01-\x08\x0b\x0c\x0e-\x1f]/.test(s)) return s;
+    var out = "", i, c;
+    for (i = 0; i < s.length; i++) {
+      c = s.charCodeAt(i);
+      if (c === 32) out += " ";
+      else if (c + 29 <= 126) out += String.fromCharCode(c + 29);
+      else if (c > 126) out += s.charAt(i);
+    }
+    return out;
+  }
   function pageLines(tc) {
     var rows = [];
     tc.items.forEach(function (item) {
-      var s = fixShifted(item.str);
+      var s = fixShifted(unshiftControls(item.str));
       if (!s || !s.trim()) return;
       var y = item.transform[5], x = item.transform[4];
       var row = null;
@@ -117,7 +136,28 @@
   /* The same vocabulary the office's Python parser uses, ported verbatim. */
   /* A model number can carry spaces — Miele's "DGC 7870 XL 28-30" — so the
      row is "up to four tokens, then a page range", not one token. */
-  var CONTENTS_ROW = /^([A-Z0-9][A-Z0-9.\/*~\-]*(?:\s[A-Z0-9][A-Z0-9.\/*~\-]*){0,3})\s+(\d{1,3})\s*[-–]\s*(\d{1,3})(?:\s|$)/;
+  /* v0.9.90: a sheet that sits on two separate spans prints both — "SRNP110A-1SU 31-32, 35-36".
+     The row was skipped (the comma is not white space) and the model never reached the walk.
+     It now runs from the first page to the last. */
+  var CONTENTS_ROW = /^([A-Z0-9][A-Z0-9.\/*~\-]*(?:\s[A-Z0-9][A-Z0-9.\/*~\-]*){0,3})\s+(\d{1,3})\s*[-–]\s*(\d{1,3})((?:\s*,\s*\d{1,3}(?:\s*[-–]\s*\d{1,3})?)*)(?:\s|$)/;
+  /* A model whose sheet is one page prints one number, not a range —
+     "BO 480 613  34" (v0.9.87: S00063549 listed 12 of its 15 models, and the
+     three it missed ran into the description of the row above). The page
+     column stands off from the model by a gap, which is what tells a page
+     number from "30 400 series single oven". */
+  var CONTENTS_ROW1 = /^([A-Z0-9][A-Z0-9.\/*~\-]*(?:\s[A-Z0-9][A-Z0-9.\/*~\-]*){0,3})\s{2,}(\d{1,3})\s*$/;
+  function contentsRow(l, last) {
+    var m = CONTENTS_ROW.exec(l);
+    if (m) {
+      var to = +m[3];
+      (m[4].match(/\d{1,3}/g) || []).forEach(function (n) { if (+n > to) to = +n; });
+      return [m[0], m[1], m[2], String(to)];
+    }
+    var s = CONTENTS_ROW1.exec(l);
+    if (!s || !/[A-Z]/.test(s[1]) || s[1].replace(/\s/g, "").length < 5) return null;
+    if (last && +s[2] < last.from) return null;          /* the contents run in page order */
+    return [s[0], s[1], s[2], s[2]];
+  }
   var SKU_ROW = /^SKU:?\s*([A-Z0-9][A-Z0-9.\/*\-]{3,})\s*$/i;
   var VARIATION_RE = /^([A-Z0-9"'”’ \/\-]{2,44} INSTALLATION)\b/;
   /* An LG manual numbers its pages "10 INSTALLATION" — a bare number in
@@ -129,7 +169,7 @@
   var EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.]+/;
   var CITY_RE = /^[A-Z][A-Za-z .]+,\s*[A-Z]{2}\s+\d{5}/;
   var PHONE_RE = /\(?\d{3}\)?[ .\-]?\d{3}[ .\-]?\d{4}/;
-  var KIND_TAIL = /^(.*?)\s+(Refrigeration|Dishwasher|Washer-Dryer Combo|Laundry Center|Washer|Dryer|Wall Oven|Steam Oven|Speed Oven|Warming Drawer|Cooktop|Rangetop|Ventilation Accessory|Ventilation|Microwave Drawer|Microwave|Range Hood|Range|Hood|Oven|Freezer|Ice Maker|Wine Storage|Beverage Center|Grill|Outdoor|Disposer|Accessory)$/i;
+  var KIND_TAIL = /^(.*?)\s+(Refrigeration|Dishwasher|Washer-Dryer Combo|Laundry Center|Washer|Dryer|Wall Oven|Steam Oven|Speed Oven|Warming Drawer|Cooktop|Rangetop|Ventilation Accessory|Ventilation|Microwave Drawer|Microwave|Range Hood|Range|Hood|Oven|Freezer|Ice Maker|Wine Storage|Beverage Center|Grill|Outdoor|Disposer|Sink|Faucet|Accessory)$/i;
 
   function splitBrand(line) {
     var m = KIND_TAIL.exec(line);
@@ -289,7 +329,7 @@
 
     var cur = null;
     tocLines.forEach(function (l) {
-      var m = CONTENTS_ROW.exec(l);
+      var m = contentsRow(l, cur);
       if (m) {
         if (!/\d/.test(m[1]) || m[1].length < 3) return;   /* a page range after a word is not a model */
         cur = { model: m[1].replace(/\s+/g, " ").trim(), from: +m[2], to: +m[3], brand: "", kind: "", description: "", sku: "" };
@@ -301,8 +341,13 @@
          Kept as an alias so the ticket can be matched to the sheet. */
       var sk = SKU_ROW.exec(l.trim());
       if (sk) { cur.sku = sk[1]; return; }
-      var clean = l.replace(/\s\s+/g, " ").trim();
+      /* the contents sit in the left column; the page header (salesperson,
+         order number, date) rides beside them on the same line, and took a
+         brand line down with it — "The Galley Sink      Sales Order S…" (v0.9.87) */
+      var cols = l.trim().split(/\s{2,}/);
+      var clean = (cols.length > 1 ? cols[0] : l).replace(/\s\s+/g, " ").trim();
       if (!clean) return;
+      if (/^\d{1,2}:\d{2}\s*(AM|PM)\b/i.test(clean)) return;      /* the header's time of day, on a line of its own */
       /* Page furniture: every Contents page repeats the header (project,
          salesperson, quote number, version, date) and the two notices, and
          on the showroom package that header landed mid-description —
@@ -316,7 +361,7 @@
       if (sales && clean === sales) return;
       if (out.project && clean === out.project) return;
       if (!cur.brand) {
-        var b = splitBrand(clean.split("  ")[0]);
+        var b = splitBrand(clean);
         cur.brand = b.brand; cur.kind = b.kind;
       } else if (cur.description.length < 160) {
         cur.description = (cur.description ? cur.description + " " : "") + clean;
@@ -611,6 +656,134 @@
   }
   var CUTOUT_HEAD = /(CUT-?OUT|ROUGH[\s-]*OPENING|OPENING DIMENSIONS?|CABINET OPENING|FLUSH OPENING|STANDARD OPENING|OVERLAY OPENING|RECOMMENDED OPENING|MINIMUM CABINET OPENING)/i;
   var AXIS_HEAD = /\b(WIDTH|HEIGHT|DEPTH)\b/gi;
+
+  /* ---- one dimension, written the ways sheets write it (v0.9.86) ----
+     28-1/2 · 28 1/2" · 29.438 · 24 in. · 36 1/4 with the fraction glued on
+     ("361/4"") · a fraction set as separate glyphs ("28  1  ⁄  2").
+     Inches, or null. A glued figure that reads two ways ("111/16": 1 11/16
+     or 11 1/16) is not guessed at. */
+  function dimNumber(text) {
+    var t = String(text == null ? "" : text).replace(/\([^)]*\)?/g, " ").replace(/[⁄∕]/g, "/").replace(/\s*\/\s*/g, "/")
+      .replace(/("|”|''|\bin\.?|\binches)\s*$/i, "").replace(/[*†]+$/, "").trim();
+    var m = /^(\d{1,3})(?:\s*[-\s]\s*(\d{1,2})\/(\d{1,2})|\.(\d{1,3}))?$/.exec(t), v = null;
+    if (m) {
+      v = parseInt(m[1], 10);
+      if (m[2]) { if (+m[3] === 0 || +m[2] >= +m[3]) return null; v += parseInt(m[2], 10) / parseInt(m[3], 10); }
+      else if (m[4]) v = parseFloat(m[1] + "." + m[4]);
+    } else if ((m = /^(\d{2,5})\/(\d{1,2})$/.exec(t))) {
+      var den = parseInt(m[2], 10), reads = [];
+      [2, 1].forEach(function (n) {
+        if (m[1].length <= n) return;
+        var num = parseInt(m[1].slice(-n), 10), whole = parseInt(m[1].slice(0, -n), 10);
+        if (String(num).length === n && num > 0 && num < den && whole > 0 && whole < 200) reads.push(whole + num / den);
+      });
+      if (reads.length !== 1) return null;
+      v = reads[0];
+    } else return null;
+    return v > 0 && v < 200 ? v : null;
+  }
+  var DIM_SRC = "\\d[\\d\\s./⁄∕-]*?\\s*(?:\"|”|''|in\\.?)?";
+  var TRIPLE_RE = new RegExp("(" + DIM_SRC + ")\\s*[x×]\\s*(" + DIM_SRC + ")\\s*[x×]\\s*(" + DIM_SRC + ")(?=$|\\s|[^\\d\\s/.\"”-])", "i");
+  var ORDER_RE = /\(\s*([whd])\s*[x×]\s*([whd])\s*[x×]\s*([whd])\s*\)/i;
+  var CUT_WORD = /\b(cut-?out|opening|niche)\b/i;
+  var AXIS_ROW_RE = /\b(cut-?out|rough opening|opening|niche)\s+(width|height|depth)\b\s*[:=]?\s*(\d{1,3}(?:\s*[-\s]\s*\d{1,2}\/\d{1,2}|\.\d{1,3})?)\s*(?:"|”|in\b\.?)?(?=$|\s)/ig;
+  var UNIT_ROW_RE = /\b(width|height|depth)\s*-?\s*\(?in\.?\)?\s*(?:\(mm\))?\s+(\d{1,3}(?:\s*[-\s]\s*\d{1,2}\/\d{1,2}|\.\d{1,3})?)(?=$|\s)/ig;
+
+  /* Dimensions a sheet states in words, with the label beside the number.
+     These are the ones code can read and be right about, because the sheet
+     itself says which number is which:
+
+       "Cutout Dimensions (w x h x d) (in.)   28-1/2 x 9-1/4 x 23-1/2"
+       "Cutout Dimensions (w x h x d)" then "Flush Opening 36 1/4" x 84 1/4" x 26""
+       "Cutout Depth 24" / "Cutout Height 29.438" / "Cutout Width 28.5"
+       "OPENING DIMENSIONS  Depth - in. (mm) 18 (457)" / "Height - in. (mm) 32 1/4 (819)"
+
+     A line is split into its cells (pageLines joins them with two spaces),
+     so "Dimensions* (w x h x d) 36" x 84" x 24"" — the unit's own size, no
+     cutout or opening in its label — is left alone. */
+  function labelledCutouts(lines) {
+    var out = [], i, pendingOrder = null, pendingAt = -99;
+    function tidy(t) { return t.replace(/\([^)]*\)/g, " ").replace(/[*:]+/g, " ").replace(/\s+/g, " ").trim().toLowerCase().replace(/^\w/, function (c) { return c.toUpperCase(); }); }
+    function triple(text, order, label, line) {
+      var m = TRIPLE_RE.exec(text);
+      if (!m) return false;
+      var vals = [dimNumber(m[1]), dimNumber(m[2]), dimNumber(m[3])];
+      if (vals.some(function (v) { return v == null; })) return false;
+      var row = { label: label, line: line, src: "label" };
+      order.forEach(function (k, idx) { row[k] = vals[idx]; });
+      out.push(row);
+      return true;
+    }
+    for (i = 0; i < lines.length; i++) {
+      var cells = String(lines[i] || "").split(/\s{2,}/).map(function (c) { return c.trim(); }).filter(Boolean);
+      for (var j = 0; j < cells.length; j++) {
+        var om = ORDER_RE.exec(cells[j]);
+        if (om && CUT_WORD.test(cells[j].slice(0, om.index))) {
+          var order = [om[1].toLowerCase(), om[2].toLowerCase(), om[3].toLowerCase()];
+          var label = tidy(cells[j].slice(0, om.index)) || "Cutout";
+          var rest = cells[j].slice(om.index + om[0].length).replace(/^\s*\(\s*in\.?\s*\)\s*/i, "");
+          if (!triple(rest, order, label, i) && !(cells[j + 1] && triple(cells[j + 1], order, label, i))) { pendingOrder = order; pendingAt = i; }
+          continue;
+        }
+        /* under a "(w x h x d)" heading: "Flush Opening <triple>" */
+        if (pendingOrder && i - pendingAt <= 4 && i > pendingAt) {
+          var lm = /^(.*?\b(?:opening|cut-?out|niche))\s*(.*)$/i.exec(cells[j]);
+          if (lm && lm[1].length <= 40 && !/\d/.test(lm[1])) {
+            if (lm[2] ? triple(lm[2], pendingOrder, tidy(lm[1]), i) : (cells[j + 1] && triple(cells[j + 1], pendingOrder, tidy(lm[1]), i))) continue;
+          }
+        }
+      }
+    }
+    /* one axis to a row: "Cutout Width 28.5" */
+    var group = null;
+    function close() { if (group && ["w", "h", "d"].filter(function (k) { return group[k] != null; }).length >= 2) out.push(group); group = null; }
+    for (i = 0; i < lines.length; i++) {
+      var l = String(lines[i] || "").replace(/\([^)]*\)?/g, " ").replace(/\s\s+/g, " ").trim(), m;
+      AXIS_ROW_RE.lastIndex = 0;
+      while ((m = AXIS_ROW_RE.exec(l))) {
+        var k = m[2].toLowerCase().charAt(0), v = dimNumber(m[3]);
+        if (v == null) continue;
+        if (group && (group[k] != null || i - group.line > 12)) close();
+        if (!group) group = { label: tidy(m[1]), line: i, src: "label" };
+        group[k] = v;
+      }
+    }
+    close();
+    /* a table with the group's name in one cell and an axis to a row:
+       "OPENING DIMENSIONS | Depth - in. (mm) | 18 (457)". The name cell is
+       either level with the group's first row or, when the cell spans the
+       rows, with its middle one — Perlick's does, so the opening's width is
+       the row above the name. */
+    var unit = lines.map(function (ln) {
+      var raw = String(ln || "").replace(/\(\s*mm\s*\)/ig, " ").replace(/\(\s*\d[\d.,\s]*\)?/g, " ").replace(/\s\s+/g, " "), rows = [], um;
+      UNIT_ROW_RE.lastIndex = 0;
+      while ((um = UNIT_ROW_RE.exec(raw))) { var uv = dimNumber(um[2]); if (uv != null) rows.push({ k: um[1].toLowerCase().charAt(0), v: uv }); }
+      return rows;
+    });
+    function has(n) { return n >= 0 && n < unit.length && unit[n].length > 0; }
+    function isHead(n) { return n >= 0 && n < lines.length && /\bdimensions?\b/i.test(lines[n] || ""); }
+    for (i = 0; i < lines.length; i++) {
+      var hd = /\b((?:opening|cut-?out)\s+dimensions?)\b/i.exec(lines[i] || "");
+      if (!hd || ORDER_RE.test(lines[i]) || !has(i)) continue;
+      var take = [], row = { label: tidy(hd[1]), line: i, src: "label" };
+      var centred = has(i - 1) && has(i + 1) && !has(i + 2) && (!has(i - 2) || (isHead(i - 3) && has(i - 4)));
+      if (centred) take = [i - 1, i, i + 1];
+      else for (var n = i; n <= i + 3 && has(n) && !(n > i && isHead(n)); n++) take.push(n);
+      var clash = false;
+      take.forEach(function (n) { unit[n].forEach(function (r) { if (row[r.k] != null) clash = true; else row[r.k] = r.v; }); });
+      if (!clash && ["w", "h", "d"].filter(function (k) { return row[k] != null; }).length >= 2) out.push(row);
+    }
+    return out;
+  }
+  /* A table's header row reads "WIDTH  HEIGHT  DEPTH" — the axis words and
+     little else. A sentence that happens to hold two of them ("obstruct
+     the required interior 23-1/2" depth and 9-1/4" height") is not one, and
+     treating it as one handed the next line's numbers the wrong names. */
+  function headerLike(l) {
+    if (inchTokens(l).length || /\d\s*-\s*\d+\/\d/.test(l)) return false;
+    var left = l.replace(AXIS_HEAD, " ").replace(/\b(in|inch|inches|mm|cm|min|max|minimum|maximum|cut-?out|opening|rough|cabinet|dimensions?|overall|unit|[a-h])\b\.?/gi, " ").replace(/[^A-Za-z]/g, "");
+    return left.length <= 10;
+  }
   function parseCutouts(lines) {
     var out = [], label = "", labelAt = -99, order = null, orderAt = -99, i;
     function tidy(t) { return t.replace(/\s+/g, " ").toLowerCase().replace(/^\w/, function (c) { return c.toUpperCase(); }); }
@@ -618,10 +791,15 @@
       if (out.some(function (x) { return x.w === row.w && x.h === row.h && x.d === row.d; })) return;
       out.push(row);
     }
+    /* what the sheet says in words goes first, and is the only kind that
+       is ever filled in without a tap */
+    var stated = labelledCutouts(lines), taken = {};
+    stated.forEach(function (r) { push(r); taken[r.line] = true; });
     for (i = 0; i < lines.length; i++) {
       var l = lines[i].replace(/\s\s+/g, " ").trim();
       var hm = CUTOUT_HEAD.exec(l);
       if (hm) { label = tidy(hm[1]); labelAt = i; order = null; }
+      if (taken[i]) continue;
       /* inline: "Cutout 28 1/2" W x 19" H x 24" D" */
       var inl = /(\d[\d\s\/¼½¾⅛⅜⅝⅞.]*)"?\s*W\b[^\d]*?(\d[\d\s\/¼½¾⅛⅜⅝⅞.]*)"?\s*([HD])\b[^\d]*?(\d[\d\s\/¼½¾⅛⅜⅝⅞.]*)"?\s*([HD])\b/i.exec(l);
       if (inl && i - labelAt <= 2) {
@@ -634,10 +812,10 @@
       }
       var ax = [], am; AXIS_HEAD.lastIndex = 0;
       while ((am = AXIS_HEAD.exec(l))) ax.push(am[1].toLowerCase().charAt(0));
-      if (ax.length >= 2 && i - labelAt <= 6) { order = ax; orderAt = i; continue; }
+      if (ax.length >= 2 && i - labelAt <= 6 && headerLike(l)) { order = ax; orderAt = i; continue; }
       if (order && i - orderAt <= 3) {
         var nums = inchTokens(l);
-        if (nums.length >= order.length) {
+        if (nums.length === order.length) {
           var row = { label: label || "Opening", line: i };
           order.forEach(function (k, idx) { row[k] = nums[idx]; });
           push(row);
@@ -815,9 +993,56 @@
     return out;
   }
 
+  /* ---------- leaving a model out (v0.9.88) -------------------------------
+     "We should be able to add or delete models in a site walk as it's set
+     up" (Cayden, 21 Nov: a sink Wilson sold and does not measure for was a
+     row he could not remove, and the way to add a model was one quiet line
+     under the list). A model left out is not on the walk and is not
+     counted; it sits under the list and comes back with one tap. Models the
+     library marks as sold-not-measured start there. */
+  function leftOut(pkg) { pkg.left = pkg.left || []; return pkg.left; }
+  function leaveOut(model) {
+    var pkg = IMP.pkg, at = -1;
+    pkg.entries.forEach(function (en, i) { if (en.model === model) at = i; });
+    if (at < 0) return false;
+    var en = pkg.entries.splice(at, 1)[0];
+    if (en._at == null) en._at = at;
+    leftOut(pkg).push(en);
+    return true;
+  }
+  function putBack(model) {
+    var pkg = IMP.pkg, left = leftOut(pkg), at = -1;
+    left.forEach(function (en, i) { if (en.model === model) at = i; });
+    if (at < 0) return false;
+    var en = left.splice(at, 1)[0];
+    /* back where the contents page had it */
+    var pos = pkg.entries.length;
+    for (var i = 0; i < pkg.entries.length; i++) { if ((pkg.entries[i].from || 1e9) > (en.from || 1e9)) { pos = i; break; } }
+    pkg.entries.splice(pos, 0, en);
+    return true;
+  }
+  function leaveOutDefaults(pkg) {
+    if (pkg._leftInit || editing()) return;
+    pkg._leftInit = true;
+    pkg.entries.slice().forEach(function (en) {
+      var e = SW().findModel(en.model);
+      if (e && e.leaveOut && !IMP.lib) { en.leftWhy = e.leaveOut; leaveOut(en.model); }
+    });
+  }
+  function leftOutHtml(pkg) {
+    var left = leftOut(pkg);
+    if (!left.length) return "";
+    return '<div class="sw-pkg-left"><span class="sw-label">Left out of this ' + (IMP.lib ? "save" : "walk") + " <em>" + left.length + " model" + (left.length === 1 ? "" : "s") + " — not measured, not on the packet</em></span>" +
+      left.map(function (en) {
+        return '<div class="sw-pkg-leftrow"><div><strong>' + esc(en.model) + "</strong><span>" + esc([[en.brand, en.kind].filter(Boolean).join(" "), en.leftWhy || ""].filter(Boolean).join(" · ")) + "</span></div>" +
+          '<button class="button ghost small" data-act="pkgputback" data-m="' + esc(en.model) + '">Put back</button></div>';
+      }).join("") + "</div>";
+  }
+
   /* ---------- the model list --------------------------------------------- */
   function pickScreen() {
     var pkg = IMP.pkg;
+    leaveOutDefaults(pkg);
     var rows = pkg.entries.map(function (en) { return { en: en, st: rowStatus(en) }; });
     var readyN = rows.filter(function (r) { return r.st.ready; }).length;
     var todoN = rows.length - readyN;
@@ -856,7 +1081,8 @@
           '<p style="margin:6px 0 0;color:var(--muted)">' +
           esc([pkg.quoteNo, pkg.salesName, rows.length + " models"].filter(Boolean).join("  ·  ")) +
           "</p></div>") +
-      '<div class="inline-actions"><button class="button ghost" data-act="pkgcancel">Cancel</button>' + cta +
+      '<div class="inline-actions"><button class="button ghost" data-act="pkgcancel">Cancel</button>' +
+      (editing() ? "" : '<button class="button ghost" data-act="pkgaddopen">+ Add a model</button>') + cta +
       "</div></div></div>";
 
     if (dupes.length) {
@@ -879,7 +1105,8 @@
       '<span class="sw-pkg-count ok"><b>' + readyN + "</b> ready</span>" +
       '<span class="sw-pkg-count todo"><b>' + todoN + "</b> to finish</span>" +
       (pending ? '<span class="sw-pkg-count pending"><b>' + pending + "</b> need the install picked</span>" : "") +
-      '<span class="sw-pkg-legend-hint">Open a row to read its sheet. Every number is checked by a person before ' + (IMP.lib ? "it is saved to the library" : "the walk is built") + ".</span></div>";
+      '<span class="sw-pkg-legend-hint">Open a row to read its sheet. Every number is checked by a person before ' + (IMP.lib ? "it is saved to the library" : "the walk is built") +
+      (editing() ? "" : ". A model that does not belong on this " + (IMP.lib ? "save" : "walk") + " can be left out; one that is missing can be added") + ".</span></div>";
 
     h += '<div class="sw-pkg-list">';
     rows.forEach(function (r, i) { h += rowHtml(r.en, r.st, i); });
@@ -888,6 +1115,7 @@
     /* a model the contents page left out — a steam oven that was on the
        ticket, a hood liner, an accessory on its own sheet */
     h += addModelCard();
+    h += leftOutHtml(pkg);
     h += "</div>";
 
     h += '<div class="tech-bottom-actions no-print">' +
@@ -902,7 +1130,7 @@
   function rowHtml(en, st, i) {
     var ch = choiceOf(en);
     var cls = st.install.state === "pending" ? "pending" : st.ready ? "ready" : st.any ? "partial" : "todo";
-    return '<div class="sw-pkg-row ' + cls + '" id="pkg-en-' + i + '" data-act="pkgverifyat" data-m="' + esc(en.model) + '">' +
+    return '<div class="sw-pkg-row ' + cls + (editing() ? "" : " can-leave") + '" id="pkg-en-' + i + '" data-act="pkgverifyat" data-m="' + esc(en.model) + '">' +
       '<span class="sw-pkg-row-dot"></span>' +
       '<div class="sw-pkg-row-main"><strong>' + esc(en.model) + (en.manual ? ' <em class="sw-pkg-manual">added by hand</em>' : "") + "</strong>" +
       "<span>" + esc([[en.brand, en.kind].filter(Boolean).join(" "),
@@ -916,6 +1144,7 @@
       chip("Panel", st.panel.state, st.panel.text) +
       chip("Pages", st.pages.state, st.pages.text) +
       "</div>" +
+      (editing() ? "" : '<button class="sw-pkg-leave" data-act="pkgleave" data-m="' + esc(en.model) + '" title="Leave this model out of the ' + (IMP.lib ? "save" : "walk") + '">Leave out</button>') +
       '<span class="sw-pkg-row-go">›</span></div>';
   }
 
@@ -1167,10 +1396,17 @@
   function prefillFromSheet(en, ch) {
     if (ch.from || ch.touched || ch.noOpening) return;
     if (SW().num(ch.dims.w) != null || SW().num(ch.dims.h) != null) return;
-    var cuts = sheetCutouts(en, ch).filter(function (c) { return c.pageNo === ch.pageNo; });
-    if (cuts.length !== 1) return;
+    /* v0.9.86: a cutout the sheet states in words, complete, and the only
+       one on the model's pages, is filled in wherever it is printed (the
+       JennAir dishwasher's is on the page after the one shown). Anything
+       else needs the old condition: one cutout, on the page on screen. */
+    var all = sheetCutouts(en, ch);
+    var stated = all.filter(function (c) { return c.src === "label" && c.w != null && c.h != null && c.d != null; });
+    var cuts = stated.length === 1 ? stated : all.filter(function (c) { return c.pageNo === ch.pageNo; });
+    if (cuts.length !== 1 || cuts[0].w == null) return;
     var S = SW();
     ch.dims = { w: S.fmtFrac(cuts[0].w), d: cuts[0].d != null ? S.fmtFrac(cuts[0].d) : "", h: cuts[0].h != null ? S.fmtFrac(cuts[0].h) : "" };
+    ch.sheetFrom = { pageNo: cuts[0].pageNo, label: cuts[0].label || "", stated: cuts[0].src === "label" };
     ch.from = "sheet";
     ch.confirmed = false;
   }
@@ -1243,7 +1479,7 @@
     return '<div class="sw-pkg-dimcell"><label class="sw-pkg-dim' + (val && parsed == null ? " bad" : "") + (big ? " big" : "") +
       '"><span>' + esc(label) + (maxOn ? " · min" : "") + "</span>" +
       '<input class="sw-input" inputmode="text" autocomplete="off" data-pkgdim="' + esc(model) +
-      '" data-k="' + k + '" value="' + esc(val) + '" placeholder="24 1/2"></label>' +
+      '" data-k="' + k + '" value="' + esc(val) + '" placeholder="—"></label>' +
       '<div class="sw-rule-chips">' + [["exact", "exact"], ["min", "min"], ["max", "max"]].map(function (r) {
         var on = ruleFor(ch, k) === r[0];
         return '<button type="button" class="sw-chipbtn tiny' + (on ? " on" : "") + '" data-act="pkgrule" data-m="' + esc(model) + '" data-k="' + k + '" data-v="' + r[0] + '">' + r[1] + "</button>";
@@ -1362,7 +1598,9 @@
                 mem.typedBy ? "by " + mem.typedBy : ""].filter(Boolean).join(" · ");
       } else if (ch.from === "sheet") {
         lead = "Read off this sheet's own text — check it against the drawing";
-        note = "The numbers came from the sheet's opening table. Confirm they are the ones for this install.";
+        var sf = ch.sheetFrom || {};
+        note = (sf.stated ? "The sheet states these in words" + (sf.label ? ' ("' + sf.label + '")' : "") : "The numbers came from the sheet's opening table") +
+          (sf.pageNo ? " on p." + sf.pageNo : "") + ". Confirm they are the ones for this install.";
       } else if (ch.noOpening) {
         lead = "No rough opening, according to the tool — check the sheet agrees";
         note = "Freestanding, countertop or closet units have nothing to measure against.";
@@ -1445,9 +1683,9 @@
     var cuts = sheetCutouts(en, ch);
     if (cuts.length) {
       h += '<div class="sw-cut-hints"><span class="sw-mini-label">On this sheet</span>' + cuts.map(function (c) {
-        var on = S.num(ch.dims.w) === c.w && S.num(ch.dims.h) === c.h && (c.d == null || S.num(ch.dims.d) === c.d);
+        var on = (c.w == null || S.num(ch.dims.w) === c.w) && (c.h == null || S.num(ch.dims.h) === c.h) && (c.d == null || S.num(ch.dims.d) === c.d);
         return '<button class="sw-conn-hint' + (on ? " on" : "") + '" data-act="pkgcut" data-m="' + esc(en.model) + '" data-i="' + c.idx + '"><b>' + esc(c.label) + (c.pageNo !== ch.pageNo ? " · p." + c.pageNo : "") + "</b>" +
-          esc(S.fmtIn(c.w) + " W" + (c.h != null ? " × " + S.fmtIn(c.h) + " H" : "") + (c.d != null ? " × " + S.fmtIn(c.d) + " D" : "")) + "</button>";
+          esc([c.w != null ? S.fmtIn(c.w) + " W" : "", c.h != null ? S.fmtIn(c.h) + " H" : "", c.d != null ? S.fmtIn(c.d) + " D" : ""].filter(Boolean).join(" × ")) + "</button>";
       }).join("") + "</div>";
     }
     h += '<div class="sw-pkg-dims-row big">' +
@@ -2775,8 +3013,11 @@
       var cc2 = sheetCutouts(entryFor(m), ch)[+t.getAttribute("data-i")];
       if (cc2) {
         var S2 = SW();
-        ch.dims = { w: S2.fmtFrac(cc2.w), d: cc2.d != null ? S2.fmtFrac(cc2.d) : ch.dims.d, h: cc2.h != null ? S2.fmtFrac(cc2.h) : ch.dims.h };
-        ch.noOpening = false; ch.touched = true; ch.confirmed = true; ch.from = "sheet";
+        ch.dims = { w: cc2.w != null ? S2.fmtFrac(cc2.w) : ch.dims.w, d: cc2.d != null ? S2.fmtFrac(cc2.d) : ch.dims.d, h: cc2.h != null ? S2.fmtFrac(cc2.h) : ch.dims.h };
+        /* a tap on a complete cutout is the person saying "that one"; a
+           partial one fills what it has and still waits for the rest */
+        ch.noOpening = false; ch.touched = true; ch.confirmed = cc2.w != null && cc2.h != null && cc2.d != null; ch.from = "sheet";
+        ch.sheetFrom = { pageNo: cc2.pageNo, label: cc2.label || "", stated: cc2.src === "label" };
       }
       render(); return true;
     }
@@ -2952,6 +3193,8 @@
     if (act === "pkgpanelby") { ch.panel.by = ch.panel.by === t.getAttribute("data-v") ? "" : t.getAttribute("data-v"); render(); return true; }
 
     /* --- a model the contents left out --- */
+    if (act === "pkgleave") { if (leaveOut(m)) { render(); ui.toast("Left out", m + " is not on this " + (IMP.lib ? "save" : "walk") + ". It is under the list if you want it back."); } return true; }
+    if (act === "pkgputback") { if (putBack(m)) render(); return true; }
     if (act === "pkgaddopen") { IMP.add = { model: "", brand: "", kind: "", from: "", to: "", error: "" }; render(); setTimeout(function () { var f = HOST.querySelector('[data-pkgadd="model"]'); if (f) f.focus(); }, 0); return true; }
     if (act === "pkgaddcancel") { IMP.add = null; render(); return true; }
     if (act === "pkgaddsave") {
@@ -3133,7 +3376,8 @@
     ensurePdfJs: ensurePdfJs, scanPackage: scanPackage, renderPage: renderPage,
     suggestPage: suggestPage, headingMatches: headingMatches, parsePackage: parsePackage,
     pageLines: pageLines, parseConnHints: parseConnHints, parsePrepHints: parsePrepHints, fixShifted: fixShifted, shortName: shortName, parseCutouts: parseCutouts, inchTokens: inchTokens,
+    dimNumber: dimNumber, labelledCutouts: labelledCutouts, unshiftControls: unshiftControls, _contentsRow: contentsRow, leaveOut: leaveOut, putBack: putBack, leftOut: function () { return IMP.pkg ? leftOut(IMP.pkg) : []; },
     /* for the QA harness */
-    _state: function () { return IMP; }, _choiceOf: choiceOf, _rowStatus: rowStatus, _applyChoice: applyChoice
+    _state: function () { return IMP; }, _choiceOf: choiceOf, _rowStatus: rowStatus, _applyChoice: applyChoice, _prefill: prefillFromSheet, _sheetCutouts: sheetCutouts
   };
 })();

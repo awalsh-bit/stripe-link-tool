@@ -41,14 +41,32 @@ It also includes the shared spec library (added in v0.9.85, after the first hand
 
 Left for step two, on purpose: the reporting tables (the 25-table projection in the standalone tool's `sql/sitewalk_schema.sql`), pushing notifications onto dashboards, and the ePASS ticket comparison (Phase A, already with you). `sw_walks.payload` already stores every derived value those need, so step two reads stored rows; no phone has to re-send anything.
 
-## If you already looked at v0.9.84
+## If v0.9.86 is already installed
 
-This replaces it. Take `drop-in/` whole; do not merge by hand. What is different:
+v0.9.90 changes seven files and adds none (it includes v0.9.87, v0.9.88 and v0.9.89, built in the days before it): in `site-walk-assets/`, `site-walk-core.js`, `site-walk-field.js`, `site-walk-office.js`, `site-walk-report.js`, `site-walk-specpkg.js` and `site-walk.css`; and `site-walk-sw.js` (its version stamp, which is what makes phones and browsers take the new pages). Copy those over the ones in the repo, or copy `drop-in/` whole; the result is the same. No table, route or `lib/` module changed, so there is nothing to migrate, and files of your own beside ours in `lib/` are not touched. If v0.9.85 or any of v0.9.87 to v0.9.89 is what is installed, the same copy brings it to v0.9.90. One thing is bigger: `site-walk-core.js` grows from 0.86 MB to 1.93 MB (416 KB gzipped) because it now carries 281 more models; the service worker caches it as before.
 
-- One more table, `sw_spec_library`, and two more routes, `GET` and `POST /api/site-walk/library`. Both are inside `registerSiteWalkRoutes`, so the lines in `AGILITY_REGISTRATION.md` have not changed.
-- `site-walk-assets/site-walk-agility.js` has one more address, `library`.
-- The pages changed in three places: the drawings carry the measurements as labels (a miss in red) and the opening's own lines are never coloured; the builder packet opens with a one-page numbered punch list; the spec library is shared and takes a spec book with no walk. `site-walk-assets/` and `site-walk-sw.js` are replaced as a set.
-- Tests: 24 module tests (was 22), 17 acceptance suites and 602 checks (was 16 and 571). The acceptance run now needs `sw_spec_library` empty as well.
+Walks already stored keep working: the new fields on an opening (`top`, `formSpec`, `merge.kind`) are absent on old walks and read as "not answered". A check can now hold a fourth value, `"later"` ("Not yet"), beside `yes`, `no` and `na`, in `formChecks` and in the walk's `prereqs`; it is stored and sent like the others, and `lib/site-walk-rules.js` did not change because "Not yet" counts as answered. A walk that is signed off or sent is left as it stands; one still in the field will ask its cooktops the countertop question before they read as finished.
+
+What changed, and why: Cayden's first live walk is a Gaggenau kitchen with three modular cooktops flush in one countertop cutout, and the tool measured a cooktop as a width and a depth.
+
+- **Every cooktop is measured as a countertop cutout**, not only the ones this job has: Wolf's, and one the library has never seen. Rule CUT-7.
+- **A countertop cutout is measured as what it is.** A flush mount is a through cutout plus a rebate, each with the sheet's own tolerance, and a rebate depth. Gas units whose knobs mount through the cabinet front ask for the holes. The walker first answers whether the countertop is cut; if it is not, nothing in the stone is judged and the packet gives the fabricator the figures to cut to. Rules CUT-1, CUT-2, CUT-3 and CUT-5.
+- **Cooktops that share one cutout are one opening** (the merge that columns already had). The combined cutout is the manufacturer's printed figure where one exists; otherwise it is worked from the printed rows, offered, and not used until a person accepts it. Wolf's printed module combinations are in too, and a hood is sized against the whole run. Rules CUT-4 and CUT-8.
+- **A three-dimensional drawing** of the cutout on the phone and in the packet, drawn in SVG by `cutout3dSvg` in the core. No library was added. Rule CUT-6.
+- **Fifteen models from spec book S00063549 are in the built-in library**, each figure with its page; a library variation can now carry its own readings and checks (the ovens' clear height on the cabinet face, for one). Rule LIB-10.
+- **The contents page of a spec book lists a model whose sheet is one page.** Three models were being skipped. Rule LIB-11.
+- **A model can be left out when a walk is set up, and put back**; adding a model is offered at the top of the list. Rule LIB-12.
+- **"Not yet" is a fourth answer on every check**, for a job that is not far enough along to say. The opening is finished and reads "Verify at set"; the trade gets an open item tagged "To verify", never a correction; Wilson gets a re-check on its own pages. Rule JOB-2.
+- **A range is measured beside and behind**, wherever the sheet prints the figure, and the riser or backguard a combustible wall needs is asked as a question for sales. Wolf cooktops carry their side clearance. Rule KIND-3.
+- **The Thermador PRG486WDH was re-read against the manufacturer's installation instructions** and corrected in four places; the entry says where the spec sheet and the instructions disagree. Wolf's side-by-side cutout table went from five rows to the guide's nine. Rules LIB-13 and CUT-8.
+- **A model the library does not hold lands on the right form more often.** The descriptions of every model sold in three years were run through the form chooser; an over-the-range microwave no longer walks as a range, a downdraft cooktop no longer walks as a hood, and an ice machine no longer walks as a plain cavity. No library model changed form. Rule KIND-4.
+- **A bug you may already have seen on a live walk: the jobsite access screen's choices could not be tapped.** "How do they come in?" and "Is the route clear today?" were drawn with no click handler (so were two smaller buttons on that screen). Fixed in `site-walk-field.js`; the tests now tap them and check that every button the phone draws has a handler. Rule PHONE-3.
+- **281 more models are in the built-in library**, read from nine Steel Cod spec books Cayden pulled for the purpose: every model on a site-walk job in three years that the library lacked, the best-selling and open-order built-ins, and the top laundry models. Each number is printed on the page its entry cites; the verbatim text behind every one ships in the standalone module as `docs/steelcod-request-sources.json`. Figures that exist only inside drawings are held back until read a second time, and each entry says how many. Coverage of units on site-walk jobs went from 60% to 92%. Rule LIB-14.
+- **The importer takes a contents row whose sheet sits on two page spans** ("31-32, 35-36"). It was the one model the importer missed across the nine books. Rule LIB-15.
+- **The packet holds long sheet text**: a block that ends in the page's bottom padding moves on, and the reference-basis table is paged by row height. Rule PACKET-8.
+- Two behaviour changes to know about: a cooktop is not finished until its countertop question and checks are answered; and a reading on any form that misses its figure, or a check answered "No", now makes the opening "Modification required" on its own. Before, only width, depth and height did.
+
+Tests: three more acceptance suites since v0.9.86, `verify-cutouts` (73 checks), `verify-notyet` (52 checks) and `verify-library-round` (27 checks, generated from the library entries it guards): 21 suites and 771 checks in all. The module tests are unchanged at 24. `demo/site-walk-demo.html` has a third example walk built on these models, and `demo/gaggenau-example-walk.json` is that walk as data.
 
 ## Read next
 

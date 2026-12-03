@@ -242,7 +242,7 @@
     var cls = st.complete && !st.attention ? "complete" : (st.attention ? "attention" : "");
     var spec = SW.specSummary(it), field = SW.fieldSummary(it);
     if (mergeMode) {
-      var picked = mergeSel.indexOf(it.id) >= 0, dis = SW.isMerge(it) || SW.basisPending(it) || !SW.isRefrigeration(it);
+      var picked = mergeSel.indexOf(it.id) >= 0, dis = SW.isMerge(it) || SW.basisPending(it) || !(SW.isRefrigeration(it) || SW.isCooktopUnit(it));
       return '<button class="tech-asset-card sw-mergepick' + (picked ? " picked" : "") + (dis ? " off" : "") +
         '" data-act="mergepick" data-id="' + it.id + '"' + (dis ? " disabled" : "") + ">" +
         '<span class="sw-pickbox">' + (picked ? "✓" : "") + "</span>" +
@@ -250,7 +250,7 @@
         '<span class="sw-card-sub">' + esc(SW.itemWhere(it) || "Location not set") + "</span>" +
         '<span class="sw-card-meta">' + esc([it.brand, it.model].filter(Boolean).join(" ") || "No model") +
         (spec ? " · spec " + spec : "") + "</span>" +
-        (dis ? '<span class="sw-card-detail">' + (SW.isMerge(it) ? "Already a merge" : !SW.isRefrigeration(it) ? "Not refrigeration — does not merge" : "Choose the install basis first") + "</span>" : "") +
+        (dis ? '<span class="sw-card-detail">' + (SW.isMerge(it) ? "Already a merge" : !(SW.isRefrigeration(it) || SW.isCooktopUnit(it)) ? "Does not merge — only refrigeration, or cooktops in one cutout" : "Choose the install basis first") + "</span>" : "") +
         "</span></button>";
     }
     /* One card, one glance: what it is, where it is, how far along. The
@@ -279,12 +279,12 @@
      (or the office) picks them here; the sheet folds them together. */
   function mergeBar(w) {
     if (!mergeMode) {
-      return '<div class="sw-mergebar"><span>Refrigeration that shares one cavity — merged columns, an ice maker beside an undercounter — is one opening.</span>' +
+      return '<div class="sw-mergebar"><span>Refrigeration that shares one cavity — merged columns, an ice maker beside an undercounter — is one opening. So are cooktops that share one countertop cutout.</span>' +
         '<button class="button ghost small" data-act="mergemode">Merge openings</button></div>';
     }
     var sel = mergeSel.map(function (id) { return SW.item(w, id); }).filter(Boolean);
     var why = SW.canMerge(sel);
-    return '<div class="sw-mergebar on"><div><strong>Tap the units that share one cavity</strong>' +
+    return '<div class="sw-mergebar on"><div><strong>Tap the units that share one cavity or one cutout</strong>' +
       "<span>" + (sel.length ? sel.map(function (x) { return esc(x.model || SW.itemTitle(x)); }).join(" + ") : "Nothing picked yet") +
       (why && sel.length ? " · " + esc(why) : "") + "</span></div>" +
       '<div class="inline-actions"><button class="button small" data-act="mergego"' + (why ? " disabled" : "") + ">Merge " + (sel.length || "") + " into one opening</button>" +
@@ -505,14 +505,15 @@
     /* The house, not the hole: the paragraph every email ends with. */
     var openQ = SW.prereqsOpen(w);
     h += '<h2 class="sw-step-h" style="margin-top:22px">Before delivery <em>' + (openQ ? openQ + " to answer" : "answered") + "</em></h2>" +
-      '<p class="sw-step-p">Tap what is true today. A "No" goes to the top of the builder\'s list.</p>' +
+      '<p class="sw-step-p">Tap what is true today. A "No" goes to the top of the builder\'s list; "Not yet" asks for it before delivery.</p>' +
       '<div class="sw-form-checks">' + SW.JOB_PREREQS.map(function (x) {
         var pa = SW.prereqAnswer(w, x.k);
         return '<div class="sw-form-check' + (pa ? " answered" : "") + (pa === "no" ? " bad" : "") + '"><p>' + esc(x.q) + "</p>" +
-          '<div class="tech-quick-rating three">' + SW.CHECK_ANSWERS.map(function (c) {
+          '<div class="tech-quick-rating three ans4">' + SW.CHECK_ANSWERS.map(function (c) {
             return '<button class="' + c.tone + (pa === c.k ? " selected" : "") + '" data-act="prereq" data-k="' + x.k + '" data-v="' + c.k + '">' + esc(c.label) + "</button>";
           }).join("") + "</div>" +
-          (pa === "no" ? '<span class="sw-form-fix">' + esc(x.fix) + " <b>" + esc(SW.ownerOf(x.owner).label) + "</b></span>" : "") + "</div>";
+          (pa === "no" ? '<span class="sw-form-fix">' + esc(x.fix) + " <b>" + esc(SW.ownerOf(x.owner).label) + "</b></span>" : "") +
+          (pa === "later" ? '<span class="sw-form-later">Goes to the builder as "to be confirmed before delivery" — not as a fault.</span>' : "") + "</div>";
       }).join("") + "</div>";
 
     h += '<div class="sw-section" style="margin-top:20px"><span class="sw-label">Note <em>optional</em></span>' +
@@ -945,7 +946,7 @@
     var isDerived = !!a.derived;
     var sev = a.severity === "cosmetic";
     return '<div class="sw-act' + (sev ? " cosmetic" : "") + (a.kind === "question" ? " question" : "") + '" data-key="' + esc(a.key || a.id) + '">' +
-      '<div class="sw-act-text">' + (a.kind === "question" ? "<b>Q</b> " : "") + esc(a.text) +
+      '<div class="sw-act-text">' + (a.later ? "<b>Not yet</b> " : a.kind === "question" ? "<b>Q</b> " : "") + esc(a.text) +
       (isDerived ? '<small>from the measurements</small>' : "") + "</div>" +
       '<div class="sw-act-meta">' +
       '<select class="sw-act-owner" data-act="actowner" data-key="' + esc(a.key || a.id) + '" aria-label="Who does this">' +
@@ -1340,7 +1341,8 @@
         var ok = it.multiPoint ? SW.pointsAnswered(it, d.k) >= 3 : (it.actual[d.k] !== "" && it.actual[d.k] != null);
         if (!ok) need(d.label, '.sw-dim[data-dim="' + d.k + '"]');
       });
-      SW.formOf(it).checks.forEach(function (c) { if (!SW.formCheck(it, c.k)) need(c.short || c.q, '[data-act="formcheck"][data-k="' + c.k + '"]'); });
+      if (SW.isCutout(it) && SW.newStyleCutout(it) && !SW.topState(it)) need("Countertop cut yet?", '[data-act="topstate"]');
+      SW.formChecks(it).forEach(function (c) { if (!SW.formCheck(it, c.k)) need(c.short || c.q, '[data-act="formcheck"][data-k="' + c.k + '"]'); });
       (it.prep || []).forEach(function (pr) { if (!SW.prepState(it, pr.id)) need(pr.label || SW.prepKind(pr.kind).label, '[data-act="prepstate"][data-p="' + pr.id + '"]'); });
       if ((SW.planeSize(it) || SW.needsDims(it)) && !SW.obstructionAnswered(it)) need("Anything in the opening?", ".sw-obstruct");
       return out;
@@ -1455,8 +1457,10 @@
     if (openDim === null) advance(it);
     h += mergeCard(it);
     h += formPicker(it);
-    h += '<h2 class="sw-step-h">' + esc(SW.formOf(it).k === "hood" ? "Measure the hood location" : SW.formOf(it).k === "shroud" ? "Measure the shroud and its cutout" : SW.formOf(it).k === "cooktop" || SW.formOf(it).k === "grill" ? "Measure the cutout" : "Measure the opening") + ' <em>' + SW.dimsAnswered(it) + " of " +
+    h += cutoutCard(it);
+    h += '<h2 class="sw-step-h">' + esc(SW.formOf(it).k === "hood" ? "Measure the hood location" : SW.formOf(it).k === "shroud" ? "Measure the shroud and its cutout" : SW.cutoutPending(it) ? "Measure below the countertop" : SW.formOf(it).k === "cooktop" || SW.formOf(it).k === "grill" || SW.isCutout(it) ? "Measure the cutout" : "Measure the opening") + ' <em>' + SW.dimsAnswered(it) + " of " +
       SW.needsDims(it) + (it.multiPoint ? " · irregular" : "") + "</em></h2>";
+    if (SW.cutoutPending(it)) dims = dims.filter(function (d) { return SW.dimNeeded(it, d.k); });
     h += '<div class="sw-dims">' + dims.map(function (d, i) { return dimRow(it, d, i); }).join("") + "</div>";
     /* the switches that are on stay in view; the rest wait behind More… (v0.9.59) */
     var onActs = (it.planes4 ? '<button class="button ghost" data-act="toggle4">− Drop the cleat measurement</button>' : "") +
@@ -1617,8 +1621,40 @@
     h += "</div>";
     return h;
   }
+  /* ---------------- a countertop cutout (v0.9.87) ----------------
+     Is the top cut? Then the picture: the countertop, the hole, the step
+     round it and the unit above, with this opening's numbers on it. It
+     turns, and it lies flat for a plan view. */
+  var c3View = {}, c3Top = {};
+  function cutoutCard(it) {
+    if (!SW.isCutout(it) || !SW.newStyleCutout(it)) return "";
+    var ts = SW.topState(it), b = SW.cutoutBrief(it);
+    var h = '<div class="sw-section sw-cutout"><span class="sw-label">The countertop <em>' + (ts === "in" ? "cut — measure it" : ts === "notin" ? "not cut yet" : "is it cut?") + "</em></span>" +
+      '<div class="tech-quick-rating two sw-topstate">' +
+      '<button class="good' + (ts === "in" ? " selected" : "") + '" data-act="topstate" data-v="in">Cut and in</button>' +
+      '<button class="' + (ts === "notin" ? "selected poor" : "") + '" data-act="topstate" data-v="notin">Not cut yet</button></div>' + needPill(!ts);
+    if (ts === "notin") h += '<p class="sw-hint">Nothing to measure in the stone yet. Check the cabinet below' + (SW.knobUnits(it).length ? ", the knob holes in its front" : "") + " and the connections. The packet gives the fabricator the numbers to cut to, and the cutout is checked before delivery.</p>";
+    h += '<div class="sw-c3wrap">' + SW.cutout3dSvg(it, { view: c3View[it.id] || 0, top: !!c3Top[it.id] }) + "</div>" +
+      '<div class="sw-c3bar"><button class="button ghost small" data-act="c3turn" data-d="-1" aria-label="turn left">◂ Turn</button>' +
+      '<button class="button ghost small" data-act="c3top">' + (c3Top[it.id] ? "Side view" : "From above") + "</button>" +
+      '<button class="button ghost small" data-act="c3turn" data-d="1" aria-label="turn right">Turn ▸</button></div>';
+    var sec = SW.cutoutSectionSvg(it);
+    if (sec) h += '<div class="sw-c3sec-wrap">' + sec + '<p class="sw-hint">The rebate is drawn deeper than it is so it shows. Lay the tape\'s end on the step and read down from the finished surface, on all four sides.</p></div>';
+    if (b.text) h += '<p class="sw-cut-brief"><b>' + (ts === "notin" ? "To cut" : "The sheet") + (b.page ? " (" + esc(b.page) + ")" : "") + ":</b> " + esc(b.text) + ".</p>";
+    return h + "</div>";
+  }
+  function formSpecLine(it, fd) {
+    var tg = SW.formFieldTarget(it, fd), min = SW.formFieldMin(it, fd);
+    if (tg) return " · spec " + SW.fmtIn(tg.t) + " (" + SW.formTolText(tg) + ")";
+    if (min != null) return " · spec " + SW.fmtIn(min) + " min";
+    if (fd.maxIn != null) return " · " + SW.fmtIn(fd.maxIn) + " max";
+    var df = SW.formSpecOf(it).differs || {}, dk = fd.targetKey && df[fd.targetKey];
+    if (dk && dk.length) return " · no figure for the shared cutout yet";
+    return "";
+  }
   function formCard(it) {
-    var f = SW.formOf(it);
+    var f = { label: SW.formOf(it).label, fields: SW.formFields(it), checks: SW.formChecks(it) };
+    if (SW.formOf(it).k === "standard") f.label = "This model's own readings and checks";
     if (!f.fields.length && !f.checks.length) return "";
     var h = '<div class="sw-section sw-form"><span class="sw-label">' + esc(f.label) + " <em>" + (SW.formAnswered(it) ? "checked" : "its own readings and checks") + "</em></span>";
     if (f.fields.length) {
@@ -1631,7 +1667,7 @@
         var v = SW.formVal(it, fd.k), min = SW.formFieldMin(it, fd), vd = SW.formFieldVerdict(it, fd);
         var side = fd.signed ? ((it.form || {})[fd.k + "Side"] || "right") : "";
         return '<button class="sw-flush-f' + (v != null ? " set" : "") + (vd && vd.state === "bad" ? " bad" : "") + '" data-act="keypad" data-dim="form:' + fd.k + '">' +
-          "<span>" + esc(fd.label) + (min != null ? " · spec " + esc(SW.fmtIn(min)) + " min" : (fd.maxIn != null ? " · " + esc(SW.fmtIn(fd.maxIn)) + " max" : "")) + "</span>" +
+          "<span>" + esc(fd.label) + esc(formSpecLine(it, fd)) + "</span>" +
           "<strong>" + (v != null ? esc(SW.fmtIn(v)) + (fd.signed && v ? " to the " + side : "") : (fd.hint ? "<small>" + esc(fd.hint) + "</small>" : "—")) + "</strong>" +
           (vd ? '<em class="v-' + vd.state + '">' + esc(vd.text) + "</em>" : "") + "</button>" +
           (fd.signed && v ? '<div class="sw-adj-side sw-form-side"><span>Off centre to the:</span>' +
@@ -1646,11 +1682,12 @@
     if (f.checks.length) {
       h += '<div class="sw-form-checks">' + f.checks.map(function (c) {
         var a = SW.formCheck(it, c.k);
-        return '<div class="sw-form-check' + (a ? " answered" : "") + (a === "no" ? " bad" : "") + '"><p>' + esc(c.q) + needPill(!a) + "</p>" +
-          '<div class="tech-quick-rating three">' + SW.CHECK_ANSWERS.map(function (x) {
+        return '<div class="sw-form-check' + (a ? " answered" : "") + (a === "no" ? " bad" : "") + (a === "later" ? " later" : "") + '"><p>' + esc(c.q) + needPill(!a) + "</p>" +
+          '<div class="tech-quick-rating three ans4">' + SW.CHECK_ANSWERS.map(function (x) {
             return '<button class="' + x.tone + (a === x.k ? " selected" : "") + '" data-act="formcheck" data-k="' + c.k + '" data-v="' + x.k + '">' + esc(x.label) + "</button>";
           }).join("") + "</div>" +
-          (a === "no" ? '<span class="sw-form-fix">' + esc(c.fix) + " <b>" + esc(SW.ownerOf(c.owner || "builder").label) + "</b></span>" : "") + "</div>";
+          (a === "no" ? '<span class="sw-form-fix">' + esc(c.fix) + " <b>" + esc(SW.ownerOf(c.owner || "builder").label) + "</b></span>" : "") +
+          (a === "later" ? '<span class="sw-form-later">To be verified before delivery — the builder sees an open item, not a correction.</span>' : "") + "</div>";
       }).join("") + "</div>";
     }
     return h + "</div>";
@@ -1663,7 +1700,8 @@
   function mergeCard(it) {
     if (!SW.isMerge(it)) return "";
     var units = SW.mergeUnits(it), n = units.length, ks = SW.kitState(it);
-    var h = '<div class="sw-section sw-merge"><span class="sw-label">Merged opening <em>' + n + " units, one cavity</em></span>" +
+    var cook = SW.isCookMerge(it), rs = cook ? SW.cookRunSpec(it) : null;
+    var h = '<div class="sw-section sw-merge"><span class="sw-label">' + (cook ? "Shared cutout" : "Merged opening") + " <em>" + n + (cook ? " units, one cutout — left to right as you face them" : " units, one cavity") + "</em></span>" +
       '<div class="sw-merge-units">' + units.map(function (u, i) {
         return '<div class="sw-merge-unit"><span class="sw-merge-pos">' + esc(SW.unitPos(i, n)) + "</span>" +
           "<strong>" + esc(u.model || u.appliance || "Unit " + (i + 1)) + "</strong>" +
@@ -1674,15 +1712,20 @@
           "</span></div>";
       }).join("") + "</div>" +
       '<p class="sw-hint">' + esc(SW.mergeWidthText(it)) + "</p>" +
+      (cook ? '<div class="sw-run-figs">' +
+        (rs && rs.basis === "worked" && it.merge.widthBasis !== "typed" ? '<button class="button small" data-act="runaccept">Use the worked figure</button>' : "") +
+        '<button class="button ghost small" data-act="keypad" data-dim="mergew">Type the cutout width</button>' +
+        (SW.isFlushCut(it) ? '<button class="button ghost small" data-act="keypad" data-dim="fspec:rebateWIn">Type the rebate width</button>' : "") +
+        (it.merge.widthBasis === "typed" ? '<button class="button ghost small" data-act="runclear">Clear the typed figure</button>' : "") + "</div>" : "") +
       /* which way each door hinges: it picks the Sub-Zero kit and the Monogram gap (v0.9.69) */
-      '<span class="sw-sublabel" style="margin-top:12px">Door hinges</span>' +
+      (cook ? "" : '<span class="sw-sublabel" style="margin-top:12px">Door hinges</span>' +
       '<div class="sw-merge-hinges">' + units.map(function (u, i) {
         return '<div class="sw-merge-hinge"><span>' + esc(SW.unitPos(i, n)) + " · " + esc(u.model || "unit " + (i + 1)) + "</span><div>" + SW.HINGE_SIDES.map(function (hs) {
           return '<button class="tech-chip' + (u.hinge === hs.k ? " on" : "") + '" data-act="unithinge" data-i="' + i + '" data-v="' + hs.k + '">' + (hs.k === "left" ? "◀ " : "") + esc(hs.label) + (hs.k === "right" ? " ▶" : "") + "</button>";
         }).join("") + "</div></div>";
-      }).join("") + "</div>" +
+      }).join("") + "</div>") +
       (SW.mergeNotes(it).length ? '<ul class="sw-merge-notes">' + SW.mergeNotes(it).map(function (nt) { return "<li>" + esc(nt) + "</li>"; }).join("") + "</ul>" : "") +
-      '<span class="sw-sublabel" style="margin-top:12px">Join / merge kit' + (SW.mergeKitHint(it) ? " <em>" + esc(SW.mergeKitHint(it)) + "</em>" : "") + "</span>" +
+      '<span class="sw-sublabel" style="margin-top:12px">' + (cook ? "Connecting strips" : "Join / merge kit") + (SW.mergeKitHint(it) ? " <em>" + esc(SW.mergeKitHint(it)) + "</em>" : "") + "</span>" +
       '<div class="tech-quick-rating four">' + SW.KIT_STATES.map(function (k) {
         return '<button class="' + k.tone + (ks === k.k ? " selected" : "") + '" data-act="kit" data-v="' + k.k + '">' + esc(k.label) + "</button>";
       }).join("") + "</div>" +
@@ -2060,7 +2103,7 @@
   }
   function padLabelForm(it) {
     var k = (padState.dim || "").split(":")[1];
-    var f = it ? SW.formOf(it).fields.filter(function (x) { return x.k === k; })[0] : null;
+    var f = it ? SW.formFields(it).filter(function (x) { return x.k === k; })[0] : null;
     return f ? f.label : "Reading";
   }
   function padLabelPrep(it) {
@@ -2308,6 +2351,8 @@
       : /^prep:/.test(padState.dim) ? padLabelPrep(it)
       : padState.dim === "panelthick" ? "Panel thickness"
       : /^form:/.test(padState.dim) ? padLabelForm(it)
+      : padState.dim === "mergew" ? "Combined cutout width, from the manufacturer's drawing"
+      : /^fspec:/.test(padState.dim) ? "Combined rebate width, from the manufacturer's drawing"
       : padState.dim === "obstruction"
       ? "Projects from the back wall"
       : padState.dim === "gap" ? "The cabinet between — how wide"
@@ -2363,7 +2408,7 @@
     var next = null;
     SW.DIMS.forEach(function (d) {
       if (next) return;
-      if (SW.num(it.spec[d.k]) == null) return;
+      if (SW.num(it.spec[d.k]) == null || !SW.dimNeeded(it, d.k)) return;
       var raw = it.actual[d.k];
       if (raw === "" || raw == null) next = d.k;
     });
@@ -2440,12 +2485,29 @@
       var res2 = SW.mergeItems(w, mergeSel);
       if (res2.error) { ui.toast("Cannot merge", res2.error); return; }
       mergeMode = false; mergeSel = []; autosave();
-      ui.toast("Merged", SW.mergeUnits(res2.host).length + " units are now one opening. Measure the whole cavity.");
+      ui.toast("Merged", SW.mergeUnits(res2.host).length + " units are now one opening. " + (SW.isCookMerge(res2.host) ? "Set them left to right, then measure the one cutout." : "Measure the whole cavity."));
       openDim = null; go(opHref(res2.host.id)); return;
     }
     if (act === "unmerge") {
       if (!it) return;
       SW.unmergeItem(w, it); autosave(); ui.toast("Unmerged", "Each unit is its own opening again."); render(); return;
+    }
+    /* v0.9.90 — the jobsite access screen's own buttons. They were drawn and
+       never wired: a tap on "How do they come in?" or "Is the route clear
+       today?" did nothing (Cayden, 23 Nov, on a live walk), and the suites only
+       ever set these through the core. verify-library-round now taps them. */
+    if (act === "accessroute" || act === "accessstate") {
+      if (!w) return;
+      var acc = SW.accessOf(w), ak = act === "accessroute" ? "route" : "state", av = t.getAttribute("data-v");
+      acc[ak] = acc[ak] === av ? "" : av;
+      autosave(); render(); return;
+    }
+    if (act === "accessclear") { if (!w) return; SW.accessOf(w).tightestIn = ""; autosave(); render(); return; }
+    if (act === "delaccessphoto") {
+      if (!w) return;
+      var goneA = SW.accessOf(w).photos.splice(+t.getAttribute("data-i"), 1)[0];
+      if (goneA) SW.removePhoto(goneA.id);
+      autosave(); render(); return;
     }
     if (act === "prereq") { SW.setPrereq(w, t.getAttribute("data-k"), t.getAttribute("data-v")); autosave(); render(); return; }
     if (act === "form") { if (!it) return; SW.setForm(it, t.getAttribute("data-v")); openDim = null; formPickOpen = false; autosave(); render(); return; }
@@ -2474,6 +2536,11 @@
     }
     if (act === "moreopen" && it) { moreOpen[it.id] = !moreOpen[it.id]; render(); return; }
     if (act === "ownwords") { ownWordsOpen = !ownWordsOpen; render(); if (ownWordsOpen) { var oi = document.getElementById("sw-custom-act"); if (oi) oi.focus(); } return; }
+    if (act === "topstate") { if (!it) return; SW.setTopState(it, t.getAttribute("data-v")); openDim = null; autosave(); render(); return; }
+    if (act === "c3turn") { if (!it) return; c3View[it.id] = ((c3View[it.id] || 0) + (+t.getAttribute("data-d")) + SW.C3_VIEWS.length) % SW.C3_VIEWS.length; render(); return; }
+    if (act === "c3top") { if (!it) return; c3Top[it.id] = !c3Top[it.id]; render(); return; }
+    if (act === "runaccept") { if (!it) return; SW.acceptWorkedRun(it); autosave(); render(); return; }
+    if (act === "runclear") { if (!it) return; SW.setMergeWidth(it, ""); autosave(); render(); return; }
     if (act === "formcheck") { if (!it) return; SW.setFormCheck(it, t.getAttribute("data-k"), t.getAttribute("data-v")); autosave(); render(); return; }
     if (act === "unitmove") { if (!it) return; SW.moveUnit(it, +t.getAttribute("data-i"), +t.getAttribute("data-d")); autosave(); render(); return; }
     if (act === "unithinge") { if (!it) return; tick(); SW.setUnitHinge(it, +t.getAttribute("data-i"), t.getAttribute("data-v")); autosave(); render(); return; }
@@ -2947,6 +3014,10 @@
           SW.syncFlush(it);
         } else if (/^form:/.test(padState.dim)) {
           SW.setFormVal(it, padState.dim.split(":")[1], total);
+        } else if (padState.dim === "mergew") {
+          SW.setMergeWidth(it, total);
+        } else if (/^fspec:/.test(padState.dim)) {
+          SW.setFormSpec(it, padState.dim.split(":")[1], total);
         } else if (padState.dim === "obstruction") {
           /* Same pad, different destination: how far the pipe or stub stands
              out of the back wall. */

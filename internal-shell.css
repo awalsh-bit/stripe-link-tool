@@ -714,6 +714,62 @@ html[data-theme="dark"] ::-webkit-scrollbar { width: 10px; height: 10px; } html[
   }
 }
 
+/* ---------------------------------------------------------------------------
+   A tool's own shell (12/3, Install Dispatch): the tool's pages in a row under
+   the header, the one you are on filled in. See SUITES in internal-shell.js.
+   --------------------------------------------------------------------------- */
+.internal-shell-suite {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(var(--primary-rgb), 0.08);
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.internal-shell-suite::-webkit-scrollbar { display: none; }
+.internal-shell-suite-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--primary);
+  flex: 0 0 auto;
+}
+a.internal-shell-suite-tab:hover { background: rgba(var(--primary-rgb), 0.14); text-decoration: none; }
+a.internal-shell-suite-tab:focus-visible { outline: 3px solid rgba(var(--primary-rgb), 0.45); outline-offset: 2px; }
+a.internal-shell-suite-tab.is-here, a.internal-shell-suite-tab.is-here:hover { background: var(--primary); color: #fff; }
+.internal-shell-suite-tab.is-soon { color: #64748b; font-weight: 600; cursor: default; }
+.internal-shell-suite-tab.is-soon small {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px dashed currentColor;
+}
+html[data-theme="dark"] .internal-shell-suite { background: #16301d; }
+html[data-theme="dark"] a.internal-shell-suite-tab { color: #86efac !important; }
+html[data-theme="dark"] a.internal-shell-suite-tab:hover { background: #1f4a2b; }
+html[data-theme="dark"] a.internal-shell-suite-tab.is-here { background: #3ea35a; color: #06200d !important; }
+html[data-theme="dark"] .internal-shell-suite-tab.is-soon { color: #9aa3b2; }
+@media (max-width: 720px) {
+  .internal-shell-suite { margin-top: 12px; border-radius: 22px; }
+  .internal-shell-suite-tab { min-height: 44px; padding: 8px 14px; font-size: 14.5px; }
+}
+
 /* Personal Settings → Edit my profile */
 .internal-shell-personal-item {
   display: block;

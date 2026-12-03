@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Wilson AC & Appliance - Route Board</title>
+  <title>Wilson AC & Appliance - Install Route Board</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="internal-shell.css" />
   <style>
@@ -136,11 +136,11 @@
     @media (max-width: 900px) { body { padding: 12px; } .surface { padding: 16px 14px; } .daygrid { grid-template-columns: 1fr; } .daygrid .side { order: 2; } .lanes { grid-template-columns: 1fr; } .st { grid-template-columns: 18px 56px minmax(0, 1fr); } .st .r { grid-column: 3; text-align: left; } .st .tg { justify-content: flex-start; } }
   </style>
 </head>
-<body data-shell-label="Route Board" data-shell-icon="delivery">
+<body data-shell-label="Install Route Board" data-shell-icon="delivery">
   <div class="wrap">
     <div id="internal-shell-header"></div>
     <section class="surface">
-      <h2>Route Board</h2>
+      <h2>Install Route Board</h2>
       <p class="section-note">Each crew's route for each day. A ticket comes onto the board on its ePASS date once it is D4 or D2R there, with no crew: drag it onto one. Crews, trucks and stop order live here and are never keyed into ePASS. A stop dragged to another day shows as planned until its date is keyed, and <b>Changes for ePASS</b> lists those; ePASS's date always wins. <b>D2R</b> stops stay yellow until ePASS has them as D4. Nothing here writes to ePASS.</p>
       <div class="asof" id="asOf">Loading…</div>
       <div id="notes"></div>
@@ -201,15 +201,26 @@
     }
     $("toast").addEventListener("click", (e) => { const b = e.target.closest("[data-undo]"); if (b) { $("toast").classList.remove("on"); change("/api/route-board/undo", { id: b.dataset.undo }); } });
     const view = () => ({ from: S.from, days: 7 });
+    // How long the board took to arrive, shown beside "Booked work as of" (12/3): the whole wait as this browser
+    // saw it, and the server's own account of where its part went.
+    let waited = 0;
+    const secs = (ms) => (ms / 1000).toFixed(ms < 9950 ? 1 : 0);
+    function tookText() {
+      const t = B && B.took; if (!t || !waited) return "";
+      const whole = Math.max(waited, t.ms), parts = `orders ${secs(t.orders)}, crews ${secs(t.crews)}, routes ${secs(t.routes)}, who has been there ${secs(t.history)}`;
+      const why = `Of that the server took ${secs(t.ms)} s (${parts}); the rest is the trip there and back.`;
+      return whole >= 3000 ? ` · loaded in <b>${secs(whole)} s</b> (server ${secs(t.ms)} s: ${parts})` : ` · <span title="${esc(why)}">loaded in ${secs(whole)} s</span>`;
+    }
     async function load(quiet) {
-      const mine = ++S.seq;
-      try { const next = await api(`/api/route-board?from=${S.from}&days=7`); if (mine !== S.seq) return; B = next; setStatus(""); render(); }
+      const mine = ++S.seq, t0 = performance.now();
+      try { const next = await api(`/api/route-board?from=${S.from}&days=7`); if (mine !== S.seq) return; waited = performance.now() - t0; B = next; setStatus(""); render(); }
       catch (e) { if (!quiet) setStatus(e.message); }
     }
     // every change goes to the server and comes back as the whole board for this week
     async function change(path, body, flash) {
       if (S.busy) return false; S.busy = true; setStatus(""); closePop();
-      try { const r = await api(path, { ...body, view: view() }); S.seq++; B = r.board; S.flash = flash || []; render(); S.flash = []; if (r.message) toast(r.message, r.undoId); return true; }
+      const t0 = performance.now();
+      try { const r = await api(path, { ...body, view: view() }); S.seq++; waited = performance.now() - t0; B = r.board; S.flash = flash || []; render(); S.flash = []; if (r.message) toast(r.message, r.undoId); return true; }
       catch (e) { setStatus(e.message); toast(e.message); load(true); return false; }
       finally { S.busy = false; }
     }
@@ -261,7 +272,7 @@
           <div class="wh"><span class="${lane.late ? "late" : ""}">${lane.stops.length ? `<span class="rh"${drag(canDropDay(d), "route", { day: d.date, crew: c.id })} title="Drag to move this whole route">${lane.stops.length > 1 && B.can.manage && canDropDay(d) ? "⠿ " : ""}${laneHead(lane)}</span>` : laneHead(lane)}</span>${flag}</div>
           ${resHtml(d, lane, true)}${chips(d, c.id, lane.stops)}</td>`; }).join("")}</tr>`).join("");
       $("week").innerHTML = B.crews.length ? `<table class="wg"><thead><tr><th class="corner"><span class="mut">Week of ${md(S.from)}</span></th>${head}</tr></thead><tbody>${loose}${rows}</tbody></table>`
-        : `<p class="mut">No crews yet. Set them up under <a href="capacity.html">Capacity</a>, Crews.</p>`;
+        : `<p class="mut">No crews yet. Set them up under <a href="capacity.html">Capacity Engine</a>, Crews.</p>`;
     }
 
     // ---------- one day ----------
@@ -305,10 +316,10 @@
           <ol class="stops">${d.loose.map((s) => stopRow(d, null, s)).join("") || `<li class="empty">Every stop this day is on a crew.</li>`}</ol></div>` : "";
       $("day").innerHTML = `<div class="strip">${strip}</div><div class="daygrid"><aside class="side">
           <div class="things"><h4>${things.length ? plural(things.length, "thing") + " to look at" : "Nothing flagged"}</h4>${things.map((x) => `<a class="${x.level === "crit" ? "crit" : ""}"><b>${esc(x.crew)}</b> ${esc(x.text)}</a>`).join("") || `<span class="mut">${d.closed ? esc(d.closed) : "Every route fits its crew, its truck and its day."}</span>`}</div>
-          ${d.off.length ? `<div><h4>Dated, not on the board (${d.off.length})</h4><ul class="offl">${d.off.map((o) => `<li><b>${esc(o.ticket)}</b> ${esc(o.customer)} <span class="mut">${esc(o.jobStatus || "no status")}${o.statusName ? " " + esc(o.statusName) : ""}</span></li>`).join("")}</ul><p class="mut" style="margin:8px 0 0;">ePASS has these on this date in another status. They come onto the board when they are D4 or D2R there. Until then they hold no time: Capacity does not count them.</p></div>` : ""}
+          ${d.off.length ? `<div><h4>Dated, not on the board (${d.off.length})</h4><ul class="offl">${d.off.map((o) => `<li><b>${esc(o.ticket)}</b> ${esc(o.customer)} <span class="mut">${esc(o.jobStatus || "no status")}${o.statusName ? " " + esc(o.statusName) : ""}</span></li>`).join("")}</ul><p class="mut" style="margin:8px 0 0;">ePASS has these on this date in another status. They come onto the board when they are D4 or D2R there. Until then they hold no time: the Capacity Engine does not count them.</p></div>` : ""}
           <div data-drop data-day="${d.date}" data-crew="bench"><h4>Free this day</h4><div class="tray row">${d.bench.people.map((p) => `<span class="rchip"${drag(live, "person", { code: p.code, day: d.date, crew: "bench" })} tabindex="0" title="${esc(p.name)}">${esc(p.name)}</span>`).join("")}${d.bench.trucks.map((t) => `<span class="rchip truck"${drag(live, "truck", { vehicle: t.id, day: d.date, crew: "bench" })} tabindex="0" title="${esc(t.name)}${t.availability !== "available" ? " · " + esc(t.availability.replace(/_/g, " ")) : ""}">${esc(short(t.name))}${t.points ? ` · ${pts(t.points)}` : ""}</span>`).join("")}${d.bench.people.length + d.bench.trucks.length ? "" : `<span class="mut">Nobody and no truck.</span>`}</div>
             <p class="mut" style="margin:8px 0 0;">People in that day and on no crew, and trucks no crew has. Drag one onto a crew, or drag one here to take it off.</p></div>
-        </aside><div class="lanes">${loose}${lanes || `<p class="mut">No crews yet. Set them up under <a href="capacity.html">Capacity</a>, Crews.</p>`}</div></div>`;
+        </aside><div class="lanes">${loose}${lanes || `<p class="mut">No crews yet. Set them up under <a href="capacity.html">Capacity Engine</a>, Crews.</p>`}</div></div>`;
     }
 
     // ---------- everything ----------
@@ -316,12 +327,15 @@
       if (!B) return;
       document.body.classList.toggle("view-only", !B.can.manage);
       const f = B.feed;
-      $("asOf").innerHTML = f.receivedAt ? `Booked work as of <b>${new Date(f.receivedAt).toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" })}</b> (${f.minutesOld} min ago)${f.stale ? ` · <b>the pull is late</b>` : ""}${B.can.manage ? "" : " · You can look; Dispatch makes the moves."}` : "No ePASS pull has arrived yet.";
+      $("asOf").innerHTML = f.receivedAt ? `Booked work as of <b>${new Date(f.receivedAt).toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" })}</b> (${f.minutesOld} min ago)${f.stale ? ` · <b>the pull is late</b>` : ""}${B.can.manage ? "" : " · You can look; Dispatch makes the moves."}${tookText()}` : "No ePASS pull has arrived yet.";
       const notes = [];
       const lost = B.days.reduce((a, d) => a + (d.date >= B.today ? d.loose.filter((x) => x.redated).length : 0), 0);
       if (lost) notes.push(`${lost === 1 ? "One stop was" : `${lost} stops were`} re-dated in ePASS and ${lost === 1 ? "is" : "are"} on ${lost === 1 ? "its" : "their"} new date with no crew.`);
       $("notes").innerHTML = notes.map((n) => `<div class="warn">${n}</div>`).join("");
       $("range").textContent = S.mode === "week" ? `${md(S.from)} to ${md(addDays(S.from, 6))}` : dayLong(S.day);
+      // which day (day view) or week (week view) is on screen: the Install Dispatch switcher in the shell takes it
+      // along, so the Capacity Engine opens on the same one (12/3)
+      document.body.dataset.suiteDay = S.mode === "day" ? S.day : ""; document.body.dataset.suiteWeek = S.from;
       for (const b of $("modeSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.m === S.mode));
       $("plansBtn").textContent = `Changes for ePASS${B.changes.length ? ` (${B.changes.length})` : ""}`; $("plansBtn").setAttribute("aria-expanded", String(S.plans));
       $("waitBtn").textContent = `Waiting on product${B.waiting.length ? ` (${B.waiting.length})` : ""}`; $("waitBtn").setAttribute("aria-expanded", String(S.wait));
@@ -489,6 +503,13 @@
     (async () => {
       const now = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
       S.day = now; S.from = mondayOf(now);
+      // Arriving from another page of Install Dispatch with a day or a week in view (?day= or ?week=): open there.
+      // A day opens the day view for this visit only (the saved choice of week or day is left as it was).
+      const p = new URLSearchParams(location.search), ok = (v) => { const s = String(v || ""); if (!/^\d{4}-\d\d-\d\d$/.test(s)) return ""; const d = new Date(s + "T12:00:00Z"); return !isNaN(d) && d.toISOString().slice(0, 10) === s ? s : ""; };
+      const toDay = ok(p.get("day")), toWeek = ok(p.get("week"));
+      if (toDay) { S.day = toDay; S.from = mondayOf(toDay); S.mode = "day"; }
+      else if (toWeek) { S.from = mondayOf(toWeek); S.day = now >= S.from && now <= addDays(S.from, 6) ? now : S.from; }
+      if (toDay || toWeek) { try { history.replaceState(null, "", location.pathname); } catch (e) { /* the address stays as it came */ } }
       await load();
       // the pull lands every 15 minutes and someone else may be moving things: look again each minute, never mid-drag
       setInterval(() => { if (!pd && !S.busy && $("pop").hidden && !S.open && document.visibilityState === "visible") load(true); }, 60000);

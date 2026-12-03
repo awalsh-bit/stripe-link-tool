@@ -13,7 +13,8 @@ The flow it is built for: someone finds room in Agility, puts that date on the o
 
 ## Where
 
-- **Capacity** in the menu (Delivery): `capacity.html`.
+- **Capacity Engine** in the menu (Delivery): `capacity.html`. It was called Capacity until 12/3; the rest of this page still says Capacity for short.
+- It is one of the pages of **Install Dispatch**, with a switcher to the Install Route Board at the top: `docs/dispatch/install-dispatch.md`.
 - **Skillsets** are named on Services, Connectors & Accessories, on its own tab. See `docs/shop/services-map.md`.
 - **Route Board** in the menu is the dispatcher's board built on this engine: crews by days, stops dragged between them. See `docs/dispatch/route-board.md`.
 
@@ -124,7 +125,7 @@ A hold reserves minutes, and Points when the job has a load, on a date, for give
 
 ## Dispatch's controls
 
-- **People**: who can be put on a crew, the skillsets each holds, whether they drive. Added from the employee directory.
+- **People**: who can be put on a crew, the skillsets each holds, whether they drive. Added from the employee directory. **The installers were put on once, by themselves** (Andrew 12/3: "can you preload all of the installers and senior installers with this schedule? one time thing I don't need to manually execute"): see "The one-time installer preload" below.
 - **Crews**: name, the weekdays it runs, who is on it, optional hours, the fewest people it can run with, its usual truck. A crew carries no ePASS route: which crew a ticket is on is set on the Route Board and lives only in Agility.
 - **Trucks**: every active vehicle in Fleet Management with its year, model and plate, its size in Points, its seats, what Fleet says about it, and the crew it goes with. To size a truck, measure the cargo box in feet, multiply length by width by height and divide by 38; enter what would really be loaded if that is less than the full box. A size marked **Estimate** (12/3) was filled in from published figures for that kind of vehicle and says what was assumed; pressing Save on it, with the number as it is or with a measured one, takes the mark off. The research, the list and the rules for filling are in `docs/dispatch/truck-sizes.md`.
 - **Change for this day** (in a day): other people, other hours, a note, another truck or none, or not running. "Back to the standing crew" undoes all of it.
@@ -135,6 +136,20 @@ A hold reserves minutes, and Points when the job has a load, on a date, for give
 - **What the engine is reading** (bottom of Settings): the last pull; how many items have minutes and how many have Points; how the stops ahead were timed and how many of their lines fell back to a standard; which ePASS codes on those stops are tied to a NetSuite service; how their load was sized (item record, dimensions, product type, none); where their miles came from; and the curve's units beside ePASS's own Dispatch Units, which is only a check on the units column.
 
 Every change is in the Activity Audit: `capacity_hold_placed`, `capacity_hold_released`, `capacity_hold_ticket_set`, `capacity_adjusted`, `capacity_adjustment_removed`, `capacity_crew_saved`, `capacity_crew_removed`, `capacity_crew_day_set`, `capacity_crew_day_cleared`, `capacity_truck_paired`, `capacity_truck_size_set`, `capacity_person_saved`, `capacity_person_removed`, `capacity_item_facts_pasted`, `capacity_settings_saved`, `skillsets_changed`, and from the items upload `netsuite_items_uploaded` and `netsuite_item_facts_uploaded`.
+
+## The one-time installer preload
+
+The first time Capacity or the Route Board is opened after the 12/3 deploy, with nobody pressing anything:
+
+- **Who:** everyone in the employee directory whose job title has the word "installer" in it (Appliance Installer, Senior Installer and the like), HVAC installers apart, archived people apart.
+- **What:** they go on the People list as a driver with no skillsets ticked, the same as "Add to the list" does. Skillsets and crews are still set by hand.
+- **The schedule:** an installer's job that has no schedule of its own is given the schedule for the job. That is the one another installer's job already has (Appliance Installer's Monday to Friday 8:00 AM to 5:00 PM, with its lunch setting), or Monday to Friday 8:00 to 5:00 with the weekend off when none has one. The People list then reads "Mon to Fri 8:00 AM to 5:00 PM, Sat to Sun off (the schedule for the job)".
+- **What it leaves alone:** anyone already on the list (skillsets, driver, crew); anyone's own schedule; a job that already has a schedule.
+- **Once.** Someone taken off the list afterwards stays off. Someone hired afterwards is added by hand. A job schedule changed afterwards stays changed.
+- If nobody in the directory holds an installer's job yet, nothing is done or recorded, and it looks again the next time the server starts.
+- The audit log gets one entry, `capacity_people_preloaded`, in nobody's name: who was added, who was already there, and which job was given the schedule.
+
+Code: `preloadInstallers()` in `server.js` (called from `capacitySupply`), `preloadCapacityPeople()` and the `cap_once` table in `lib/capacity-postgres.js`.
 
 ## Getting NetSuite's minutes and Points in
 

@@ -17,6 +17,55 @@
   }
 
   // ------------------------------------------------------------------
+  // A tool made of several pages has a shell of its own (Andrew 12/3: "Can
+  // there be a unique shell for the Install Dispatch Tool? We need to
+  // quickly toggle between the Capacity Engine, Install Route Board, and
+  // eventually the Field Tool Dashboard").
+  //
+  // On a page that belongs to a tool the header names the tool, and a row
+  // under it has the tool's pages side by side, the one you are on filled
+  // in. A page that is not built yet is shown greyed with what it will be.
+  // A person sees the pages they are granted.
+  //
+  // Switching keeps your place: a page says which day or week it is showing
+  // (document.body.dataset.suiteDay / suiteWeek, "YYYY-MM-DD"), the switcher
+  // adds it to the address (?day= or ?week=), and the page it lands on opens
+  // there.
+  // ------------------------------------------------------------------
+  const SUITES = [
+    {
+      name: "Install Dispatch", icon: "delivery",
+      pages: [
+        { href: "capacity.html", title: "Capacity Engine" },
+        { href: "route-board.html", title: "Install Route Board" },
+        { title: "Field Tool Dashboard", soon: "Not built yet. What the installers send in from the Field Tool will land here for review." }
+      ]
+    }
+  ];
+  const herePage = (location.pathname.split("/").pop() || "").toLowerCase();
+  const suite = SUITES.find((s) => s.pages.some((p) => p.href === herePage)) || null;
+  function buildSuiteBar(session) {
+    if (!suite) return "";
+    const tabs = suite.pages.filter((p) => p.soon || canSeePage(session, p.href)).map((p) => (p.soon
+      ? `<span class="internal-shell-suite-tab is-soon" aria-disabled="true" title="${p.soon}">${p.title}<small>soon</small></span>`
+      : `<a class="internal-shell-suite-tab${p.href === herePage ? " is-here" : ""}" href="${withRoot(p.href)}" data-suite-href="${withRoot(p.href)}"${p.href === herePage ? ' aria-current="page"' : ""}>${p.title}</a>`)).join("");
+    return `<nav class="internal-shell-suite" aria-label="${suite.name}">${tabs}</nav>`;
+  }
+  // The day (or else the week) in view goes with the click, whichever way the link is opened.
+  function wireSuite() {
+    const nav = document.querySelector(".internal-shell-suite");
+    if (!nav) return;
+    const aim = (e) => {
+      const a = e.target.closest("a[data-suite-href]");
+      if (!a) return;
+      const isDay = (v) => /^\d{4}-\d\d-\d\d$/.test(v || "");
+      const day = body.dataset.suiteDay, week = body.dataset.suiteWeek;
+      a.setAttribute("href", a.dataset.suiteHref + (isDay(day) ? `?day=${day}` : isDay(week) ? `?week=${week}` : ""));
+    };
+    for (const type of ["pointerdown", "click", "auxclick", "keydown", "contextmenu"]) nav.addEventListener(type, aim);
+  }
+
+  // ------------------------------------------------------------------
   // Color scheme. Green is the default; red, purple and dark are per-user
   // choices saved on the profile. Applied as data-theme on <html>, which
   // the shared variable blocks in internal-shell.css pick up. The last
@@ -315,8 +364,8 @@
           { href: "dispatch.html", title: "Delivery Dispatch" },
           { href: "driver.html", title: "Driver Run Sheet" },
           { href: "dispatch-work.html", title: "Dispatch Work" },
-          { href: "capacity.html", title: "Capacity" },
-          { href: "route-board.html", title: "Route Board" },
+          { href: "capacity.html", title: "Capacity Engine" },
+          { href: "route-board.html", title: "Install Route Board" },
           { href: "fleet.html", title: "Fleet Management" }
         ]
       },
@@ -447,7 +496,7 @@
   }
 
   function buildHeader(user) {
-    const headerLabel = resolveLabel(user);
+    const headerLabel = suite ? suite.name : resolveLabel(user);
     if (body.dataset.shellLabelPersonal && document.title.includes(label)) {
       document.title = document.title.replace(label, headerLabel);
     }
@@ -473,13 +522,14 @@
             <img class="internal-shell-logo" src="${withRoot("logo-agility.png")}" alt="Wilson AC & Appliance — Agility" />
             <div class="internal-shell-labels">
               <div class="internal-shell-badge-wrap">
-                <span class="internal-shell-badge-icon" aria-hidden="true">${iconSvg(icon)}</span>
+                <span class="internal-shell-badge-icon" aria-hidden="true">${iconSvg(suite ? suite.icon : icon)}</span>
                 <div class="internal-shell-badge"><span>${headerLabel}</span></div>
               </div>
             </div>
           </div>
           ${buildPersonalSettings(user)}
         </div>
+        ${buildSuiteBar(user)}
       </div>
     `;
   }
@@ -574,6 +624,7 @@
     }
 
     wireMenuSearch();
+    wireSuite();
 
     const navFooter = document.querySelector(".internal-nav");
     if (navFooter) {

@@ -109,7 +109,7 @@
       rows.push({ job: true, where: "Jobsite", text: f.detail });
     });
     jf.filter(function (f) { return f.kind === "question"; }).forEach(function (f) {
-      rows.push({ job: true, question: true, where: "Jobsite · " + f.label.replace(/\?$/, ""), text: f.detail });
+      rows.push({ job: true, question: true, later: !!f.later, where: "Jobsite · " + f.label.replace(/\?$/, ""), text: f.detail });
     });
     var groups = [], byOwner = {};
     SW.punchItems(w).forEach(function (row) {
@@ -121,7 +121,7 @@
       var o = SW.ownerOf(k);
       byOwner[k].forEach(function (row, i) {
         rows.push({ head: i ? null : o, it: row.it, where: SW.rowTitle(row.it), text: row.f.detail || row.f.label,
-          cosmetic: row.f.severity === "cosmetic", question: row.f.kind === "question", sales: o.who === "sales" });
+          cosmetic: row.f.severity === "cosmetic", question: row.f.kind === "question", later: !!row.f.later, sales: o.who === "sales" });
       });
     });
     return rows;
@@ -132,7 +132,7 @@
       '<li class="sw-punch-row' + (row.job ? " sw-job-row" : "") + (row.cosmetic ? " cosmetic" : "") + (row.question ? " question" : "") + '">' +
       '<b class="sw-pl-n">' + n + "</b>" +
       '<div class="sw-pl-t"><div class="sw-pl-l1"><strong>' + esc(parts[0]) +
-      (row.question ? ' <em class="sw-tag q">Question</em>' : "") +
+      (row.later ? ' <em class="sw-tag q later">To verify</em>' : row.question ? ' <em class="sw-tag q">Question</em>' : "") +
       (row.cosmetic ? ' <em class="sw-tag cos">Cosmetic</em>' : "") +
       (row.sales ? ' <em class="sw-tag sales">Spec decision</em>' : "") + "</strong>" +
       '<i class="sw-pl-w">' + esc(row.where) + "</i></div>" +
@@ -782,25 +782,68 @@
   var PAGE_BUDGET = 860;
 
   /* ---- the measuring sheet: its readings with datum, and its checks ---- */
+  function fieldSpecText(it, fd) {
+    var tg = SW.formFieldTarget(it, fd), min = SW.formFieldMin(it, fd);
+    if (tg) return SW.fmtIn(tg.t) + " (" + SW.formTolText(tg) + ")";
+    if (min != null) return SW.fmtIn(min) + " min";
+    if (fd.maxIn != null) return SW.fmtIn(fd.maxIn) + " max";
+    return "—";
+  }
+  /* ---- a countertop cutout: the picture, the section, and the schedule ----
+     The numbers a fabricator cuts to and the numbers the walk read, side by
+     side (v0.9.87). When the countertop is not cut this IS the instruction. */
+  function cutoutPrint(it) {
+    if (!SW.isCutout(it) || !SW.newStyleCutout(it) || it.notReady) return "";
+    var pend = SW.cutoutPending(it), b = SW.cutoutBrief(it), rows = "";
+    var row = function (label, sheet, field, res, cls) {
+      rows += "<tr><td>" + esc(label) + '</td><td class="sw-num">' + esc(sheet || "—") + '</td><td class="sw-num">' + esc(field || (pend ? "to cut" : "—")) + "</td><td>" +
+        (res ? '<span class="' + cls + '">' + esc(res) + "</span>" : "") + "</td></tr>";
+    };
+    var tolWD = /flush|surface/.test(SW.formSpecOf(it).mount || "") ? " (±1/16\")" : "";
+    SW.dimsFor(it).forEach(function (d) {
+      var spec = SW.num(it.spec[d.k]), act = SW.num(it.actual[d.k]), needed = SW.dimNeeded(it, d.k);
+      if (spec == null && act == null && !(needed && d.k !== "h")) return;
+      var v = SW.verdict(it, d.k), rule = (it.rule && it.rule[d.k]) || "exact";
+      row(d.label, spec != null ? SW.fmtIn(spec) + (d.k === "h" || rule === "min" ? " min" : tolWD) + (b.hold && d.k === "w" ? " — being confirmed" : "") : "figure to come from Wilson", !needed && d.k !== "h" ? "" : act != null ? SW.fmtIn(act) : "",
+        act != null && needed ? v.text : "", v.state === "bad" ? "sw-bad" : v.state === "ok" ? "sw-good" : "sw-muted");
+    });
+    SW.rebateFields(it).forEach(function (fd) {
+      var val = pend ? null : SW.formVal(it, fd.k), vd = val != null ? SW.formFieldVerdict(it, fd) : null, tg = SW.formFieldTarget(it, fd);
+      row(fd.label, tg ? SW.fmtIn(tg.t) + " (" + SW.formTolText(tg) + ")" + (b.hold && fd.k === "rebateW" ? " — being confirmed" : "") : "figure to come from Wilson", val != null ? SW.fmtIn(val) : "",
+        vd ? (vd.state === "bad" ? vd.text : fd.fine ? "on the sheet, by tape" : "on the sheet") : "", vd && vd.state === "bad" ? "sw-bad" : "sw-good");
+    });
+    var sec = SW.cutoutSectionSvg(it);
+    return '<div class="sw-cut-print"><h4 class="sw-h4">' + (pend ? "Countertop cutout — still to be cut" : "Countertop cutout — as measured at the walk") + "</h4>" +
+      '<div class="sw-cut-fig"><figure>' + SW.cutout3dSvg(it, { view: 0, big: true }) +
+      "<figcaption>" + (pend ? "The cutout to make, with the sheet's figures. " : "The cutout with the walk's readings; a dashed label is the sheet's figure where nothing was read. ") +
+      (SW.isFlushCut(it) ? "The rebate is drawn deeper than it is so it shows — the section gives the real figure." : "") + "</figcaption></figure>" +
+      "<div>" + (sec ? "<figure>" + sec + "<figcaption>Section through the edge of the cutout.</figcaption></figure>" : "") +
+      '<table class="sw-cut-sched"><thead><tr><th>Cut</th><th>Sheet' + (b.page ? " (" + esc(b.page) + ")" : "") + "</th><th>Walk</th><th></th></tr></thead><tbody>" + rows + "</tbody></table></div></div>" +
+      (b.hold ? '<p class="sw-cut-note"><b>Hold:</b> the combined width of this cutout is being confirmed with the manufacturer by Wilson. Do not cut this opening until Wilson confirms it.</p>' : "") +
+      (b.text ? '<p class="sw-cut-note"><b>In one line:</b> ' + esc(b.text) + ".</p>" : "") + "</div>";
+  }
   function formPrint(it) {
-    var f = SW.formOf(it);
-    if (f.k === "standard") return "";
+    var f = { k: SW.formOf(it).k, label: SW.formOf(it).label, fields: SW.formFields(it), checks: SW.formChecks(it) };
+    if (f.k === "standard") { if (!f.fields.length && !f.checks.length) return ""; f.label = "This model's own readings and checks"; }
+    if (SW.isCutout(it) && SW.newStyleCutout(it)) f.fields = f.fields.filter(function (fd) { return fd.group !== "rebate"; });
     var fields = f.fields.map(function (fd) {
       var v = SW.formVal(it, fd.k); if (v == null) return "";
       var vd = SW.formFieldVerdict(it, fd), min = SW.formFieldMin(it, fd);
-      return "<tr><td>" + esc(fd.label) + '</td><td class="sw-num">' + esc(SW.fmtIn(v)) + '</td><td class="sw-num">' + (min != null ? esc(SW.fmtIn(min)) + " min" : "—") + "</td><td>" +
+      return "<tr><td>" + esc(fd.label) + '</td><td class="sw-num">' + esc(SW.fmtIn(v)) + '</td><td class="sw-num">' + esc(fieldSpecText(it, fd)) + "</td><td>" +
         (vd ? '<span class="' + (vd.state === "bad" ? "sw-bad" : "sw-good") + '">' + esc(vd.text) + "</span>" : '<span class="sw-muted">recorded</span>') + "</td></tr>";
     }).join("");
     var checks = f.checks.map(function (c) {
       var a = SW.formCheck(it, c.k); if (!a) return "";
-      return "<tr><td>" + esc(c.q) + '</td><td class="' + (a === "no" ? "sw-bad" : a === "yes" ? "sw-good" : "sw-muted") + '">' + (a === "no" ? "No" : a === "yes" ? "Yes" : "N/A") + "</td>" +
-        "<td>" + (a === "no" ? esc(c.fix) + ' <span class="sw-owner">' + esc(SW.ownerOf(c.owner || "builder").label) + "</span>" : "") + "</td></tr>";
+      return "<tr><td>" + esc(c.q) + '</td><td class="' + (a === "no" ? "sw-bad" : a === "yes" ? "sw-good" : a === "later" ? "sw-later" : "sw-muted") + '">' + (a === "no" ? "No" : a === "yes" ? "Yes" : a === "later" ? "Not yet" : "N/A") + "</td>" +
+        "<td>" + (a === "no" ? esc(c.fix) + ' <span class="sw-owner">' + esc(SW.ownerOf(c.owner || "builder").label) + "</span>"
+          : a === "later" && c.kind !== "note" ? 'To be verified before delivery <span class="sw-owner">' + esc(SW.ownerOf(c.owner || "builder").label) + "</span>" : "") + "</td></tr>";
     }).join("");
     if (!fields && !checks) return "";
     /* A list of checks that all passed is one line (v0.9.85): the builder
        reads the ones that did not, and seven rows of "Yes" hid them. */
     var answers = f.checks.map(function (c) { return SW.formCheck(it, c.k); }).filter(Boolean);
-    var noes = answers.filter(function (a) { return a === "no"; }).length;
+    var noes = answers.filter(function (a) { return a === "no" || a === "later"; }).length;
+    /* a Wilson-only check never prints for the builder, whatever its answer */
     if (checks && !noes) {
       var yes = answers.filter(function (a) { return a === "yes"; }).length, na = answers.length - yes;
       checks = "";
@@ -818,15 +861,19 @@
     if (!SW.isMerge(it)) return "";
     var units = SW.mergeUnits(it), n = units.length, ks = SW.kitState(it);
     var tone = (SW.KIT_STATES.filter(function (k) { return k.k === ks; })[0] || {}).tone || "";
-    return '<div class="sw-merge-print"><strong>Merged opening — ' + n + " units, one cavity</strong>" +
-      "<table><thead><tr><th>Position</th><th>Unit</th><th>Unit opening</th></tr></thead><tbody>" +
+    var cook = SW.isCookMerge(it);
+    return '<div class="sw-merge-print"><strong>' + (cook ? "Shared cutout — " + n + " units, left to right" : "Merged opening — " + n + " units, one cavity") + "</strong>" +
+      "<table><thead><tr><th>Position</th><th>Unit</th><th>" + (cook ? "Alone it would be" : "Unit opening") + "</th></tr></thead><tbody>" +
       units.map(function (u, i) {
         return "<tr><td>" + esc(SW.unitPos(i, n)) + "</td><td><b>" + esc(u.model || u.appliance) + "</b>" +
           (u.appliance && u.model ? " · " + esc(u.appliance) : "") + '</td><td class="sw-num">' +
           (SW.num(u.spec && u.spec.w) != null ? esc(SW.fmtIn(SW.num(u.spec.w))) + " W" : "—") + "</td></tr>";
       }).join("") + "</tbody></table>" +
-      esc(SW.mergeWidthText(it)) + " Each unit keeps its own connections; they are listed below by unit." +
-      (ks ? '<br><span class="sw-kit ' + tone + '">Join kit: ' + esc(SW.kitLabel(ks)) + "</span>" : "") + "</div>";
+      (cook ? (it.merge.widthBasis === "none" ? "The combined cutout for these units is being confirmed by Wilson with the manufacturer; the walk recorded the width without judging it."
+                : it.merge.worked ? "The combined cutout is worked from the manufacturer's published combinations and is being confirmed with them before the countertop is cut."
+                : esc(SW.mergeWidthText(it)))
+            : esc(SW.mergeWidthText(it))) + " Each unit keeps its own connections; they are listed below by unit." +
+      (ks ? '<br><span class="sw-kit ' + tone + '">' + (cook ? "Connecting strips: " : "Join kit: ") + esc(SW.kitLabel(ks)) + "</span>" : "") + "</div>";
   }
   /* ---- the tranche-2 readings, printed where the dimensions are ---- */
   function flushPrint(it) {
@@ -884,13 +931,17 @@
           var o = SW.ownerOf(a.owner);
           return '<li class="' + (a.severity === "cosmetic" ? "cosmetic" : "") + (a.kind === "question" ? " question" : "") + '"><span>' + esc(a.text) + "</span>" +
             '<em class="sw-own who-' + o.who + '">' + esc(o.label) +
-            (a.kind === "question" ? " · question" : a.severity === "cosmetic" ? " · cosmetic" : "") + "</em></li>";
+            (a.later ? " · to verify before delivery" : a.kind === "question" ? " · question" : a.severity === "cosmetic" ? " · cosmetic" : "") + "</em></li>";
         }).join("") + "</ol>", 26 + acts.length * 66);
     }
 
     /* v0.9.51: the drawing carries the sheet's zones and the walk's pins;
        the photographs print plain beside it as evidence */
-    var marked = roughInFigure(it);
+    /* a countertop cutout has its own picture and schedule: the cavity
+       drawing and the W × D × H table would say the same thing twice, worse */
+    var cutHtml = cutoutPrint(it);
+    add(cutHtml, 470);
+    var marked = cutHtml ? "" : roughInFigure(it);
     /* a hood has no opening: its figure is the elevation the tech placed it in */
     var hm = SW.hoodModel ? SW.hoodModel(it, walk()) : null;
     if (hm) {
@@ -914,7 +965,7 @@
     var right = it.notReady
       ? '<div class="report-note-box warning sw-note"><strong>Not measured on this walk.</strong> ' +
         esc(it.notReady) + ". The required opening for the installation detail below still applies.</div>"
-      : dimTable(it);
+      : (cutHtml ? "" : dimTable(it));
     right += mergePrint(it) + formPrint(it) + flushPrint(it) + panelsPrint(it) + swingPrint(it) + flooringPrint(it);
     if (it.notes) right += '<div class="report-note-box sw-note">' + esc(it.notes).replace(/\n/g, "<br>") + "</div>";
     var picCount = (marked ? 1 : 0) + it.photos.length;
@@ -1058,17 +1109,34 @@
   }
 
   /* ---------------- reference basis ---------------- */
+  /* v0.9.90: rows are as tall as their words. Seven to a page was right when
+     a model had two installations; a wall oven with five, each named with its
+     opening and page, is a row five lines deep, and seven of those ran 167 px
+     past the footer. Pages are filled by estimated height, and the closing
+     notes take a page of their own when the last rows leave no room. */
+  function basisRowCost(it) {
+    var e = SW.itemEntry(it), v = SW.itemVariation(it);
+    var others = e ? e.variations.filter(function (x) { return x.key !== (it.basisKey || ""); }) : [];
+    var notUsed = others.map(function (x) { return x.label + (SW.hasOpening(x) ? " " + SW.openingText(x) : "") + " (" + x.page + ")"; }).join("; ");
+    var lines = Math.max(2, Math.ceil(notUsed.length / 30), Math.ceil(((v && v.label) || "").length / 16),
+      Math.ceil(((it.model || "") + "").length / 16) + (SW.itemWhere(it) ? Math.ceil(SW.itemWhere(it).length / 18) : 0),
+      Math.ceil((v && SW.hasOpening(v) ? SW.openingText(v) : (SW.specSummary(it) || "")).length / 15));
+    return 16 + lines * 16;
+  }
   function basisPages(w) {
-    var per = 7, out = [], first = true;
-    for (var i = 0; i < w.items.length; i += per) {
-      out.push(basisPage(w, w.items.slice(i, i + per), first, i + per >= w.items.length));
-      first = false; per = 10;
-    }
+    var FIRST = 700, NEXT = 800, CLOSING = 290, out = [], rows = [], used = 0, first = true;
+    w.items.forEach(function (it) {
+      var c = basisRowCost(it), room = first ? FIRST : NEXT;
+      if (rows.length && used + c > room) { out.push(basisPage(w, rows, first, false)); first = false; rows = []; used = 0; }
+      rows.push(it); used += c;
+    });
+    if (used + CLOSING > (first ? FIRST : NEXT) && rows.length) { out.push(basisPage(w, rows, first, false)); first = false; rows = []; }
+    out.push(basisPage(w, rows, first, true));
     return out;
   }
   function basisPage(w, rows, first, last) {
     var body = first ? '<p class="sw-intro">Which installation detail each field condition was verified against, and which details in the same spec package were deliberately not used — so the builder, the cabinet shop and the installer work from one basis.</p>' : "";
-    body += '<table class="sw-tbl"><thead><tr><th>Location / model</th><th>Detail used</th><th>Required opening</th><th>Ref</th><th>Details in the package not used</th></tr></thead><tbody>' +
+    if (rows.length) body += '<table class="sw-tbl"><thead><tr><th>Location / model</th><th>Detail used</th><th>Required opening</th><th>Ref</th><th>Details in the package not used</th></tr></thead><tbody>' +
       rows.map(function (it) {
         var e = SW.itemEntry(it), v = SW.itemVariation(it);
         var others = e ? e.variations.filter(function (x) { return x.key !== (it.basisKey || ""); }) : [];
@@ -1655,6 +1723,15 @@
       var top = pg.getBoundingClientRect().top, foot = pg.querySelector(".report-page-footer");
       var fh = foot ? foot.offsetHeight : 0;
       var limit = Math.min(foot ? foot.getBoundingClientRect().top - top : 1e9, 11 * IN - fh) - 14;   /* print rounds a few px taller */
+      /* v0.9.90: the body's own bottom padding stands between the last block
+         and the footer. A long connection row (the request-round sheets write
+         paragraphs) ended inside that band and pushed the footer off the page
+         by a few pixels without ever counting as "over". */
+      var bodyEl = pg.querySelector(".report-page-body");
+      var pad = bodyEl ? (parseFloat(getComputedStyle(bodyEl).paddingBottom) || 0) : 0;
+      /* the block that fills the body ends exactly there on a page that fits;
+         anything lower has pushed the footer down */
+      limit = Math.min(limit, pg.clientTop + pg.clientHeight - fh - pad + 1);
       var low = 0;
       Array.prototype.forEach.call(pg.querySelector(".report-page-body").children, function (el) {
         var r = el.getBoundingClientRect(); if (r.height) low = Math.max(low, r.bottom - top + (parseFloat(getComputedStyle(el).marginBottom) || 0));

@@ -287,11 +287,11 @@ import {
 import {
   getCapacityPolicy, saveCapacityPolicy, resetCapacityPolicy, listCapacityPeople, saveCapacityPerson, removeCapacityPerson, listCrews, saveCrew, orderCrews, removeCrew,
   listCrewDays, setCrewDay, clearCrewDay, listAdjustments, addAdjustment, removeAdjustment, listHolds, listHoldHistory, getHold, placeHold, releaseHold, setHoldTicket,
-  releaseHoldsNowScheduled, capacityFeedStamp, readScheduledOrders, readOpenOrder, readServiceCodes, setCrewTruck, unpairTruck, setCrewDayTruck, setTruckPoints, changesCrew as capacityChangesCrew, searchOpenOrders, releaseHoldsForTickets, tidyCrewDays, readProductState
+  releaseHoldsNowScheduled, capacityFeedStamp, capacityOnceDone, preloadCapacityPeople, readScheduledOrders, readOpenOrder, readServiceCodes, setCrewTruck, unpairTruck, setCrewDayTruck, setTruckPoints, changesCrew as capacityChangesCrew, searchOpenOrders, releaseHoldsForTickets, tidyCrewDays, readProductState
 } from "./lib/capacity-postgres.js";
 import { placement as boardPlacement, reconcile as boardReconcile, onBoard as boardHas, buildLaneStops, laneDay as boardLaneDay, changeFor as boardChangeFor, productState as boardProductState, routable as boardRoutable, neverRouted as boardNever, statusName as boardStatusName,
   BOARD_STATUSES, WAITING_STATUS as BOARD_WAITING } from "./lib/route-board.js";
-import { listPlans, listSeqs, applyBoardChange, undoBoardChange, reconcilePlans, recordVisits, visitorsAt } from "./lib/route-board-postgres.js";
+import { listPlans, listSeqs, applyBoardChange, undoBoardChange, reconcilePlans, recordVisits, visitorsAt, warmVisitors } from "./lib/route-board-postgres.js";
 import { listModelMasterBrands, findModelMasterByKeys, findModelMasterBySku, searchModelMaster, replaceEpassSoldSerials, listSoldSerialsByModel, listSoldSerialsForModel, getEpassSoldSerialsMeta, listSoldSerialMonths, commissionLinesFromFeed, listSoldUnitsForTicket, listSoldSerialOptions, listSoldSerialDetail, insertHistorySoldSerials } from "./lib/epass-sold-serials-postgres.js";
 import { traceCommissionTicket, baseTicketOf, isTicketNumber } from "./lib/commission-ticket-trace.js";
 // Site walks (Cayden, handoff v0.9.85): the pre-delivery site walk tool. lib/site-walk-*.js are his, as delivered.
@@ -1280,8 +1280,8 @@ const PAGE_LABELS = {
   "/builder-prospect-manager.html": "Builder Prospect Manager",
   "/trade-partners.html": "Trade Partners",
   "/dispatch-work.html": "Dispatch Work",
-  "/capacity.html": "Capacity",
-  "/route-board.html": "Route Board",
+  "/capacity.html": "Capacity Engine",
+  "/route-board.html": "Install Route Board",
   "/fleet.html": "Fleet Management",
   "/hr-phone-screen.html": "Phone Screen",
   "/hr-candidates.html": "Candidates",
@@ -10929,11 +10929,23 @@ async function capacityServiceLinkSeeds() {
 }
 // The item list's minutes, Points and dimensions, kept in memory until the list changes (and re-read every ten
 // minutes regardless, in case another copy of the server took the upload).
-let capacityItemsCache = { version: 0, at: 0, value: null };
+// The ten-minute re-read happens behind whoever asked (12/3): they get the list as it is on file, and the next
+// request gets the new one. Nobody's page waits for the whole item list any more, except the first after a start
+// or after an upload in this server.
+let capacityItemsCache = { version: 0, at: 0, value: null, loading: null };
 async function capacityItemFacts() {
-  const version = getItemFactsVersion();
-  if (capacityItemsCache.value && capacityItemsCache.version === version && Date.now() - capacityItemsCache.at < 10 * 60 * 1000) return capacityItemsCache.value;
-  const rows = await listNetsuiteItemFacts().catch((err) => { console.error("Capacity item facts failed:", err.message); return []; });
+  const version = getItemFactsVersion(), c = capacityItemsCache;
+  const onFile = c.value && c.version === version;
+  if (onFile && Date.now() - c.at < 10 * 60 * 1000) return c.value;
+  if (onFile) {
+    if (!c.loading) c.loading = readCapacityItemFacts(version, true).catch((err) => { console.error("Capacity item facts failed:", err.message); capacityItemsCache = { ...capacityItemsCache, at: Date.now() - 9 * 60 * 1000, loading: null }; });
+    return c.value;
+  }
+  return readCapacityItemFacts(version, false);
+}
+async function readCapacityItemFacts(version, behind) {
+  // behind someone's back a failed read keeps what is on file; up front (nothing on file) it is an empty list, as before
+  const rows = behind ? await listNetsuiteItemFacts() : await listNetsuiteItemFacts().catch((err) => { console.error("Capacity item facts failed:", err.message); return []; });
   const byKey = new Map(rows.map((r) => [r.key, r]));
   // NetSuite's service items, one per name (the list files an item under its number and under its display name)
   const services = new Map();
@@ -10946,13 +10958,13 @@ async function capacityItemFacts() {
     for (const k of [r.key, serviceKey(r.model)]) if (k && k !== key) s.aliases.add(k);
     services.set(key, s);
   }
-  capacityItemsCache = { version, at: Date.now(), value: { byKey, services: [...services.values()].map((s) => ({ ...s, aliases: [...s.aliases] })) } };
+  capacityItemsCache = { version, at: Date.now(), value: { byKey, services: [...services.values()].map((s) => ({ ...s, aliases: [...s.aliases] })) }, loading: null };
   return capacityItemsCache.value;
 }
 
 // What the pull holds is read once per pull (it only changes when a new bundle lands): the service-code master
 // and the scheduled orders with their lines.
-let capacityCodesCache = { key: "", value: null }, capacityOrdersCache = { key: "", value: null };
+let capacityCodesCache = { key: "", value: null }, capacityOrdersCache = { key: "", value: null, carried: new Set() };
 async function capacityContext() {
   const [saved, skillsets, assignments, config, stamp, shop, items, chosen, seeds, plansOnFile] = await Promise.all([
     getCapacityPolicy(), listSkillsets(), listSkillsetItems(), getDispatchConfig(), capacityFeedStamp(), loadShopData().catch(() => null), capacityItemFacts(), listServiceCodeLinks().catch(() => new Map()), capacityServiceLinkSeeds(),
@@ -10964,15 +10976,21 @@ async function capacityContext() {
   if (capacityCodesCache.key !== codesKey || !capacityCodesCache.value) capacityCodesCache = { key: codesKey, value: await readServiceCodes(policy.unitsColumn) };
   // What the route board has placed: the day and the crew Dispatch put a ticket on. An order that is placed is
   // read even when ePASS has no date for it, and everything here counts it on the day it is placed on.
+  //
+  // The reading is kept for the length of a pull. It used to be thrown away whenever the list of placed tickets
+  // changed, so the first drag of any ticket onto a crew re-read the whole pull, though a dated ticket was in it
+  // already (12/3). Now it is read again only when a placed ticket is one the reading does not hold: an order
+  // ePASS has no date for, or one whose reserved product was not read because its status is not D4 or D2R.
   const placed = plansOnFile.map((p) => p.ticket).sort();
-  const ordersKey = `${stamp.receivedAt}|${policy.departments.join(",")}|${placed.join(",")}`;
-  if (capacityOrdersCache.key !== ordersKey || !capacityOrdersCache.value) {
+  const ordersKey = `${stamp.receivedAt}|${policy.departments.join(",")}`;
+  const onFile = capacityOrdersCache.value && capacityOrdersCache.key === ordersKey ? capacityOrdersCache : null;
+  if (!onFile || placed.some((code) => onFile.value.all.has(code) && !onFile.carried.has(code))) {
     const read = await readScheduledOrders(policy.departments, placed);
     // what is reserved to the orders the board carries, and what is still on a purchase order for them
     const mine = new Set(placed), carried = read.orders.filter((o) => boardRoutable(o.jobStatus) || mine.has(o.code)).map((o) => o.code);
     const poOf = new Map(carried.map((code) => [code, (read.linesByInvoice.get(code) || []).map((l) => l.po).filter(Boolean)]));
     read.product = await readProductState(carried, poOf).catch((err) => { console.error("Route board product read failed:", err.message); return new Map(); });
-    capacityOrdersCache = { key: ordersKey, value: read };
+    capacityOrdersCache = { key: ordersKey, value: read, carried: new Set(carried) };
   }
   const master = capacityCodesCache.value, pull = capacityOrdersCache.value;
   // ePASS's date always wins. A plan is done once ePASS shows its day (the crew stays); a date that changed in
@@ -11041,7 +11059,50 @@ function capacityNoSkillCodes(C, today) {
 const capacityTruck = (v) => ({ id: v.id, name: v.name || "", code: v.epassCode || "", vehicleClass: v.vehicleClass || "", year: v.year || "", make: v.make || "", model: v.model || "", plate: v.plate || "", points: Number(v.capacityPoints) || 0, estimate: v.capacityEstimate === true, basis: v.capacityBasis || "", maxCrew: Number(v.maxCrew) || 0, availability: v.availability || "available", availabilityNote: v.availabilityNote || "", active: v.active !== false });
 // Who is working and in what: the roster with each person's schedule, the crews, the trucks, and everything
 // Dispatch set for the dates.
+// ---------------------------------------------------------------------------
+// One time (Andrew 12/3, with a picture of Capacity's People list: "can you
+// preload all of the installers and senior installers with this schedule? one
+// time thing I don't need to manually execute").
+//
+// The first time Capacity or the Route Board is read after this goes out:
+//   - everyone in the employee directory whose job is an installer's (the
+//     job title has the word "installer" in it, HVAC installers apart, and
+//     the person is not archived) goes on Capacity's People list, as a driver
+//     and with no skillsets ticked, the same as "Add to the list" does;
+//   - an installer's job that has no schedule of its own gets the schedule
+//     for the job: the one another installer's job already has, or Monday to
+//     Friday 8:00 to 5:00 with the weekend off when none has one.
+// Nobody already on the list is touched, nobody's own schedule is touched, a
+// job that has a schedule keeps it. It runs once: someone taken off the list
+// later stays off, and someone hired later is added by hand. If nobody in the
+// directory holds an installer's job yet, nothing is recorded and it looks
+// again at the next start.
+// ---------------------------------------------------------------------------
+const INSTALLER_PRELOAD = "installers-2026-12-03";
+const INSTALLER_WEEK = { ...Object.fromEntries(["mon", "tue", "wed", "thu", "fri"].map((d) => [d, { start: "08:00", end: "17:00" }])), sat: { off: true }, sun: { off: true } };
+const isInstallerJob = (title) => /\binstallers?\b/i.test(String(title || "")) && !/\bhvac\b/i.test(String(title || ""));
+let installerPreload = null;
+const ensureInstallersPreloaded = () => (installerPreload ||= preloadInstallers().catch((err) => { installerPreload = null; console.error("Installer preload failed:", err.message); }));
+async function preloadInstallers() {
+  if (await capacityOnceDone(INSTALLER_PRELOAD)) return;
+  const org = await loadOrgContext();
+  const jobOf = (e) => { const jc = org.jobCodeOf(e); return (jc && org.titleByCode.get(jc)?.name) || e.commissionPlan || ""; };
+  const people = org.entries.filter((e) => !e.archived && isInstallerJob(jobOf(e)));
+  if (!people.length) return;
+  // the schedule for the job
+  const jobs = [...org.titleByCode].filter(([, t]) => isInstallerJob(t.name)).sort((a, b) => (a[1].sort ?? 0) - (b[1].sort ?? 0));
+  const scheduleOf = (code) => org.jobSchedules.get(code)?.schedule || {};
+  const week = jobs.map(([code]) => scheduleOf(code)).find(scheduleHasDays) || INSTALLER_WEEK;
+  const scheduled = [];
+  for (const [code, t] of jobs) if (!scheduleHasDays(scheduleOf(code))) { await saveJobSchedule(code, week, { byName: "Installer preload, 12/3" }); scheduled.push(t.name); }
+  const done = await preloadCapacityPeople(INSTALLER_PRELOAD, people.map((e) => e.code), { jobs: [...new Set(people.map(jobOf))], jobSchedulesSet: scheduled });
+  if (!done) return;
+  const name = (code) => people.find((e) => String(e.code || "").trim().toUpperCase() === code)?.name || code;
+  recordAudit({ ip: null, actorUserId: null, action: "capacity_people_preloaded", targetUserId: null,
+    detail: { added: done.added.map(name), alreadyOnTheList: done.already.map(name), jobs: [...new Set(people.map(jobOf))], jobSchedulesSet: scheduled, schedule: week, by: "one-time preload" } }).catch(() => {});
+}
 async function capacitySupply(from, to) {
+  await ensureInstallersPreloaded();
   const [org, timeOff, roster, crews, crewDays, adjustments, holds, vehicles] = await Promise.all([
     loadOrgContext(), listApprovedPtoBetween(from, to).catch(() => []), listCapacityPeople(), listCrews(), listCrewDays(from, to), listAdjustments(from, to), listHolds(from, to),
     listFleetVehicles().catch((err) => { console.error("Capacity could not read the fleet:", err.message); return []; })]);
@@ -11665,14 +11726,19 @@ async function boardRecordToday() {
   const today = capacityToday();
   const C = await capacityContext(), S = await capacitySupply(today, today);
   boardRecord((await routeBoardDays([today], C, S))[0], C, S);
+  // and have the last year of service history on file (it is re-read every half hour), so nobody's page waits for it
+  warmVisitors(capacityAddDays(today, -365)).catch((err) => console.error("Route board service history failed:", err.message));
 }
 async function routeBoardPayload(view, req) {
   const today = capacityToday();
   const dates = capacityEachDay(view.from, capacityAddDays(view.from, view.days - 1));
-  const C = await capacityContext();
-  const S = await capacitySupply(dates[0], dates[dates.length - 1]);
-  const days = await routeBoardDays(dates, C, S);
-  await boardSeen(days.flatMap((d) => [...d.loose, ...d.lanes.flatMap((l) => l.stops)]));
+  // how long each part takes, sent with the board so a slow load says where the time went (12/3)
+  const t0 = Date.now(), lap = (() => { let at = t0; return () => { const now = Date.now(), ms = now - at; at = now; return ms; }; })();
+  const took = {};
+  const C = await capacityContext(); took.orders = lap();
+  const S = await capacitySupply(dates[0], dates[dates.length - 1]); took.crews = lap();
+  const days = await routeBoardDays(dates, C, S); took.routes = lap();
+  await boardSeen(days.flatMap((d) => [...d.loose, ...d.lanes.flatMap((l) => l.stops)])); took.history = lap();
   const crewName = new Map(S.crews.map((c) => [c.id, c.name]));
   const orderOf = new Map(C.feed.orders.map((o) => [o.code, o]));
   // what is left to key into ePASS: the date of a ticket Dispatch moved to another day, and the status of one it
@@ -11684,7 +11750,10 @@ async function routeBoardPayload(view, req) {
   }).filter(Boolean).sort((a, b) => a.day.localeCompare(b.day) || a.ticket.localeCompare(b.ticket));
   const now = days.find((d) => d.date === today);
   if (now) boardRecord(now, C, S);
+  took.ms = Date.now() - t0;
+  if (took.ms > 2500) console.warn(`Route board slow: ${took.ms} ms (orders ${took.orders}, crews ${took.crews}, routes ${took.routes}, history ${took.history})`);
   return {
+    took,
     today, from: dates[0], to: dates[dates.length - 1], horizon: capacityAddDays(today, C.policy.horizonDays), days,
     crews: S.crews.map((c) => ({ id: c.id, name: c.name, usualTruck: boardTruckLabel(S.trucks.get(c.vehicleId)), days: c.days })),
     skillsets: C.skillsets.map(({ id, name }) => ({ id, name })), changes, waiting: capacityWaiting(C, crewName), statuses: BOARD_STATUSES,

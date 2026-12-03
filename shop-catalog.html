@@ -90,7 +90,8 @@
     .pill { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; }
     .pill.in { background: #dcfce7; color: #166534; }
     .pill.low { background: #fef3c7; color: #92400e; }
-    .pill.off { background: #f1f5f9; color: #475569; }
+    .pill.off { background: #f1f5f9; color: #475569; } .pill.warn { background: #fef3c7; color: #92400e; }
+    .ucard .watch { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 7px 9px; font-size: 12.5px; line-height: 1.45; margin-top: 6px; } .ucard .watch .from { opacity: .85; }
     .pill.open { background: #f6ebdd; color: #92400e; }
     .pill.photo { background: #111827; color: #fff; }
     .ws-btn { border: none; border-radius: 10px; cursor: pointer; font-size: 12.5px; font-weight: 600; padding: 8px 13px; font-family: inherit; }
@@ -257,7 +258,7 @@
           a <b>single</b> unit stays off until you turn on <i>Show when only one</i>. Price defaults to the model's <b>RETAIL</b> price in ePASS.
           Pictures you add replace the catalog thumbnail — <b>Actual photos</b> (ours; the shop marks them <i>Actual product photo</i>)
           and <b>Supplier assets</b> (the maker's own images), up to 12 a model of either kind; the first is the card picture. <b>Outlet units</b> are the open-box serials and the <b>closeouts</b>: any sealed unit with its own
-          Unique Sell Price in ePASS; <b>Take photos</b> on one adds actual photos to its model's pictures, and <i>Needs a price</i> lists the ones ePASS hasn't priced yet. Brands that don't allow e-commerce, delivery ZIPs and the same-day program live on <a href="shop-orders.html">Online Shop Orders</a>.
+          Unique Sell Price in ePASS. The shop's Outlet shows both. A closeout on a model that is <b>not discontinued</b> is held to the model's MAP / UMRP: priced under it, the card shows the MAP / UMRP and the real price only in the cart, and <i>Closeouts to watch</i> lists those; <b>Take photos</b> on one adds actual photos to its model's pictures, and <i>Needs a price</i> lists the ones ePASS hasn't priced yet. Brands that don't allow e-commerce, delivery ZIPs and the same-day program live on <a href="shop-orders.html">Online Shop Orders</a>.
         </p>
       </div>
       <div class="counts" id="counts"></div>
@@ -299,6 +300,7 @@
           <option value="photo">Has a photo</option>
           <option value="open">Open box</option>
           <option value="sealed">Closeouts (sealed, unique price)</option>
+          <option value="watch">Closeouts to watch: under MAP / UMRP, or no MAP on file</option>
           <option value="needs">Needs a price</option>
           <option value="marked">Held / marked sold</option>
         </select>
@@ -470,6 +472,7 @@
         if (mode === "photo") return u.photoActual;
         if (mode === "open") return u.serialType === "OPEN";
         if (mode === "sealed") return u.serialType === "ALL";
+        if (mode === "watch") return !!u.watch;
         return true;
       }
       // Off-store units from the retired Clearance Hit List: no Unique Sell
@@ -486,6 +489,12 @@
               : `<div class="why">${u.rule === "aged" ? `<b>No Unique Sell Price.</b> It sells as regular stock at the ePASS price until you set one on this serial in ePASS.` : `<b>No Unique Sell Price — not for sale online yet.</b> Set it on this serial in ePASS and it appears on the shop after the next pull.`}</div>`}
           </div>`; }).join("") || `<p class="meta">${mode === "needs" ? "Every open-box and aged unit has a Unique Sell Price. Nothing to do." : "Nothing is on hold or marked sold."}</p>`;
       }
+      // The MAP / UMRP watch (12/3): a closeout that is new in the box on a model that is not discontinued.
+      const floorWord = (u) => (/UMRP$/i.test(u.mapCode || "") ? "UMRP" : "MAP");
+      const floorFrom = (u) => (u.mapFrom === "epass" ? `ePASS ${u.mapCode || "MAP level"}` : u.mapFrom === "l1" ? "ePASS L1 (the brand uses L1 as MAP)" : u.mapFrom === "feed" ? "the published MAP feed" : "");
+      const watchHtml = (u) => u.watch === "below"
+        ? `<div class="watch"><b>${money(u.under)} under ${floorWord(u)} (${money(u.mapFloor)}).</b> The model is not discontinued, so the shop card shows ${money(u.mapFloor)} and the real price only in the cart.${floorWord(u) === "UMRP" ? " A UMRP limits the selling price, not only the advertised one." : ""} <span class="from">${esc(floorWord(u))} from ${esc(floorFrom(u))}.</span></div>`
+        : u.watch === "nofloor" ? `<div class="watch"><b>No MAP on file for this model.</b> It is not discontinued, so the shop card says Price in cart and shows no number.</div>` : "";
       function renderOutlet(units) {
         $("outletCards").innerHTML = units.map((u) => { const own = u.photoSource === "unit"; return `<div class="card ucard" data-model="${esc(u.model)}" data-serial="${esc(u.serial)}" data-key="${esc(u.modelKey)}">
             <div class="pic${u.photoActual ? " actual" : ""}">
@@ -493,9 +502,10 @@
               <span class="pill open">${u.serialType === "DISPLAY" ? "Floor model" : u.serialType === "OPEN" ? "Open box" : u.closeout ? "Closeout" : "Outlet"}</span>
               ${u.photoActual ? `<span class="pill photo">Actual product photo</span>` : ""}
             </div>
-            <div class="top"><div><div class="model">${esc(u.model)}</div><div class="brand">${esc(u.brand)} · ${esc(u.categoryLabel)}</div></div><div class="chips">${u.mapPublic ? '<span class="pill in">price on card</span>' : '<span class="pill off">price in cart</span>'}</div></div>
+            <div class="top"><div><div class="model">${esc(u.model)}</div><div class="brand">${esc(u.brand)} · ${esc(u.categoryLabel)}</div></div><div class="chips">${u.closeout && u.mapExempt ? `<span class="pill off" title="${u.mapExempt === "manual" ? "MAP exempt, set by hand on this page" : "The model is discontinued: MAP no longer applies"}">${u.mapExempt === "manual" ? "MAP exempt" : "discontinued"}</span>` : ""}${u.mapPublic ? '<span class="pill in">price on card</span>' : u.watch === "below" ? '<span class="pill warn">card shows ' + floorWord(u) + '</span>' : '<span class="pill off">price in cart</span>'}</div></div>
             <div class="desc">${esc(u.description)}</div>
             <div class="row"><span class="price">${money(u.price)}<small>unit price</small></span><span class="serial">S/N ${esc(u.serial)}</span></div>
+            ${watchHtml(u)}
             ${data.exec ? `<div class="exec${u.margin != null && u.margin < THIN_MARGIN ? " thin" : ""}" title="Executives only. This serial's own cost in ePASS.">${u.cost != null ? `${marginText(u.margin, u.marginDollars)} · cost ${money(u.cost)}` : "no cost in ePASS"}</div>` : ""}
             <div class="when">${own ? `This unit's own photo, taken ${esc(whenText(u.photoTakenAt))}` : u.photoSource === "actual" ? "Showing the model's actual photo" : u.photoSource === "supplier" ? "Showing the model's supplier asset" : u.image ? "Showing the catalog thumbnail" : ""}</div>
             <div class="actions">
@@ -525,6 +535,7 @@
         const offAll = data.outletOff || [];
         const needs = offAll.filter((u) => u.why === "needsPrice"), marked = offAll.filter((u) => u.why === "marked");
         const units = (off === "needs" ? needs : off === "marked" ? marked : outletAll).filter((u) => (!brand || u.brand === brand) && (off || photoMatch(u, $("fPhoto").value)) && (!q || `${u.model} ${u.serial} ${u.brand} ${u.description} ${u.categoryLabel}`.toUpperCase().includes(q)));
+        const watchCount = outletAll.filter((u) => u.watch).length, underCount = outletAll.filter((u) => u.watch === "below").length;
         const listed = all.filter((m) => m.listed).length;
         const inCartCount = all.filter((m) => m.listed && m.card === "cart").length;
         const unitCount = all.reduce((s, m) => s + (m.available || 0), 0);
@@ -538,6 +549,7 @@
           <div class="count"><b>${outletAll.length}</b>outlet units${photographed ? ` · ${photographed} photographed` : ""}</div>
           ${needs.length ? `<button type="button" class="count go need" data-go="needs" title="Open-box and aged units with no Unique Sell Price in ePASS — click to list them"><b>${needs.length}</b>need a price ›</button>` : ""}
           ${marked.length ? `<button type="button" class="count go" data-go="marked" title="Units held, marked sold or on an online order — click to list them"><b>${marked.length}</b>held / marked sold ›</button>` : ""}
+          ${watchCount ? `<button type="button" class="count go need" data-go="watch" title="Closeouts that are new in the box, on models that are not discontinued, priced under MAP / UMRP (the card shows the MAP / UMRP and the real price is in the cart) or with no MAP on file (the card says Price in cart). Click to list them."><b>${watchCount}</b>closeouts to watch${underCount ? ` · ${underCount} under MAP` : ""} ›</button>` : ""}
           ${inCartCount ? `<button type="button" class="count go" data-store="incart" title="On the store, but the card says Price in cart because no MAP is known for the model. Click to list them."><b>${inCartCount}</b>price in cart ›</button>` : ""}
           <div class="count" title="Models whose pictures were set by hand on this page"><b>${handPicked.length}</b>models with hand-picked pictures${handPics.length ? ` · ${kindCount(handPics, "actual")} actual, ${kindCount(handPics, "supplier")} supplier` : ""}</div>
           <div class="count"><b>${view === "models" ? rows.length : units.length}</b>shown</div>
@@ -584,7 +596,9 @@
         ];
         const unitBase = [["Model", (u) => u.model], ["Serial", (u) => u.serial], ["Serial type", (u) => u.serialType], ["Brand", (u) => u.brand], ["Description", (u) => u.description], ["Shop department", (u) => u.categoryLabel], ["Why it is an outlet unit", (u) => u.ruleLabel]];
         if (kind === "outlet") return [...unitBase,
-          ["Unit price", (u) => u.price], ["Price shows", (u) => u.mapPublic ? "On the card" : "In the cart"], ["Card picture", (u) => picLabel[u.photoSource || (u.image ? "" : "none")]],
+          ["Unit price", (u) => u.price], ["Price shows", (u) => u.mapPublic ? "On the card" : u.watch === "below" ? "In the cart (card shows the MAP / UMRP)" : "In the cart"],
+          ["MAP / UMRP", (u) => u.mapFloor ?? ""], ["MAP / UMRP from", (u) => floorFrom(u)], ["Discontinued / MAP exempt", (u) => u.mapExempt === "open" ? "Open box (outside MAP)" : u.mapExempt === "manual" ? "Exempt by hand" : u.mapExempt ? "Discontinued" : "No"],
+          ["Watch", (u) => u.watch === "below" ? `Under ${floorWord(u)} by ${u.under}` : u.watch === "nofloor" ? "No MAP on file" : ""], ["Card picture", (u) => picLabel[u.photoSource || (u.image ? "" : "none")]],
           ...(withCost ? [["Cost", (u) => u.cost], ["Margin %", (u) => u.margin], ["Margin $", (u) => u.marginDollars]] : [])];
         return [...unitBase, // needs-a-price / held
           ["Status", (u) => u.mark ? (u.mark.status === "web" ? "On an online order" : u.mark.status === "hold" ? "On hold" : "Marked sold") : "Needs a Unique Sell Price"],

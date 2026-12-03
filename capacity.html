@@ -111,7 +111,7 @@
     .nums div { border: 1.5px solid var(--border); border-radius: 12px; padding: 9px 12px; } .nums span { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); } .nums b { font-size: 17px; font-variant-numeric: tabular-nums; }
     @media (max-width: 560px) { .nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .drawer { padding: 16px 14px 40px; } }
     /* the trucks list: a table on a desk, one block a truck on a phone; a day's skillset table drops its two middle columns there */
-    table.trk { min-width: 760px; }
+    table.trk { min-width: 760px; } table.trk .est { margin-top: 5px; max-width: 62ch; font-size: 12.5px; line-height: 1.45; color: var(--muted); } table.trk .est .tag { margin-right: 4px; }
     @media (max-width: 760px) {
       #dayBody th.opt, #dayBody td.opt { display: none; }
       table.trk { min-width: 0; display: block; } table.trk thead { display: none; } table.trk tbody { display: block; }
@@ -638,20 +638,22 @@
     const AVAIL_WORD = { in_shop: "In the shop", out_of_service: "Out of service", spare: "Spare" };
     // ---------- trucks: each one's size, and the crew it goes with ----------
     function renderTrucks() {
-      const T = SETUP.trucks, sized = T.filter((t) => t.points > 0).length, paired = T.filter((t) => t.crewId).length;
-      $("trucksBody").className = ""; $("trucksBody").innerHTML = T.length ? `<p class="mut" style="margin:0 0 10px;">${sized} of ${T.length} vehicle${T.length === 1 ? "" : "s"} ${sized === 1 ? "has" : "have"} a size, and ${paired} ${paired === 1 ? "is" : "are"} with a crew.${SETUP.spaceOn ? "" : " Truck space is checked once a crew has a truck with a size."}</p>
+      const T = SETUP.trucks, sized = T.filter((t) => t.points > 0).length, paired = T.filter((t) => t.crewId).length, guessed = T.filter((t) => t.estimate).length;
+      // what the vehicle is, the way Fleet Management shows it: "2022 FORD F-650 · VJC9696"
+      const what = (t) => [[t.year, t.make, t.model].filter(Boolean).join(" "), t.plate].filter(Boolean).join(" · ");
+      $("trucksBody").className = ""; $("trucksBody").innerHTML = T.length ? `<p class="mut" style="margin:0 0 10px;">${sized} of ${T.length} vehicle${T.length === 1 ? "" : "s"} ${sized === 1 ? "has" : "have"} a size, and ${paired} ${paired === 1 ? "is" : "are"} with a crew.${guessed ? ` ${guessed} of the sizes ${guessed === 1 ? "is an estimate" : "are estimates"} from published figures, not measurements.` : ""}${SETUP.spaceOn ? "" : " Truck space is checked once a crew has a truck with a size."}</p>
         <div class="scroll"><table class="trk"><thead><tr><th>Vehicle</th><th>Size, in points</th><th class="num">Seats</th><th>Crew</th></tr></thead><tbody>${T.map((t) => `<tr data-truck="${esc(t.id)}">
-          <td><b>${esc(truckName(t))}</b><div class="mut">${esc(CLASS_WORD[t.vehicleClass] || t.vehicleClass || "")}${AVAIL_WORD[t.availability] ? ` · <span class="tag warnt" title="${esc(t.availabilityNote)}">${AVAIL_WORD[t.availability]}</span>` : ""}</div></td>
+          <td><b>${esc(truckName(t))}</b><div class="mut">${esc([what(t), CLASS_WORD[t.vehicleClass] || t.vehicleClass || ""].filter(Boolean).join(" · "))}${AVAIL_WORD[t.availability] ? ` · <span class="tag warnt" title="${esc(t.availabilityNote)}">${AVAIL_WORD[t.availability]}</span>` : ""}</div>${t.estimate ? `<div class="est"><span class="tag warnt">Estimate</span> ${esc(t.basis)}</div>` : ""}</td>
           <td><form data-form="truck-size" style="display:flex; gap:6px; align-items:center;"><input type="number" class="pts" name="points" min="0" max="150" step="0.5" value="${t.points || ""}" placeholder="0" aria-label="Size of ${esc(truckName(t))} in points"><button type="submit" class="quiet small">Save</button></form></td>
           <td class="num seats">${t.maxCrew || ""}</td>
           <td><select class="pair" data-act="truck-pair" aria-label="Crew for ${esc(truckName(t))}"><option value="">No crew</option>${SETUP.crews.map((c) => `<option value="${esc(c.id)}"${t.crewId === c.id ? " selected" : ""}>${esc(c.name)}${(() => { const has = c.vehicleId && c.vehicleId !== t.id && T.find((x) => x.id === c.vehicleId); return has ? ` (now has ${esc(truckName(has))})` : ""; })()}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div>
-        <p class="mut" style="margin:10px 0 0; max-width:92ch;">For a truck's size, measure the cargo box in feet, multiply length by width by height, and divide by ${SETUP.policy.truck.cubicFeetPerPoint}. A 26-foot box truck at 26 × 8 × 8 feet is about ${Math.round(26 * 8 * 8 / SETUP.policy.truck.cubicFeetPerPoint)} points. Enter what you would really load rather than the full box if the two differ.</p>`
+        <p class="mut" style="margin:10px 0 0; max-width:92ch;">For a truck's size, measure the cargo box in feet, multiply length by width by height, and divide by ${SETUP.policy.truck.cubicFeetPerPoint}. A 26-foot box truck at 26 × 8 × 8 feet is about ${Math.round(26 * 8 * 8 / SETUP.policy.truck.cubicFeetPerPoint)} points. Enter what you would really load rather than the full box if the two differ.${guessed ? " A size marked <b>Estimate</b> was worked out from published figures for that kind of vehicle and filled in for you; it says what was assumed. Press Save on it, with the number as it is or with the measured one, and the mark goes." : ""}</p>`
         : `<p class="mut">Fleet Management has no vehicles yet. Add them there, then give each one its size and its crew here.</p>`;
     }
     $("trucksBody").addEventListener("submit", (e) => {
       e.preventDefault(); const f = e.target; if (f.dataset.form !== "truck-size") return;
       const id = f.closest("tr").dataset.truck, t = SETUP.trucks.find((x) => x.id === id);
-      setupDo("/api/capacity/trucks", { op: "points", vehicleId: id, points: f.points.value }, `${t ? truckName(t) : "Truck"} is ${pts(f.points.value)}. Fleet Management shows the same.`);
+      setupDo("/api/capacity/trucks", { op: "points", vehicleId: id, points: f.points.value }, `${t ? truckName(t) : "Truck"} is ${pts(f.points.value)}${t && t.estimate ? ", and no longer marked an estimate" : ""}. Fleet Management shows the same.`);
     });
     $("trucksBody").addEventListener("change", (e) => {
       const el = e.target; if (el.dataset.act !== "truck-pair") return;

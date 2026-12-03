@@ -1185,7 +1185,7 @@
   <footer>
     <div class="foot-inner">
       Wilson AC &amp; Appliance · 4205 E Hwy 290, Dripping Springs, TX 78620 · <a href="tel:512-894-0907">512-894-0907</a> · wilsonappliance.com<br>
-      Express Assortment — in-stock models for quick delivery. Open Box and Display units are sold as-is where noted, one of each — first come, first served. <a href="/terms">Terms &amp; returns</a>
+      Express Assortment — in-stock models for quick delivery. Open Box and Display units are sold as-is where noted, one of each — first come, first served. Closeouts are new in the box. <a href="/terms">Terms &amp; returns</a>
     </div>
   </footer>
 
@@ -1495,12 +1495,17 @@
 
   }
 
+  // The Outlet (Andrew 12/3): open-box units, floor models, and closeouts, which are sealed units sold at their
+  // own price. lib/shop-seo.js has the same rule and the same heading for the page as it arrives.
+  const OUTLET_LABEL = "Outlet — Open Box, Display & Closeouts";
+  const isOutlet = (i) => i.condition === "open" || !!i.closeout;
   // Does an item satisfy a selection? cats / products / condition compose.
   const kindMatch = (sel, i) => (sel.subclasses?.length ? sel.subclasses.includes(String(i.subclass || "")) : true) && (sel.products?.length ? sel.products.includes(i.product) : true);
   function selectionMatches(sel, i, { ignoreTypes = false } = {}) {
     if (sel.cats?.length && !sel.cats.includes(i.category)) return false;
     if (!kindMatch(sel, i)) return false;
     if (sel.condition && i.condition !== sel.condition) return false;
+    if (sel.outlet && !isOutlet(i)) return false;
     // Type chips (website convention): several checked = any of them.
     if (!ignoreTypes && sel.types?.length && state.filter.types?.size) {
       const on = sel.types.filter((t) => state.filter.types.has(t.label));
@@ -2048,7 +2053,8 @@
         : `<span class="cond-badge stock-low">Low Stock</span>`;
     }
     // Closeout (Andrew 12/1): a sealed unit sold at its own price. Still new in the box - the word names the deal.
-    if (item.closeout) return `<span class="cond-badge closeout">Closeout</span>`;
+    // In the Outlet it sits beside open-box units and floor models, so there the badge says it is sealed.
+    if (item.closeout) return `<span class="cond-badge closeout">${state.filter.selection?.outlet ? "Closeout · New in Box" : "Closeout"}</span>`;
     if (item.condition === "new") return `<span class="cond-badge new">New in Box</span>`;
     if (item.condition === "open") return `<span class="cond-badge open">${item.serialType === "DISPLAY" ? "Floor Model" : "Open Box"}</span>`;
     return "";
@@ -2277,7 +2283,7 @@
   $("megaBackdrop").addEventListener("click", closeMega);
   $("megaShopAll").addEventListener("click", () => applySelection(null));
   $("deptOutlet").addEventListener("click", () => {
-    applySelection({ label: "Outlet — Open Box & Display", condition: "open" });
+    applySelection({ label: OUTLET_LABEL, outlet: true });
     const target = $("crumbBar"); if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
@@ -2315,7 +2321,7 @@
   // slice already chosen so the shopper never has to open the menu.
   //   ?dept=Cooking                      -> a department (MENU_TREE label)
   //   ?dept=Cooking&sub=Gas+Ranges       -> one of its sub-options
-  //   ?outlet=1                          -> open box & display
+  //   ?outlet=1                          -> open box, display & closeouts
   //   ?brand=Bosch                       -> brand filter (catalog spelling, case-insensitive)
   //   ?q=WM4000HWA                       -> search box prefilled
   //   ?cart=TOKEN                        -> start a cart from the website (11/9): the
@@ -2341,7 +2347,7 @@
     if (p.get("show") === "cart") { if (!state.paused) showCart(); return; }
     let sel = null;
     if (p.get("outlet")) {
-      sel = { label: "Outlet — Open Box & Display", condition: "open" };
+      sel = { label: OUTLET_LABEL, outlet: true };
     } else if (dept) {
       const tier = MENU_TREE.find((t) => low(t.label) === dept);
       if (tier) {

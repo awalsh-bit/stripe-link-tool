@@ -25,10 +25,34 @@ Some brands carry only an **L1** price level in ePASS (Sharp, 11/18): no RETAIL,
 
 To find candidates: the catalog's **price in cart** count (and the *Price in cart on the shop* filter) lists on-store models whose card hides the price, and the brand picker shows how many of each brand's models are in the cart for want of a MAP. Each row now says **price in cart** or **card shows MAP** under the price, and a model using L1 carries a **MAP = L1** tag.
 
+## Closeouts, and the Outlet (12/3)
+
+Andrew, 12/3: "I'd like the definition of outlet to include closeouts that are new in a box. We'll have to watch for the MAP / UMRP violations on the new in box stuff that's not discontinued."
+
+**The Outlet** on the shop is now open-box units, floor models and **closeouts**: new, sealed units with their own Unique Sell Price in ePASS. Its heading is "Outlet — Open Box, Display & Closeouts", and in the Outlet a closeout's badge reads **Closeout · New in Box** (plain **Closeout** everywhere else). One rule, in two places that must agree: `isOutletItem` in `lib/shop-seo.js` and `isOutlet` in `shop.html`.
+
+**A closeout is the same boxed product as the model's regular stock, so MAP applies to it the same way.** For a closeout whose model is not discontinued:
+
+| The closeout's price is | The card shows |
+| --- | --- |
+| At or above the model's MAP / UMRP | The price |
+| Under it | The MAP / UMRP, with the ⓘ note, and the real price in the cart |
+| No MAP on file for the model | **Price in cart**, no number |
+
+A closeout on a model that is discontinued (ePASS, NetSuite) or ticked **MAP exempt** shows its price, by rule 2 above.
+
+**Which floor (changed 12/3).** A sealed closeout is held to the floor the model's own card is held to: ePASS's MAP level (RETAIL or the brand's UMRP level) when the model has one, whether that is above or below the published feed's; else L1 for a brand set to "Use L1 as MAP"; else the published MAP feed plus the brand/category rules. Before 12/3 a closeout looked at the feed only (L1 brands apart), so one priced between the feed's floor and ePASS's showed its price below ePASS's MAP. Open-box and floor-model units are unchanged.
+
+**Closeouts to watch.** Store Catalog, Outlet units: the header counts them and the filter lists them. A unit is on the list when it is a sealed closeout, its model is not discontinued or exempt, and it is either priced under the floor (it says by how much, and where the floor came from) or has no MAP on file. It leaves the list when the model is discontinued or ticked MAP exempt, or its price is raised to the floor in ePASS. The CSV export carries the same columns.
+
+**UMRP.** A floor is called UMRP when the ePASS price level's code ends in "UMRP", and MAP otherwise. A UMRP limits the selling price, not only the advertised one, so showing the real price only in the cart does not cure a closeout sold under it. The shop does not stop that sale; the watch list marks those units UMRP so they can be re-priced in ePASS.
+
+*Tested 12/3 on made-up units, new code beside the code before it: each case in the table, the gap above, the website stock lookup and flag list, the checkout (what is charged did not change), and that no closeout price that may not be advertised, nor where a floor came from, is in anything sent to the shop page.*
+
 ## Checking the sources
 
 The Store Catalog page header now counts, next to the feed snapshot time: **ePASS discontinued** (how many in-feed models carry the flag, or "feed lacks flags" when the last pull didn't deliver the Model columns), **NetSuite discontinued** (or "no column" when the last export had none) and **exempt by hand**. Per model, the MAP column shows a *discontinued* / *exempt* pill with the source in its tooltip.
 
 ## Code
 
-`computeShopCatalogFresh()` in server.js: `mapExemptFor(model)` returns `"manual" | "netsuite" | "epass" | ""`; clearance units add `"open"` for an OPEN serial. `mapPublic` is what the catalog route uses to decide whether `price` goes out. `mapExemptStats` rides on the catalog for the Store Catalog header (`/api/shop/stock-models` → `mapExempt`). L1 as MAP: `shopL1MapBrandMatcher()` over `listShopL1MapBrands()`, read on every catalog build; the in-stock floor is in `shopStockItems()` (`l1Floor`, `mapFrom`, `card` on each model row), the clearance floor in the clearance loop (`epassLevelsByKey`). Routes: `GET/POST /api/shop/l1-map-brands`, `DELETE /api/shop/l1-map-brands/:brand`.
+`computeShopCatalogFresh()` in server.js: `mapExemptFor(model)` returns `"manual" | "netsuite" | "epass" | ""`; clearance units add `"open"` for an OPEN serial. `mapPublic` is what the catalog route uses to decide whether `price` goes out. `mapExemptStats` rides on the catalog for the Store Catalog header (`/api/shop/stock-models` → `mapExempt`). L1 as MAP: `shopL1MapBrandMatcher()` over `listShopL1MapBrands()`, read on every catalog build; the in-stock floor is in `shopStockItems()` (`l1Floor`, `mapFrom`, `card` on each model row), the clearance floor in the clearance loop (`epassLevelsByKey`). Closeouts (12/3): in the clearance loop a sealed unit (`sealedCloseout`) takes `modelLevels.map` as its floor when the model has one; `mapFrom` (`epass` / `l1` / `feed`) and `mapCode` ride on the unit for the Store Catalog only. `/api/shop/stock-models` adds `mapFloor`, `mapFrom`, `mapCode` and `watch` (`below` with `under`, or `nofloor`) to each outlet row; the public catalog route builds its own fields and sends none of them. Routes: `GET/POST /api/shop/l1-map-brands`, `DELETE /api/shop/l1-map-brands/:brand`.

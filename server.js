@@ -390,7 +390,7 @@ import {
   AVAILABILITY as FLEET_AVAILABILITY, VEHICLE_CLASSES as FLEET_VEHICLE_CLASSES, RENEWAL_KINDS as FLEET_RENEWAL_KINDS, PAID_VIA as FLEET_PAID_VIA,
   syncFleetFromSamsara, fleetOverview, listFleetVehicles, getFleetVehicle, createFleetVehicle, updateFleetVehicle, addServiceEntry, deleteServiceEntry, getServiceInvoicePhoto,
   setRenewalDocument, removeRenewalDocument, getRenewalDocument, isRenewalDocType,
-  savePlan, deletePlan, seedDefaultPlansIfEmpty, saveRenewal, deleteRenewal, searchReceiptsForFleet
+  savePlan, deletePlan, seedDefaultPlansIfEmpty, saveRenewal, deleteRenewal, searchReceiptsForFleet, takeFleetEstimateFills
 } from "./lib/fleet-postgres.js";
 import {
   createDeliveryRun,
@@ -6175,12 +6175,18 @@ const requireFleet = requirePagePermission("/fleet.html");
 const fleetMe = (req) => String(req.authUser?.email || req.authUser?.username || "").toLowerCase();
 const fleetAudit = (req, action, detail) => recordAudit({ ip: req.ip, actorUserId: req.authUser?.kind === "db" ? req.authUser.id : null, action, targetUserId: null, detail }).catch(() => {});
 const fleetSamsara = { listVehiclesDetailed, getVehicleStatsSnapshot, currentDriverAssignments, listOpenDefects, fuelEnergyByVehicle };
+// Truck sizes filled from the researched list (lib/fleet-capacity-estimates.js, 12/3) go in the audit log as the
+// system's doing, once, the first time Fleet or Capacity is read after they were filled.
+function fleetEstimateAudit() {
+  for (const f of takeFleetEstimateFills()) recordAudit({ ip: null, actorUserId: null, action: "fleet_truck_sizes_estimated", targetUserId: null, detail: { list: f.version, count: f.vehicles.length, vehicles: f.vehicles.map((v) => ({ vehicle: v.name, plate: v.plate, points: v.points, assumed: v.assumed })) } }).catch(() => {});
+}
 
 app.get("/api/fleet/overview", requireFleet, async (req, res) => {
   try {
     await seedDefaultPlansIfEmpty();
     const today = new Date().toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE });
     const overview = await fleetOverview({ today });
+    fleetEstimateAudit();
     return res.json({ ...overview, samsara: samsaraConfigured(), picklists: { availability: FLEET_AVAILABILITY, classes: FLEET_VEHICLE_CLASSES, renewalKinds: FLEET_RENEWAL_KINDS, paidVia: FLEET_PAID_VIA }, canEdit: true });
   } catch (err) {
     console.error("Fleet overview failed:", err.message);
@@ -6193,6 +6199,7 @@ app.post("/api/fleet/sync", requireFleet, async (req, res) => {
     if (!samsaraConfigured()) return res.status(400).json({ error: "Samsara isn't connected yet (SAMSARA_API_TOKEN)." });
     const result = await syncFleetFromSamsara(fleetSamsara);
     fleetAudit(req, "fleet_synced", result);
+    fleetEstimateAudit();
     return res.json({ ok: true, ...result });
   } catch (err) {
     console.error("Fleet sync failed:", err.message);
@@ -8526,8 +8533,8 @@ async function computeShopCatalogFresh() {
   const epassLevelsByKey = new Map();
   for (const u of snapshot?.serialUnits || []) {
     const k = normalizeModelKey(u?.model || u?.sku || ""); if (!k) continue;
-    const lv = epassLevelsByKey.get(k) || { map: 0, l1: 0 };
-    if (!lv.map && Number(u.map) > 0) lv.map = Number(u.map);
+    const lv = epassLevelsByKey.get(k) || { map: 0, l1: 0, mapCode: "" };
+    if (!lv.map && Number(u.map) > 0) { lv.map = Number(u.map); lv.mapCode = String(u.mapCode || ""); }
     if (!lv.l1 && Number(u.l1) > 0) lv.l1 = Number(u.l1);
     epassLevelsByKey.set(k, lv);
   }
@@ -8593,9 +8600,19 @@ async function computeShopCatalogFresh() {
     // entry → stays behind the gate; a penny below the floor → gate.
     // A brand set to "use L1 as MAP" (11/18) follows the in-stock rule
     // instead: the model's ePASS MAP level, else its L1, is the floor.
-    const levels = l1MapBrand(itemBrand, item.brand, item.brandCode) ? epassLevelsByKey.get(normalizeModelKey(item.model)) : null;
-    const brandFloor = levels ? (levels.map > 0 ? levels.map : levels.l1 > 0 ? levels.l1 : 0) : 0;
+    const modelLevels = epassLevelsByKey.get(normalizeModelKey(item.model)) || null;
+    const levels = l1MapBrand(itemBrand, item.brand, item.brandCode) ? modelLevels : null;
+    let brandFloor = levels ? (levels.map > 0 ? levels.map : levels.l1 > 0 ? levels.l1 : 0) : 0;
+    // A sealed closeout is the same boxed product as the model's regular stock (Andrew 12/3: the Outlet takes in
+    // closeouts that are new in the box, "we'll have to watch for the MAP / UMRP violations on the new in box
+    // stuff that's not discontinued"). So it is held to the floor the model's own card is held to: ePASS's MAP
+    // level (RETAIL / brand UMRP) when the model has one, before the published feed. Until now a closeout
+    // looked only at the feed, and one priced between the feed's floor and ePASS's could show below ePASS's.
+    const sealedCloseout = shopConditionOf(serialType) === "new";
+    if (sealedCloseout && !(brandFloor > 0) && modelLevels && modelLevels.map > 0) brandFloor = modelLevels.map;
     const floor = brandFloor > 0 ? brandFloor : mapFloor[normalizeModelKey(item.model)];
+    // where that floor came from, for the Store Catalog's watch list (never sent to the shop)
+    const floorFrom = brandFloor > 0 ? (modelLevels && modelLevels.map > 0 && brandFloor === modelLevels.map ? "epass" : "l1") : Number(floor) > 0 ? "feed" : "";
     // Open-box units (ePASS serial type OPEN) are outside MAP (Andrew 11/10):
     // their price shows on the card. DISPLAY units are not — floor models
     // keep the in-cart reveal so the showroom isn't sold off a chip at a time.
@@ -8630,6 +8647,7 @@ async function computeShopCatalogFresh() {
       mapPublic,
       mapExempt,
       mapFloor: itemMapFloor,
+      mapFrom: floorFrom, mapCode: floorFrom === "epass" ? String(modelLevels?.mapCode || "") : "",
       mapRegular: Number(mapRegular[normalizeModelKey(item.model)]) > 0 ? Number(mapRegular[normalizeModelKey(item.model)]) : null,
       source: "clearance"
     });
@@ -11019,13 +11037,15 @@ function capacityNoSkillCodes(C, today) {
   return [...seen.values()].sort((a, b) => b.orders - a.orders || a.code.localeCompare(b.code));
 }
 // Fleet Management's vehicles as the engine needs them. The truck's size is its Capacity points there.
-const capacityTruck = (v) => ({ id: v.id, name: v.name || "", code: v.epassCode || "", vehicleClass: v.vehicleClass || "", points: Number(v.capacityPoints) || 0, maxCrew: Number(v.maxCrew) || 0, availability: v.availability || "available", availabilityNote: v.availabilityNote || "", active: v.active !== false });
+// `estimate` is true while the size is the researched list's figure (12/3) and nobody has changed or confirmed it; `basis` says how it was arrived at.
+const capacityTruck = (v) => ({ id: v.id, name: v.name || "", code: v.epassCode || "", vehicleClass: v.vehicleClass || "", year: v.year || "", make: v.make || "", model: v.model || "", plate: v.plate || "", points: Number(v.capacityPoints) || 0, estimate: v.capacityEstimate === true, basis: v.capacityBasis || "", maxCrew: Number(v.maxCrew) || 0, availability: v.availability || "available", availabilityNote: v.availabilityNote || "", active: v.active !== false });
 // Who is working and in what: the roster with each person's schedule, the crews, the trucks, and everything
 // Dispatch set for the dates.
 async function capacitySupply(from, to) {
   const [org, timeOff, roster, crews, crewDays, adjustments, holds, vehicles] = await Promise.all([
     loadOrgContext(), listApprovedPtoBetween(from, to).catch(() => []), listCapacityPeople(), listCrews(), listCrewDays(from, to), listAdjustments(from, to), listHolds(from, to),
     listFleetVehicles().catch((err) => { console.error("Capacity could not read the fleet:", err.message); return []; })]);
+  fleetEstimateAudit();
   const offBy = new Map();
   for (const t of timeOff) { const k = String(t.employeeCode || "").trim().toUpperCase(); if (!offBy.has(k)) offBy.set(k, []); offBy.get(k).push({ startDate: t.startDate, endDate: t.endDate, startTime: t.startTime, endTime: t.endTime }); }
   const people = roster.map((p) => {
@@ -11423,7 +11443,7 @@ app.post("/api/capacity/trucks", requireCapacityManager, async (req, res) => {
       if (!t) return res.status(400).json({ error: "Choose a truck." });
       if (b.points === "" || b.points == null || !Number.isFinite(points) || points < 0 || points > 150) return res.status(400).json({ error: "A truck's size is between 0 and 150 points (a 53-foot trailer is 100)." });
       const set = await setTruckPoints(t.id, points);
-      capacityAudit(req, "capacity_truck_size_set", { truck: t.code || t.name, from: t.points, to: set.points });
+      capacityAudit(req, "capacity_truck_size_set", { truck: t.code || t.name, from: t.points, to: set.points, ...(t.estimate ? { wasEstimate: true } : {}) });
     } else if (op === "day") {
       // on one date: this truck goes with this crew; or the crew's truck is "" (its usual one) or "none"
       const vehicle = String(b.vehicle || "");
@@ -11955,6 +11975,11 @@ app.get("/api/shop/stock-models", requirePagePermission("/shop-orders.html", "/s
     const outlet = (catalog.items || []).filter((i) => i.source !== "stock").map((i) => ({
       id: i.id, model: i.model, serial: i.serial, serialType: i.serialType || "", condition: i.condition, ...(i.closeout ? { closeout: true } : {}), brand: i.brand, description: i.description,
       category: i.category, categoryLabel: catLabels[i.category] || i.category, price: i.price, mapPublic: !!i.mapPublic, mapExempt: i.mapExempt || "",
+      // The MAP / UMRP watch (12/3): a closeout that is new in the box, on a model that is not discontinued, priced
+      // under the floor ("below": the card shows the floor and the real price is in the cart) or with no floor on
+      // file at all ("nofloor": the card says Price in cart). Nothing to watch once the model is end of line.
+      mapFloor: i.mapFloor ?? null, mapFrom: i.mapFrom || "", mapCode: i.mapCode || "",
+      ...(i.closeout && !i.mapExempt ? (Number.isFinite(i.mapFloor) ? (i.price < i.mapFloor - 0.005 ? { watch: "below", under: Math.round((i.mapFloor - i.price) * 100) / 100 } : {}) : { watch: "nofloor" }) : {}),
       image: i.image || "", photoActual: !!i.photoActual, photoTakenAt: i.photoTakenAt || "",
       // where the picture comes from: "unit" (this serial's own photo), "actual" / "supplier" (set for the model), "" (catalog thumbnail)
       photoSource: i.photoSource || "", catalogImage: i.catalogImage || "", modelKey: normalizeModelKey(i.model), photoCount: (i.images || []).length,

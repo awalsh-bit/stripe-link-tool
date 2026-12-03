@@ -99,7 +99,9 @@ The shop is still one page that the browser filters. The server now reads the ad
 | `?dept=Laundry&sub=Washers` | Washers in Stock, Dripping Springs TX \| … | Laundry › Washers |
 | `?brand=Speed+Queen` | Speed Queen Appliances in Stock, Dripping Springs TX \| … | none |
 | `?dept=Laundry&brand=Speed+Queen` | Speed Queen Washers & Dryers in Stock, Dripping Springs TX \| … | Laundry |
-| `?outlet=1` | Open Box & Floor Model Appliances, Dripping Springs TX \| Wilson AC & Appliance Outlet | Outlet — Open Box & Display |
+| `?outlet=1` | Open Box, Floor Model & Closeout Appliances, Dripping Springs TX \| Wilson AC & Appliance Outlet | Outlet — Open Box, Display & Closeouts |
+
+**The Outlet (12/3).** It holds open-box units, floor models and **closeouts**: new, sealed units with their own Unique Sell Price in ePASS. Before 12/3 it held the first two only. A shop with closeouts and no open-box unit has an Outlet page and it is in the sitemap. The rule is `isOutletItem` in `lib/shop-seo.js`; the shop page has the same one (`isOutlet` in `shop.html`). Its description reads "Open-box and floor-model appliances and new-in-box closeouts from …". No price is in the title or the description, as everywhere else.
 
 - **Titles use the words shoppers type.** The menu says "Kitchen Cleanup" and "Refrigeration"; the titles say "Dishwashers & Disposals" and "Refrigerators & Freezers". Five categories with awkward menu names get searchable ones ("Stacked" becomes "Stacked Washers & Dryers"). Both lists are at the top of `lib/shop-seo.js`.
 - **A brand inside a department is named for what it has there.** If all of Bosch's stock in Kitchen Cleanup is dishwashers, that page is "Bosch Dishwashers in Stock", and the dishwashers-and-Bosch address is told it is the same page.
@@ -165,7 +167,7 @@ One side effect: Google Analytics reports pages by title, so the shop's rows cha
 
 *11/27, on the real `server.js` with the local test shop (made-up stock), asked as shop.wilsonappliance.com and as other addresses:*
 
-- **Each kind of address:** the shop, a department, a category, a brand, a brand inside a department, an empty department, an empty outlet, a brand not carried, a search, a cart link. Title, description, address, heading and trail each as described above; one of each tag; no price in the head.
+- **Each kind of address:** the shop, a department, a category, a brand, a brand inside a department, an empty department, the outlet (12/3: the test shop's closeouts are in it, so it is no longer empty), a brand not carried, a search, a cart link. Title, description, address, heading and trail each as described above; one of each tag; no price in the head.
 - **The two spellings of a space** resolve to one address.
 - **Other hosts:** `noindex`, or sent to the shop's address, as before. No sitemap.
 - **The landing page:** valid store data with the phone, address, three rows of hours and the terms page; no review rating.

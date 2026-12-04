@@ -219,6 +219,7 @@
   "use strict";
   const SITE = "https://www.wilsonappliance.com";
   const TOKEN_KEY = "wilsonShopToken", ZIP_KEY = "wilsonShopZip", SAVE_KEY = "wilsonCheckout"; // the first two are the Express shop's own
+  const ATTEMPT_KEY = "wilsonCheckoutCardAttempt", PENDING_KEY = "wilsonCheckoutPendingOrder"; // one attempt at the card step, and a card entry whose order is not confirmed yet (12/4)
   const app = document.getElementById("app");
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const money = (n) => Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -238,6 +239,7 @@
     who: { mode: "phone", error: "", busy: false, f: { contact: "Text", state: "TX" } },
     pay: { open: false, loading: false, error: "", busy: false, consent: false },
     stripe: null, elements: null, setupIntentId: "", billing: null,
+    clientSecret: "", savedFor: "", repeatSafe: false, // savedFor: the card entry Stripe has already confirmed (the card IS saved)
     done: null
   };
 
@@ -257,12 +259,67 @@
   const gaValue = () => { const t = S.view?.totals || {}; return r2((t.items || 0) + (t.addons || 0) - (t.discount || 0)); };
 
   // ---------- the server ----------
-  async function post(path, body) {
+  // A request that gets no answer (the connection dropped, it hung for 30 seconds, or something in between answered
+  // in our place: a host's error page during a restart, a Wi-Fi sign-in page) is asked again when `tries` allows,
+  // which is only for requests that are safe to repeat. The browser's own words for it ("Load failed" on an
+  // iPhone, "Failed to fetch" in Chrome) are never shown (12/4).
+  const NO_ANSWER = "We couldn't reach Wilson just now. Your connection may have dropped for a moment. Nothing in your order was lost. Please check your signal and try again.";
+  const CARD_SAVED_ORDER_NOT_SENT = "Your card is saved. It was not declined. We couldn't send your order because the connection dropped. Please check your signal and press Place order again.";
+  const CARD_UNSURE = "We couldn't reach the card service just now, so we can't tell yet whether your card was saved. Please check your signal and press Place order again. If it was saved we'll carry on from there, and you won't be asked for it twice.";
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  async function ask(path, options, tries = 1, onRetry) {
+    for (let attempt = 1; attempt <= tries; attempt += 1) {
+      if (attempt > 1) { if (onRetry) onRetry(attempt); await pause((attempt - 1) * 1500); }
+      const stop = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = stop ? setTimeout(() => stop.abort(), 30000) : null;
+      try {
+        const r = await fetch(path, stop ? { ...(options || {}), signal: stop.signal } : options);
+        const j = await r.json();
+        return { ok: r.ok, status: r.status, j: j || {} };
+      } catch { /* no answer we can read: ask again if there are tries left */ } finally { if (timer) clearTimeout(timer); }
+    }
+    return { ok: false, status: 0, noAnswer: true, j: { error: NO_ANSWER } };
+  }
+  const post = (path, body, tries = 1, onRetry) => ask(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, tries, onRetry);
+
+  // One attempt at the card step: from the first time it opens until an order is placed. The server folds it into
+  // the key it gives Stripe, so a request repeated within the attempt gets the same card entry back, and a later
+  // visit with the same order gets a fresh one rather than a finished one Stripe would refuse.
+  let cardAttempt = keep.get(ATTEMPT_KEY, sessionStorage);
+  function freshCardAttempt() {
+    let id = "";
+    try { const bytes = new Uint8Array(12); window.crypto.getRandomValues(bytes); id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""); }
+    catch { id = (Date.now().toString(16) + Math.random().toString(16).slice(2) + "000000000000000000000000").slice(0, 24); }
+    cardAttempt = id; keep.set(ATTEMPT_KEY, id, sessionStorage);
+  }
+  if (!/^[0-9a-f]{24}$/.test(cardAttempt)) freshCardAttempt();
+  // The card entry whose card is saved but whose order this page has not seen confirmed (kept in this tab).
+  const pending = { get: () => keep.get(PENDING_KEY, sessionStorage), set: (id) => keep.set(PENDING_KEY, id || "", sessionStorage) };
+  // Has Stripe already confirmed this card entry? Asked of Stripe itself. Any doubt, or no answer in 8 seconds, is no.
+  async function cardAlreadySaved() {
+    if (!S.stripe || !S.clientSecret || typeof S.stripe.retrieveSetupIntent !== "function") return false;
     try {
-      const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = await r.json().catch(() => ({}));
-      return { ok: r.ok, status: r.status, j };
-    } catch { return { ok: false, status: 0, j: { error: "We couldn't reach Wilson just now. Check your connection and try again." } }; }
+      const found = await Promise.race([S.stripe.retrieveSetupIntent(S.clientSecret), pause(8000).then(() => null)]);
+      return Boolean(found && found.setupIntent && found.setupIntent.status === "succeeded");
+    } catch { return false; }
+  }
+  // Did the order for a saved card reach us? Asked when the page opens and before the card step opens again.
+  // True when it did, and the page now says so.
+  async function checkPending() {
+    const cardEntry = pending.get();
+    if (!cardEntry || !S.token) return false;
+    const { ok, status, noAnswer, j } = await post("/api/shop/order-placed", { token: S.token, setupIntentId: cardEntry }, 2);
+    if (noAnswer) return false; // ask again next time
+    if (!ok) { if (status === 401) pending.set(""); return false; }
+    pending.set("");
+    if (!j.placed) return false; // the card is saved but no order was filed: the card step carries on with it
+    freshCardAttempt();
+    const tt = j.totals || {};
+    gaPush("purchase", { transaction_id: String(j.orderNumber || ""), currency: "USD", value: r2((tt.items || 0) + (tt.addons || 0) - (tt.discount || 0)), tax: r2(tt.tax), shipping: r2(tt.delivery), ...(tt.promo?.code ? { coupon: tt.promo.code } : {}), items: [] });
+    S.already = j.orderNumber || ""; S.pay = { open: false, loading: false, error: "", busy: false, consent: false }; S.elements = null;
+    keep.set(SAVE_KEY, "", sessionStorage);
+    render();
+    return true;
   }
   function save() {
     keep.set(SAVE_KEY, S.lines && S.lines.length ? JSON.stringify({ handoff: S.handoff, add: S.addSpec || "", lines: S.lines, method: S.method, date: S.date, promo: S.promo }) : "", sessionStorage);
@@ -274,7 +331,7 @@
     S.busy = true; app.classList.add("busy");
     const body = { handoff: S.handoff, token: S.token, zip: S.zip, fulfillment: { method: S.method, date: S.date }, promo: S.promo, itemIds: S.view?.cart?.itemIds || [] };
     if (S.lines) body.lines = S.lines;
-    const { ok, j } = await post("/api/shop/checkout", body);
+    const { ok, j } = await post("/api/shop/checkout", body, 3); // reads the order as it stands: safe to ask again
     if (mine !== seq) return; // a newer answer is on its way
     S.busy = false; app.classList.remove("busy");
     if (!ok) {
@@ -643,7 +700,7 @@
     checkout: { lines: S.lines, itemIds: S.view.cart.itemIds, sig: S.view.sig, total: S.view.totals.total },
     fulfillment: { method: S.method, date: S.view.schedule.mode === "pick" ? S.date : null, zip: S.zip }
   });
-  function closePay(message) { S.pay = { open: false, loading: false, error: "", busy: false, consent: false }; S.elements = null; if (message) S.notice = message; }
+  function closePay(message) { S.pay = { open: false, loading: false, error: "", busy: false, consent: false }; S.elements = null; S.savedFor = ""; if (message) S.notice = message; }
   // What the server said no to, at the card step or at the order: back to the order as it now stands.
   async function sentBack(j) {
     if (j.changed) { closePay(j.error); await refresh(); return true; }
@@ -654,23 +711,34 @@
   }
   async function openPay() {
     if (!stepOneDone()) { S.needDay = true; render(); document.getElementById("dayBox")?.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    // A card was saved here and the order's answer never came back: find out first whether that order is in.
+    if (pending.get() && await checkPending()) return;
     S.notice = ""; S.pay = { open: true, loading: true, error: "", busy: false, consent: false }; render();
     const errBox = () => document.getElementById("payErr");
     try {
       if (!S.stripe) {
-        const [cfgRes] = await Promise.all([fetch("/api/config"), loadStripeJs()]);
-        const cfg = await cfgRes.json();
-        if (!cfgRes.ok) throw new Error(cfg.error || "Secure card entry is unavailable right now.");
-        S.stripe = window.Stripe(cfg.publishableKey);
+        const [cfg] = await Promise.all([ask("/api/config", undefined, 3), loadStripeJs()]);
+        if (!cfg.ok) throw new Error(cfg.j.error || "Secure card entry is unavailable right now.");
+        S.stripe = window.Stripe(cfg.j.publishableKey);
       }
-      const { ok, j } = await post("/api/shop/setup-intent", orderBody());
+      // Safe to repeat: within one attempt the same order always gets the same card entry back.
+      const { ok, j } = await post("/api/shop/setup-intent", { ...orderBody(), attemptId: cardAttempt }, 3);
       if (!ok) { if (await sentBack(j)) return; throw new Error(j.error || "We couldn't start the card step."); }
       S.setupIntentId = j.setupIntentId; S.billing = j.billing || null;
-      S.elements = S.stripe.elements({ clientSecret: j.clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#67533E", borderRadius: "6px" } } });
-      const hasEmail = Boolean(S.billing?.email), hasAddr = Boolean(S.billing?.address?.line1 && S.billing?.address?.postal_code);
-      const el = S.elements.create("payment", { layout: "tabs", fields: { billingDetails: { name: "never", email: hasEmail ? "never" : "auto", phone: "never", address: hasAddr ? "never" : "auto" } } });
-      document.getElementById("payment-element").innerHTML = "";
-      el.mount("#payment-element");
+      S.clientSecret = j.clientSecret || ""; S.savedFor = "";
+      S.repeatSafe = j.repeatSafe === true; // this server files one order per card entry, so the order may be asked again
+      if (await cardAlreadySaved()) {
+        // An earlier press saved the card and then lost its connection before the order went through. Stripe will
+        // not confirm one card entry twice, so there is no card to ask for: Place order sends the order.
+        S.savedFor = S.setupIntentId; S.elements = null; pending.set(S.setupIntentId);
+        document.getElementById("payment-element").innerHTML = '<p class="note" id="cardSavedNote">Your card was saved a moment ago and is securely on file, so there is nothing to enter again. Tick the box below and press Place order to send your order.</p>';
+      } else {
+        S.elements = S.stripe.elements({ clientSecret: j.clientSecret, appearance: { theme: "stripe", variables: { colorPrimary: "#67533E", borderRadius: "6px" } } });
+        const hasEmail = Boolean(S.billing?.email), hasAddr = Boolean(S.billing?.address?.line1 && S.billing?.address?.postal_code);
+        const el = S.elements.create("payment", { layout: "tabs", fields: { billingDetails: { name: "never", email: hasEmail ? "never" : "auto", phone: "never", address: hasAddr ? "never" : "auto" } } });
+        document.getElementById("payment-element").innerHTML = "";
+        el.mount("#payment-element");
+      }
       S.pay.loading = false;
       const place = document.getElementById("placeBtn"); if (place) place.disabled = !S.pay.consent;
       gaPush("begin_checkout", { currency: "USD", value: gaValue(), ...(S.view.promo ? { coupon: S.view.promo.code } : {}), items: gaItems() });
@@ -697,12 +765,33 @@
       const billing = { name: b.name || "Wilson customer", phone: b.phone || undefined };
       if (b.address?.line1 && b.address?.postal_code) billing.address = { line1: b.address.line1, line2: b.address.line2 || undefined, city: b.address.city || undefined, state: b.address.state || undefined, postal_code: b.address.postal_code, country: b.address.country || "US" };
       if (b.email) billing.email = b.email;
-      const { error, setupIntent } = await S.stripe.confirmSetup({ elements: S.elements, confirmParams: { payment_method_data: { billing_details: billing } }, redirect: "if_required" });
-      if (error) return fail(error.message || "We couldn't save your card.");
-      if (setupIntent?.id) S.setupIntentId = setupIntent.id;
+      // Once Stripe has confirmed this card entry the card is saved, and a second press only has the order left to
+      // send. Stripe will not confirm one card entry twice.
+      if (!S.savedFor || S.savedFor !== S.setupIntentId) {
+        let confirmed;
+        try { confirmed = await S.stripe.confirmSetup({ elements: S.elements, confirmParams: { payment_method_data: { billing_details: billing } }, redirect: "if_required" }); }
+        catch { confirmed = { error: { noAnswer: true } }; } // Stripe's own script got no answer; the card may or may not be saved
+        const error = confirmed && confirmed.error, setupIntent = confirmed && confirmed.setupIntent;
+        let saved = Boolean(setupIntent && setupIntent.status === "succeeded");
+        if (error) {
+          // If this card entry is already confirmed, an earlier press saved the card: carry on from there.
+          // (A decline or a mistyped card is Stripe saying it is not saved.)
+          const cardRefused = error.type === "card_error" || error.type === "validation_error";
+          saved = !cardRefused && (Boolean(error.setup_intent && error.setup_intent.status === "succeeded") || await cardAlreadySaved());
+          if (!saved) return fail(error.noAnswer ? CARD_UNSURE : (error.message || "We couldn't save your card."));
+        } else if (setupIntent?.id) S.setupIntentId = setupIntent.id;
+        if (saved) { S.savedFor = S.setupIntentId; pending.set(S.setupIntentId); }
+      }
       btn.textContent = "Placing your order…";
-      const { ok, j } = await post("/api/shop/submit-order", { ...orderBody(), setupIntentId: S.setupIntentId });
-      if (!ok) { S.pay.busy = false; if (await sentBack(j)) return; return fail(j.error || "We couldn't file your order. Your card was not charged."); }
+      // Asked again when there is no answer, where the server files one order per card entry (a repeat gets the
+      // order already filed, never a second one).
+      const { ok, status, noAnswer, j } = await post("/api/shop/submit-order", { ...orderBody(), setupIntentId: S.setupIntentId }, S.repeatSafe ? 4 : 1, () => { btn.textContent = "Trying again…"; });
+      if (ok || (status >= 400 && status < 500)) pending.set(""); // answered: filed, or refused for a reason it gives
+      if (!ok) {
+        if (noAnswer && S.savedFor && S.savedFor === S.setupIntentId) return fail(CARD_SAVED_ORDER_NOT_SENT);
+        S.pay.busy = false; if (await sentBack(j)) return; return fail(j.error || "We couldn't file your order. Your card was not charged.");
+      }
+      S.savedFor = ""; freshCardAttempt(); // this attempt is done
       const tt = j.totals || {};
       gaPush("purchase", { transaction_id: String(j.orderNumber || ""), currency: "USD", value: r2((tt.items || 0) + (tt.addons || 0) - (tt.discount || 0)), tax: r2(tt.tax), shipping: r2(tt.delivery), ...(tt.promo?.code ? { coupon: tt.promo.code } : {}), items: gaItems() });
       S.done = { orderNumber: j.orderNumber, when: whenLine(), total: tt.total, quoteReference: j.quoteReference || "", clientCode: S.profile?.clientCode || "" };
@@ -793,7 +882,9 @@
       S.addSpec = add;
       S.lines = add.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 20).map((t) => { const m = t.match(/^(.*?)(?:\*(\d{1,2}))?$/); return { model: m[1].trim(), qty: Math.max(1, Math.min(10, Number(m[2] || 1))), addons: [] }; }).filter((l) => l.model);
     } else S.lines = [];
-    refresh();
+    // A card entry whose order this page never saw confirmed (12/4): ask about it before anything else, so a
+    // shopper whose order did reach us is told so, not shown the order as if it were still to place.
+    checkPending().catch(() => false).then((placed) => { if (!placed) refresh(); });
   })();
 })();
 </script>

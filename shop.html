@@ -1197,6 +1197,8 @@
   const ZIP_KEY = "wilsonShopZip";
   const PROMO_KEY = "wilsonShopPromo";
   const CART_KEY = "wilsonShopCart"; // the cart, kept in this tab (11/18) — see saveCart
+  const ATTEMPT_KEY = "wilsonShopCardAttempt"; // one attempt at checking out, kept in this tab (12/4) — see freshCardAttempt
+  const PENDING_KEY = "wilsonShopPendingOrder"; // a card entry whose order this page has not seen confirmed (12/4) — see checkPendingOrder
   const VIEW_KEY = "wilsonShopViews"; // where the shopper was on each visit, for Back (11/18) — see saveView
   const readPromo = () => { try { const p = JSON.parse(sessionStorage.getItem(PROMO_KEY) || "null"); return p && p.code ? p : null; } catch { return null; } };
 
@@ -1235,7 +1237,7 @@
     // one of the category deal chips or "".
     filter: { search: "", brand: "", selection: null, types: new Set(), deal: "", dealMax: null, dealMin: null, sort: "best" }, // dealMax: the ceiling the shopper slid to (null until they move the slider); dealMin: the floor from the lower dot (null: none)
     bestSellers: new Set(),
-    checkout: { open: false, stripe: null, elements: null, setupIntentId: "" },
+    checkout: { open: false, stripe: null, elements: null, setupIntentId: "", clientSecret: "", savedFor: "", repeatSafe: false }, // savedFor: the card entry Stripe has already confirmed (the card IS saved)
     pendingAddonItem: null,
     setupDue: [], // units added but not yet offered their setup (see showCart)
     detailTab: "features" // which side of an open tile shows: "features" or "specs" (kept as the shopper moves between tiles)
@@ -3955,7 +3957,129 @@
   }
 
   // ---------- Checkout ----------
+  // ---------- Asking our own server at checkout (12/4) ----------
+  // A phone that loses its connection for a moment gets no answer at all, and the browser's own words for that
+  // ("Load failed" on an iPhone, "Failed to fetch" in Chrome) mean nothing to a shopper; a client of the service
+  // department read "Load failed" as her card being declined. Requests that are safe to repeat are asked again
+  // quietly, and if there is still no answer the page says what happened in plain words.
+  const NO_ANSWER = "We couldn't reach Wilson just now. Your connection may have dropped for a moment. Nothing in your cart was lost. Please check your signal and try again.";
+  const CARD_SAVED_ORDER_NOT_SENT = "Your card is saved. It was not declined. We couldn't send your order because the connection dropped. Please check your signal and press Place order again.";
+  const CARD_UNSURE = "We couldn't reach the card service just now, so we can't tell yet whether your card was saved. Please check your signal and press Place order again. If it was saved we'll carry on from there, and you won't be asked for it twice.";
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // One request, asked up to `tries` times. Only "no answer" is asked again: the connection dropped, the request
+  // hung for 30 seconds, or something in between answered in our place (a host's error page during a restart, a
+  // Wi-Fi sign-in page). An answer of ours, good or bad, is final. Pass tries > 1 only where a repeat is safe.
+  async function askServer(url, options, tries = 1, onRetry) {
+    for (let attempt = 1; attempt <= tries; attempt += 1) {
+      if (attempt > 1) {
+        if (onRetry) onRetry(attempt);
+        await pause((attempt - 1) * 1500);
+      }
+      const stop = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = stop ? setTimeout(() => stop.abort(), 30000) : null;
+      try {
+        const res = await fetch(url, stop ? { ...(options || {}), signal: stop.signal } : options);
+        const data = await res.json();
+        return { ok: res.ok, status: res.status, data: data || {} };
+      } catch (err) {
+        // No answer we can read. Ask again if there are tries left.
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    const err = new Error(NO_ANSWER);
+    err.noAnswer = true;
+    throw err;
+  }
+
+  // One attempt at checking out: from the first time the card step opens until an order is placed. The server
+  // folds it into the key it gives Stripe, so a request repeated within the attempt (a dropped connection, a
+  // second press, the card step reopened, a reload of this tab) gets the same card entry back, and a later
+  // visit with the same cart gets a fresh one rather than a finished one Stripe would refuse.
+  let cardAttempt = "";
+  function freshCardAttempt() {
+    let id = "";
+    try {
+      const bytes = new Uint8Array(12);
+      window.crypto.getRandomValues(bytes);
+      id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    } catch {
+      id = (Date.now().toString(16) + Math.random().toString(16).slice(2) + "000000000000000000000000").slice(0, 24);
+    }
+    cardAttempt = id;
+    try { sessionStorage.setItem(ATTEMPT_KEY, id); } catch { /* private browsing: this page load only */ }
+  }
+  try { cardAttempt = sessionStorage.getItem(ATTEMPT_KEY) || ""; } catch { cardAttempt = ""; }
+  if (!/^[0-9a-f]{24}$/.test(cardAttempt)) freshCardAttempt();
+
+  // The card entry whose card is saved but whose order this page has not seen confirmed. Kept in this tab, so
+  // a reload can ask the server whether that order arrived (checkPendingOrder).
+  const pendingOrder = {
+    get() { try { return sessionStorage.getItem(PENDING_KEY) || ""; } catch { return ""; } },
+    set(id) { try { if (id) sessionStorage.setItem(PENDING_KEY, id); else sessionStorage.removeItem(PENDING_KEY); } catch { /* this page load only */ } }
+  };
+
+  // Has Stripe already confirmed this card entry? Asked of Stripe itself, so it is right even when our own
+  // server never heard. Any doubt, or no answer within 8 seconds, reads as no, and checkout carries on as before.
+  async function cardAlreadySaved() {
+    const c = state.checkout;
+    if (!c.stripe || !c.clientSecret || typeof c.stripe.retrieveSetupIntent !== "function") return false;
+    try {
+      const found = await Promise.race([c.stripe.retrieveSetupIntent(c.clientSecret), pause(8000).then(() => null)]);
+      return Boolean(found && found.setupIntent && found.setupIntent.status === "succeeded");
+    } catch {
+      return false;
+    }
+  }
+
+  // Did the order for a saved card reach us? Asked when the page opens, and before checkout starts again, so a
+  // shopper whose order is already in sees it, instead of a cart with her own items "no longer available".
+  // True when the order was found and the thank-you is showing.
+  async function checkPendingOrder() {
+    const cardEntry = pendingOrder.get();
+    if (!cardEntry || !state.token) return false;
+    let answer;
+    try {
+      answer = await askServer("/api/shop/order-placed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: state.token, setupIntentId: cardEntry })
+      }, 2);
+    } catch {
+      return false; // no answer: ask again next time
+    }
+    if (!answer.ok) { if (answer.status === 401) pendingOrder.set(""); return false; }
+    pendingOrder.set("");
+    if (!answer.data.placed) return false; // the card is saved but no order was filed: checkout carries on with it
+    freshCardAttempt();
+    const tt = answer.data.totals || {};
+    gaPush("purchase", {
+      transaction_id: String(answer.data.orderNumber || ""), currency: "USD",
+      value: r2((tt.items || 0) + (tt.addons || 0) - (tt.discount || 0)), tax: r2(tt.tax), shipping: r2(tt.delivery),
+      ...(tt.promo?.code ? { coupon: tt.promo.code } : {}), items: []
+    });
+    setPromo(null);
+    state.cart = { itemIds: [], addonLines: [], special: [] };
+    state.fulfillment = { method: "delivery", date: null };
+    state.checkout.open = false;
+    try { sessionStorage.removeItem(CART_KEY); } catch { /* nothing kept */ }
+    renderCartCount();
+    if ($("cartDrawer").classList.contains("show")) closeCart();
+    $("mainArea").style.display = "none";
+    $("doneOrderNo").textContent = answer.data.orderNumber;
+    if (state.clientCode) {
+      $("doneCodeVal").textContent = state.clientCode;
+      $("doneCode").style.display = "block";
+    }
+    $("doneCard").style.display = "block";
+    window.scrollTo({ top: 0 });
+    return true;
+  }
+
   async function startCheckout() {
+    // A card was saved here and the order's answer never came back: find out first whether that order is in.
+    if (pendingOrder.get() && await checkPendingOrder()) return;
     const quoteOnly = !state.cart.itemIds.length && state.cart.special.length > 0;
     // The ZIP comes first (11/19, the door gate came off): it decides what the cart may offer.
     if (state.delivery && !zipKnown()) {
@@ -4045,18 +4169,18 @@
     const errBox = $("checkoutError");
     try {
       if (!state.checkout.stripe) {
-        const [cfgRes] = await Promise.all([fetch("/api/config"), loadStripeJs()]);
-        const cfg = await cfgRes.json();
-        if (!cfgRes.ok) throw new Error(cfg.error || "Payment configuration unavailable.");
-        state.checkout.stripe = window.Stripe(cfg.publishableKey);
+        const [cfg] = await Promise.all([askServer("/api/config", undefined, 3), loadStripeJs()]);
+        if (!cfg.ok) throw new Error(cfg.data.error || "Payment configuration unavailable.");
+        state.checkout.stripe = window.Stripe(cfg.data.publishableKey);
       }
 
-      const res = await fetch("/api/shop/setup-intent", {
+      // Safe to repeat: within one attempt the same cart always gets the same card entry back.
+      const res = await askServer("/api/shop/setup-intent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: state.token, cart: cartPayload(), fulfillment: fulfillPayload(), promo: state.promo?.code || "" })
-      });
-      const data = await res.json();
+        body: JSON.stringify({ token: state.token, cart: cartPayload(), fulfillment: fulfillPayload(), promo: state.promo?.code || "", attemptId: cardAttempt })
+      }, 3);
+      const data = res.data;
       if (!res.ok && data.promoRejected) {
         // The code stopped working between the cart and here (limit hit,
         // expired...). Drop it, say why, and re-open checkout at the
@@ -4093,24 +4217,36 @@
       }
       state.checkout.setupIntentId = data.setupIntentId;
       state.checkout.billing = data.billing || null;
+      state.checkout.clientSecret = data.clientSecret || "";
+      state.checkout.savedFor = "";
+      state.checkout.repeatSafe = data.repeatSafe === true; // this server files one order per card entry, so the order may be asked again
 
-      state.checkout.elements = state.checkout.stripe.elements({
-        clientSecret: data.clientSecret,
-        appearance: { theme: "stripe", variables: { colorPrimary: "#21692c", borderRadius: "10px" } }
-      });
-      // Fields we already have from the shopper are suppressed and passed
-      // back verbatim at confirmSetup (Stripe requires every "never" field
-      // to be supplied there). No email on file → let Stripe collect it;
-      // no address on file (Customer Pickup guest) → the card form asks
-      // for the billing ZIP itself.
-      const hasEmail = Boolean(state.checkout.billing?.email);
-      const hasBillAddr = Boolean(state.checkout.billing?.address?.line1 && state.checkout.billing?.address?.postal_code);
-      const paymentElement = state.checkout.elements.create("payment", {
-        layout: "tabs",
-        fields: { billingDetails: { name: "never", email: hasEmail ? "never" : "auto", phone: "never", address: hasBillAddr ? "never" : "auto" } }
-      });
-      document.getElementById("payment-element").innerHTML = "";
-      paymentElement.mount("#payment-element");
+      if (await cardAlreadySaved()) {
+        // An earlier press saved the card and then lost its connection before the order went through. Stripe
+        // will not confirm one card entry twice, so there is no card to ask for: Place order sends the order.
+        state.checkout.savedFor = data.setupIntentId;
+        state.checkout.elements = null;
+        pendingOrder.set(data.setupIntentId);
+        document.getElementById("payment-element").innerHTML = '<div class="promo-notice" id="cardSavedNote" style="margin-bottom:0;">Your card was saved a moment ago and is securely on file, so there is nothing to enter again. Tick the box below and press Place order to send your order.</div>';
+      } else {
+        state.checkout.elements = state.checkout.stripe.elements({
+          clientSecret: data.clientSecret,
+          appearance: { theme: "stripe", variables: { colorPrimary: "#21692c", borderRadius: "10px" } }
+        });
+        // Fields we already have from the shopper are suppressed and passed
+        // back verbatim at confirmSetup (Stripe requires every "never" field
+        // to be supplied there). No email on file → let Stripe collect it;
+        // no address on file (Customer Pickup guest) → the card form asks
+        // for the billing ZIP itself.
+        const hasEmail = Boolean(state.checkout.billing?.email);
+        const hasBillAddr = Boolean(state.checkout.billing?.address?.line1 && state.checkout.billing?.address?.postal_code);
+        const paymentElement = state.checkout.elements.create("payment", {
+          layout: "tabs",
+          fields: { billingDetails: { name: "never", email: hasEmail ? "never" : "auto", phone: "never", address: hasBillAddr ? "never" : "auto" } }
+        });
+        document.getElementById("payment-element").innerHTML = "";
+        paymentElement.mount("#payment-element");
+      }
 
       const placeBtn = $("placeOrderBtn");
       const consent = $("consentBox");
@@ -4219,33 +4355,66 @@
         };
       }
       if (b.email) billingDetails.email = b.email; // collected by the element otherwise
-      const { error, setupIntent } = await state.checkout.stripe.confirmSetup({
-        elements: state.checkout.elements,
-        confirmParams: {
-          payment_method_data: {
-            billing_details: billingDetails
-          }
-        },
-        redirect: "if_required"
-      });
-      if (error) throw new Error(error.message || "Unable to save your card.");
-      if (setupIntent?.id) state.checkout.setupIntentId = setupIntent.id;
+      // Once Stripe has confirmed this card entry the card is saved, and a second press only has the order left
+      // to send. Stripe will not confirm one card entry twice.
+      if (!state.checkout.savedFor || state.checkout.savedFor !== state.checkout.setupIntentId) {
+        let confirmed;
+        try {
+          confirmed = await state.checkout.stripe.confirmSetup({
+            elements: state.checkout.elements,
+            confirmParams: {
+              payment_method_data: {
+                billing_details: billingDetails
+              }
+            },
+            redirect: "if_required"
+          });
+        } catch (stripeErr) {
+          confirmed = { error: { noAnswer: true } }; // Stripe's own script got no answer; the card may or may not be saved
+        }
+        const error = confirmed && confirmed.error;
+        const setupIntent = confirmed && confirmed.setupIntent;
+        let saved = Boolean(setupIntent && setupIntent.status === "succeeded");
+        if (error) {
+          // If this card entry is already confirmed, an earlier press saved the card: carry on from there.
+          // (A decline or a mistyped card is Stripe saying it is not saved.)
+          const cardRefused = error.type === "card_error" || error.type === "validation_error";
+          saved = !cardRefused && (Boolean(error.setup_intent && error.setup_intent.status === "succeeded") || await cardAlreadySaved());
+          if (!saved) throw new Error(error.noAnswer ? CARD_UNSURE : (error.message || "Unable to save your card."));
+        } else if (setupIntent?.id) {
+          state.checkout.setupIntentId = setupIntent.id;
+        }
+        if (saved) {
+          state.checkout.savedFor = state.checkout.setupIntentId;
+          pendingOrder.set(state.checkout.setupIntentId);
+        }
+      }
 
       btn.textContent = "Filing order…";
-      const res = await fetch("/api/shop/submit-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token: state.token,
-          setupIntentId: state.checkout.setupIntentId,
-          cart: cartPayload(),
-          fulfillment: fulfillPayload(),
-          promo: state.promo?.code || "",
-          handoff: state.handoffToken || "",
-          special: specialPayload()
-        })
-      });
-      const data = await res.json();
+      let res;
+      try {
+        // Asked again when there is no answer, where the server files one order per card entry (a repeat gets
+        // the order already filed, never a second one).
+        res = await askServer("/api/shop/submit-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            token: state.token,
+            setupIntentId: state.checkout.setupIntentId,
+            cart: cartPayload(),
+            fulfillment: fulfillPayload(),
+            promo: state.promo?.code || "",
+            handoff: state.handoffToken || "",
+            special: specialPayload()
+          })
+        }, state.checkout.repeatSafe ? 4 : 1, () => { btn.textContent = "Trying again…"; });
+      } catch (sendErr) {
+        if (sendErr.noAnswer && state.checkout.savedFor && state.checkout.savedFor === state.checkout.setupIntentId) throw new Error(CARD_SAVED_ORDER_NOT_SENT);
+        throw sendErr;
+      }
+      const data = res.data;
+      if (res.ok || (res.status >= 400 && res.status < 500)) pendingOrder.set(""); // answered: filed, or refused for a reason it gives
+      if (res.ok) { state.checkout.savedFor = ""; freshCardAttempt(); } // this attempt is done
       if (!res.ok && data.promoRejected) {
         // Last redemption went to someone else between the card step and
         // filing. Drop the code and restart checkout at the regular price
@@ -4318,7 +4487,9 @@
   // No gate at the door (11/19): the shop opens straight away. The catalog
   // carries what the server makes of this tab's ZIP, if it has one.
   renderZipStrip();
-  loadCatalog();
+  // A card entry whose order this page never saw confirmed (12/4): ask about it before anything else, so a
+  // shopper whose order did reach us sees it, not a cart with her own items taken out as "no longer available".
+  checkPendingOrder().catch(() => false).then(() => loadCatalog());
 })();
 </script>
 </body>

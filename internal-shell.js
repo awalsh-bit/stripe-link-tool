@@ -206,6 +206,14 @@
           <path d="M12 15V6" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
           <path d="M16 15v-3" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
         </svg>
+      `,
+      gift: `
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M5 11.5h14V19a1 1 0 01-1 1H6a1 1 0 01-1-1v-7.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+          <path d="M3.5 7.5h17v4h-17z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+          <path d="M12 7.5V20" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          <path d="M12 7.5C10.4 3.6 7 3.4 7 5.6c0 1.4 2 1.9 5 1.9zM12 7.5c1.6-3.9 5-4.1 5-1.9 0 1.4-2 1.9-5 1.9z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path>
+        </svg>
       `
     };
 
@@ -262,6 +270,13 @@
         href: "dashboard.html",
         title: "Home",
         icon: "home"
+      },
+      // Raffle Prizes (12/4): the server lists this page for everyone only while a raffle is open
+      // (an executive always has it), so the link comes and goes on its own.
+      {
+        href: "raffle.html",
+        title: "Raffle Prizes",
+        icon: "gift"
       },
       {
         title: "Payments",

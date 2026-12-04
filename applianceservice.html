@@ -220,6 +220,12 @@
       color: var(--error-text);
     }
 
+    .status.info {
+      display: block;
+      background: #eef2f6;
+      color: #33475b;
+    }
+
     .payment-shell {
       margin-top: 24px;
       border: 1px solid var(--border);
@@ -659,6 +665,33 @@ I have read and agree to the <a href="terms.html" target="_blank" rel="noopener 
     let elements;
     let setupIntentId = "";
     let existingServiceCardId = "";
+    let clientSecret = "";
+    // The card entry Stripe has already confirmed, which means the card IS
+    // saved. Stripe will not confirm one card entry twice, so once this is set
+    // the page sends the request without asking Stripe again (12/4).
+    let savedCardIntentId = "";
+    let savedOnEarlierTry = false;
+
+    // One attempt at saving a card: this form, from opening until the request
+    // is sent or the form is started over. The server folds it into the key it
+    // gives Stripe, so a request repeated within the attempt (a dropped
+    // connection, a second press, a reload of this tab) gets the same card
+    // entry back, and a later visit gets a fresh one. Kept for the tab only.
+    let attemptId = "";
+    function freshAttempt() {
+      let id = "";
+      try {
+        const bytes = new Uint8Array(12);
+        window.crypto.getRandomValues(bytes);
+        id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      } catch (e) {
+        id = (Date.now().toString(16) + Math.random().toString(16).slice(2) + "000000000000000000000000").slice(0, 24);
+      }
+      attemptId = id;
+      try { window.sessionStorage.setItem("wilsonCardAttempt", id); } catch (e) { /* private browsing: this page load only */ }
+    }
+    try { attemptId = window.sessionStorage.getItem("wilsonCardAttempt") || ""; } catch (e) { attemptId = ""; }
+    if (!/^[0-9a-f]{24}$/.test(attemptId)) freshAttempt();
 
     const applianceTypes = [
       "Refrigerator (Free Standing)","Refrigerator (Built-in)","Washer","Dryer","Dishwasher","Range","Microwave","Cooktop","Icemaker","Ventilation","HVAC","Other"
@@ -844,6 +877,14 @@ fillBillingStates();
     function showStatus(type, message) {
       statusBox.className = `status ${type}`;
       statusBox.textContent = message;
+      // The box sits above the card entry, so on a phone a problem with Save
+      // can land off the top of the screen. Bring it into view.
+      if (type === "error") {
+        try {
+          const box = statusBox.getBoundingClientRect();
+          if (box.top < 0 || box.bottom > window.innerHeight) statusBox.scrollIntoView({ block: "center" });
+        } catch (e) { /* older browser: leave the page where it is */ }
+      }
     }
 
     function clearStatus() {
@@ -864,7 +905,7 @@ fillBillingStates();
     // This replaced a banner shown BELOW the still-live form — clients were
     // tapping the (reset) submit button again and reading its validation
     // error as "my request didn't go through".
-    function showSubmittedView(payload, requestId, journeyUrl) {
+    function showSubmittedView(payload, requestId, journeyUrl, cardFromEarlierTry) {
       const track = document.getElementById("resultTrack");
       if (track) { track.style.display = journeyUrl ? "" : "none"; if (journeyUrl) document.getElementById("resultTrackLink").href = journeyUrl; }
       // Warranty submissions never touched a card — the "securely saves a
@@ -882,7 +923,8 @@ fillBillingStates();
           payload?.customerName ? ` for ${payload.customerName}` : "",
           ".",
           contactWord ? ` We'll reach out by ${contactWord} to schedule.` : "",
-          requestId ? ` Reference ${String(requestId).replace(/^svc_/, "SR-")}.` : ""
+          requestId ? ` Reference ${String(requestId).replace(/^svc_/, "SR-")}.` : "",
+          cardFromEarlierTry ? " Your card was already saved on your earlier try, so there was nothing more to enter." : ""
         ].join("");
       }
       form.classList.add("submitted");
@@ -897,6 +939,11 @@ fillBillingStates();
       paymentShell.classList.remove("show");
       setupIntentId = "";
       existingServiceCardId = "";
+      clientSecret = "";
+      savedCardIntentId = "";
+      savedOnEarlierTry = false;
+      saveCardBtn.textContent = "Save card on file";
+      freshAttempt();
 
       if (elements) {
         document.getElementById("payment-element").innerHTML = "";
@@ -965,6 +1012,9 @@ function syncPaymentRequirement() {
   if (purchasedRecently) {
     paymentShell.classList.remove("show");
     setupIntentId = "";
+    clientSecret = "";
+    savedCardIntentId = "";
+    savedOnEarlierTry = false;
     if (elements) {
       document.getElementById("payment-element").innerHTML = "";
       elements = null;
@@ -1215,11 +1265,67 @@ function syncPaymentRequirement() {
       return null;
     }
 
+    // ---- Talking to our own server ---------------------------------------
+    // A phone that loses its connection for a moment gets no answer at all,
+    // and the browser's own words for that mean nothing to a client: Safari
+    // says "Load failed", Chrome "Failed to fetch". On 12/4 a client whose
+    // card had gone through read "Load failed" as her card being declined.
+    // So the requests that are safe to repeat are asked again quietly, and if
+    // there is still no answer the page says what happened in plain words.
+    const NO_ANSWER = "We couldn't reach Wilson just now. Your connection may have dropped for a moment. Nothing you entered was lost. Please check your signal and try again.";
+    const CARD_SAVED_NOT_SENT = "Your card is saved. It was not declined. We couldn't send the rest of your request because the connection dropped. Please check your signal and try again.";
+    const CARD_UNSURE = "We couldn't reach the card service just now, so we can't tell yet whether your card was saved. Please check your signal and try again. If it was saved we'll carry on from there, and you won't be asked for it twice.";
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const reconnecting = () => showStatus("info", "Your connection dropped for a moment. Trying again...");
+
+    // One request to our server, asked up to `tries` times. Only "no answer"
+    // is asked again: the connection dropped, the request hung for 30 seconds,
+    // or something in between answered in our place (a host's error page
+    // during a restart, a Wi-Fi sign-in page). An answer of ours, good or bad,
+    // is final. Pass tries > 1 only for a request that is safe to repeat.
+    async function askServer(url, options, tries = 1, onRetry) {
+      for (let attempt = 1; attempt <= tries; attempt += 1) {
+        if (attempt > 1) {
+          if (onRetry) onRetry(attempt);
+          await wait((attempt - 1) * 1500);
+        }
+        const stop = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = stop ? setTimeout(() => stop.abort(), 30000) : null;
+        try {
+          const res = await fetch(url, stop ? { ...(options || {}), signal: stop.signal } : options);
+          const data = await res.json();
+          return { ok: res.ok, status: res.status, data: data || {} };
+        } catch (err) {
+          // No answer we can read. Ask again if there are tries left.
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+      const err = new Error(NO_ANSWER);
+      err.noAnswer = true;
+      throw err;
+    }
+
     async function loadStripe() {
-      const res = await fetch("/api/config");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Unable to load Stripe configuration.");
+      if (typeof Stripe !== "function") {
+        throw new Error("Secure card entry did not load on this device. Please check your signal, reload this page and try again.");
+      }
+      const { ok, data } = await askServer("/api/config", undefined, 3, reconnecting);
+      if (!ok) throw new Error(data.error || "Unable to load Stripe configuration.");
       stripe = Stripe(data.publishableKey);
+    }
+
+    // Has Stripe already confirmed this card entry? Asked of Stripe itself, so
+    // it is right even when our own record never heard. Any doubt, or no
+    // answer within 8 seconds, reads as no, and the page carries on as before.
+    async function cardAlreadySaved() {
+      if (!stripe || !clientSecret || typeof stripe.retrieveSetupIntent !== "function") return false;
+      try {
+        const found = await Promise.race([stripe.retrieveSetupIntent(clientSecret), wait(8000).then(() => null)]);
+        return Boolean(found && found.setupIntent && found.setupIntent.status === "succeeded");
+      } catch (err) {
+        return false;
+      }
     }
 
     async function createSetupIntent() {
@@ -1236,16 +1342,17 @@ function syncPaymentRequirement() {
 
      
 
-      const res = await fetch("/api/service/setup-intent", {
+      // Safe to repeat: the same details always get the same Stripe card
+      // entry back, never a second one.
+      const { ok, data } = await askServer("/api/service/setup-intent", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
         },
-        body: JSON.stringify(payload)
-      });
+        body: JSON.stringify({ ...payload, attemptId })
+      }, 3, reconnecting);
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Unable to create secure card entry session.");
+      if (!ok) throw new Error(data.error || "Unable to create secure card entry session.");
       return data;
     }
 
@@ -1311,7 +1418,11 @@ function goToScheduleStep(submitted) {
 }
 
 async function submitRequestRecord(payload) {
-  const res = await fetch("/api/service/submit-request", {
+  // Safe to repeat only when the server can tell it is the same request: it
+  // matches on the card entry, or on the request this link was sent for. A
+  // brand-new request with no card has neither, and a repeat would file it twice.
+  const repeatable = Boolean(setupIntentId || payload.existingServiceCardId);
+  const { ok, data } = await askServer("/api/service/submit-request", {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
@@ -1320,11 +1431,37 @@ async function submitRequestRecord(payload) {
       serviceRequest: payload,
       setupIntentId: setupIntentId || ""
     })
-  });
+  }, repeatable ? 4 : 1, reconnecting);
 
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Unable to submit service request.");
+  if (!ok) throw new Error(data.error || "Unable to submit service request.");
   return data;
+}
+
+// The card is saved at Stripe; this sends the request and puts the card on it.
+// Both steps are safe to repeat, so a dropped connection here is asked again,
+// and if it still fails the client is told the truth: the card is saved, and
+// only the sending is left.
+async function finishSavedCard(payload) {
+  try {
+    const submitted = await submitRequestRecord(payload);
+
+    const result = await askServer(`/api/service/setup-intent-result/${encodeURIComponent(setupIntentId)}`, undefined, 4, reconnecting);
+
+    if (!result.ok) {
+      throw new Error(result.data.error || "Card was saved, but the saved card details could not be finalized.");
+    }
+
+    const cardFromEarlierTry = savedOnEarlierTry;
+    freshAttempt();   // this attempt is done; a later visit in this tab starts a new one
+    if (goToScheduleStep(submitted)) return;
+    resetServiceForm();
+    showSubmittedView(payload, submitted?.requestId, submitted?.journeyUrl, cardFromEarlierTry);
+  } catch (err) {
+    if (err.noAnswer && savedCardIntentId && savedCardIntentId === setupIntentId) {
+      throw new Error(CARD_SAVED_NOT_SENT);
+    }
+    throw err;
+  }
 }
 
     function setRadioValue(name, value) {
@@ -1426,17 +1563,18 @@ async function submitRequestRecord(payload) {
       clearStatus();
 
       try {
-        const res = await fetch(`/api/service/prefill/${encodeURIComponent(token)}`);
-        const data = await res.json();
+        const { ok, data } = await askServer(`/api/service/prefill/${encodeURIComponent(token)}`, undefined, 3);
 
-        if (!res.ok) {
+        if (!ok) {
           throw new Error(data.error || "Unable to load your secure card request.");
         }
 
         fillRequestForm(data.serviceRequest || {});
         showStatus("success", "Your earlier request has been loaded. Please complete secure card entry below to continue.");
       } catch (err) {
-        showStatus("error", err.message || "Unable to load your secure card request.");
+        showStatus("error", err.noAnswer
+          ? "We couldn't load your request just now. Your connection may have dropped for a moment. Please check your signal and reload this page."
+          : (err.message || "Unable to load your secure card request."));
       }
     }
 
@@ -1506,6 +1644,19 @@ beginBtn.addEventListener("click", async () => {
 
     const data = await createSetupIntent();
     setupIntentId = data.setupIntentId;
+    clientSecret = data.clientSecret;
+
+    // The same details always get the same Stripe card entry back (that is
+    // what stops duplicates). So when an earlier try saved the card and then
+    // lost its connection before telling us, this one is already confirmed.
+    // Finish the request with it rather than ask for a card Stripe would refuse.
+    if (await cardAlreadySaved()) {
+      savedCardIntentId = setupIntentId;
+      savedOnEarlierTry = true;
+      await finishSavedCard(payload);
+      return;
+    }
+
     await mountPaymentElement(data.clientSecret, payload);
     paymentShell.classList.add("show");
     showStatus("success", "Secure card entry is ready below.");
@@ -1559,60 +1710,70 @@ form.addEventListener("submit", async (event) => {
   saveCardBtn.textContent = "Saving...";
 
   try {
-    const billing = payload.billingAddress;
-    const nameOnCard = payload.nameOnCard || payload.customerName;
+    // Once Stripe has confirmed this card entry the card is saved, and a
+    // second press only has the sending left to do.
+    if (!savedCardIntentId || savedCardIntentId !== setupIntentId) {
+      const billing = payload.billingAddress;
+      const nameOnCard = payload.nameOnCard || payload.customerName;
 
-    const { error, setupIntent } = await stripe.confirmSetup({
-      elements,
-      confirmParams: {
-        payment_method_data: {
-          billing_details: {
-            name: nameOnCard,
-            // Only fields the element was told we'd supply ("never") may be
-            // passed; "auto" fields are Stripe's to collect. A "never" field
-            // the client blanked after mounting falls back to what it held
-            // at mount time, so confirmSetup never sees an empty value.
-            ...(billingFieldModes.email === "never" ? { email: payload.customerEmail || mountedBilling.email } : {}),
-            ...(billingFieldModes.phone === "never" ? { phone: payload.customerPhone || mountedBilling.phone } : {}),
-            address: {
-              line1: billing.line1,
-              line2: billing.line2,
-              city: billing.city,
-              state: billing.state,
-              postal_code: billing.zip,
-              country: "US"
+      let confirmed;
+      try {
+        confirmed = await stripe.confirmSetup({
+          elements,
+          confirmParams: {
+            payment_method_data: {
+              billing_details: {
+                name: nameOnCard,
+                // Only fields the element was told we'd supply ("never") may be
+                // passed; "auto" fields are Stripe's to collect. A "never" field
+                // the client blanked after mounting falls back to what it held
+                // at mount time, so confirmSetup never sees an empty value.
+                ...(billingFieldModes.email === "never" ? { email: payload.customerEmail || mountedBilling.email } : {}),
+                ...(billingFieldModes.phone === "never" ? { phone: payload.customerPhone || mountedBilling.phone } : {}),
+                address: {
+                  line1: billing.line1,
+                  line2: billing.line2,
+                  city: billing.city,
+                  state: billing.state,
+                  postal_code: billing.zip,
+                  country: "US"
+                }
+              }
             }
-          }
+          },
+          redirect: "if_required"
+        });
+      } catch (stripeErr) {
+        // Stripe's own script got no answer. The card may or may not be saved.
+        confirmed = { error: { noAnswer: true } };
+      }
+
+      const error = confirmed && confirmed.error;
+      const setupIntent = confirmed && confirmed.setupIntent;
+      let saved = Boolean(setupIntent && setupIntent.status === "succeeded");
+
+      if (error) {
+        // Stripe will not confirm one card entry twice. If this one is already
+        // confirmed, an earlier press saved the card: carry on from there.
+        // (A decline or a mistyped card is Stripe saying it is not saved.)
+        const cardRefused = error.type === "card_error" || error.type === "validation_error";
+        saved = !cardRefused && (Boolean(error.setup_intent && error.setup_intent.status === "succeeded") || await cardAlreadySaved());
+        if (!saved) {
+          throw new Error(error.noAnswer ? CARD_UNSURE : (error.message || "Unable to save card."));
         }
-      },
-      redirect: "if_required"
-    });
+      } else if (setupIntent && setupIntent.id) {
+        setupIntentId = setupIntent.id;
+      }
 
-    if (error) {
-      throw new Error(error.message || "Unable to save card.");
+      if (saved) savedCardIntentId = setupIntentId;
     }
 
-    if (setupIntent && setupIntent.id) {
-      setupIntentId = setupIntent.id;
-    }
-
-    const submitted = await submitRequestRecord(payload);
-
-    const resultRes = await fetch(`/api/service/setup-intent-result/${encodeURIComponent(setupIntentId)}`);
-    const resultData = await resultRes.json();
-
-    if (!resultRes.ok) {
-      throw new Error(resultData.error || "Card was saved, but the saved card details could not be finalized.");
-    }
-
-    if (goToScheduleStep(submitted)) return;
-    resetServiceForm();
-    showSubmittedView(payload, submitted?.requestId, submitted?.journeyUrl);
+    await finishSavedCard(payload);
   } catch (err) {
     showStatus("error", err.message || "Unable to save card.");
   } finally {
     saveCardBtn.disabled = false;
-    saveCardBtn.textContent = "Save card on file";
+    saveCardBtn.textContent = savedCardIntentId && savedCardIntentId === setupIntentId ? "Finish sending my request" : "Save card on file";
   }
 });
 

@@ -496,6 +496,7 @@ import {
 } from "./lib/quote-followup-postgres.js";
 import { createWebsiteQuoteRequest, getWebsiteQuoteRequest, listWebsiteQuoteRequests, setWebsiteQuoteClaim, WEBSITE_QUOTE_REASONS } from "./lib/website-quotes-postgres.js";
 import { parseCommissionGrid } from "./lib/commission-report.js";
+import { getRaffle, saveRaffle, saveRafflePhoto, getRafflePhoto, RAFFLE_LIMITS } from "./lib/raffle-postgres.js";
 import {
   getBonusRules,
   saveBonusRules,
@@ -715,6 +716,15 @@ const app = express();
 app.use(compression({ threshold: 1024 }));
 app.set("trust proxy", true);
 
+// Set once Render has told this server to stop (see "Stopping", at the foot of
+// the file). Every answer sent from then on asks the other end to close its
+// connection afterwards, so the next request goes to the new server.
+let serverStopping = false;
+app.use((req, res, next) => {
+  if (serverStopping) res.setHeader("Connection", "close");
+  next();
+});
+
 // Real client address (security audit 10/24). With `trust proxy: true`
 // Express reports the LEFT-most X-Forwarded-For entry — the one the client
 // itself can write — so a bot could pick a fresh "IP" per request and walk
@@ -928,6 +938,7 @@ const SHOP_PUBLIC_API_PREFIXES = [
   "/api/shop/offers",
   "/api/shop/setup-intent",
   "/api/shop/submit-order",
+  "/api/shop/order-placed",
   "/api/shop/setup-intent-result/"
 ];
 
@@ -1004,6 +1015,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/uniform-orders.html",
   "/party-planning.html",
   "/important-dates.html",
+  "/raffle.html", // Raffle Prizes (12/4): the prizes and the rules, for every employee, through the night it closes
   "/employee-profiles.html",
   "/employee-counseling.html",
   "/org-chart.html",
@@ -1121,7 +1133,8 @@ const EVERYONE_PAGE_PATHS = new Set([
   "/signature-builder.html",
   "/receipts.html",
   "/time-off.html", // ask for time off, see who's out (Andrew 11/15)
-  "/work-schedules.html" // your schedule; your reports' if you supervise anyone (Andrew 11/16)
+  "/work-schedules.html", // your schedule; your reports' if you supervise anyone (Andrew 11/16)
+  "/raffle.html" // the raffle's prizes and rules (Andrew 12/4); in the menu only while a raffle is open (pagesWithRaffle)
 ]);
 
 // Executive-only pages: reachable only with is_executive, never grantable.
@@ -1288,6 +1301,7 @@ const PAGE_LABELS = {
   "/uniform-orders.html": "Uniform Ordering",
   "/party-planning.html": "Christmas Party Planning",
   "/important-dates.html": "Important Dates",
+  "/raffle.html": "Raffle Prizes",
   "/employee-profiles.html": "Employee Profiles",
   "/employee-counseling.html": "Counseling Records",
   "/org-chart.html": "Org Chart",
@@ -2587,7 +2601,7 @@ app.get("/api/auth/session", async (req, res) => {
   return res.json({
     user: req.authUser,
     avatar,
-    grantedPages: getEffectivePagesForUser(req.authUser),
+    grantedPages: await pagesWithRaffle(getEffectivePagesForUser(req.authUser), req.authUser),
     canManageUsers: isExecutiveUser(req.authUser),
     legacyLoginEnabled: false, // shared login removed 2026-10-24
     availableAccessGroups: ACCESS_GROUPS,
@@ -2614,6 +2628,140 @@ app.get("/api/auth/session", async (req, res) => {
       ? (req.authUser.preferences?.theme || "green")
       : "green"
   });
+});
+
+// ---------------------------------------------------------------------------
+// Raffle Prizes (Andrew 12/4): one page every signed-in employee can open,
+// showing the prizes and the rules through midnight (Central) at the end of
+// the day it is set to stay open through. An executive sets the title, the
+// rules, that day and the prizes with their pictures on the page itself.
+// Nobody enters here: employees enter with their tickets at the event.
+//   - Until a raffle is set up, and once it has closed, the page is out of
+//     the menu for everyone but an executive, and anyone who opens it by its
+//     address is told so in a sentence (never the prizes).
+// lib/raffle-postgres.js holds the one row and the pictures.
+// ---------------------------------------------------------------------------
+const RAFFLE_PAGE = "/raffle.html";
+const RAFFLE_DEFAULT_RULES = "Employees may enter using their casino tickets.\nOnly employees may win.\nMust be present to win.";
+const RAFFLE_CACHE_MS = 15 * 1000;
+let raffleCache = { at: 0, value: null };
+async function currentRaffle({ fresh = false } = {}) {
+  if (!fresh && raffleCache.at && Date.now() - raffleCache.at < RAFFLE_CACHE_MS) return raffleCache.value;
+  const value = await getRaffle();
+  raffleCache = { at: Date.now(), value };
+  return value;
+}
+// The moment a clock reading in the shop's time zone happens, whatever daylight time is doing.
+function appZoneOffsetMs(instant) {
+  const p = {};
+  for (const part of new Intl.DateTimeFormat("en-US", { timeZone: APP_TIMEZONE, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(instant))) {
+    if (part.type !== "literal") p[part.type] = Number(part.value);
+  }
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(instant / 1000) * 1000;
+}
+function appWallTime(dateStr, hour = 0, minute = 0) {
+  const [y, m, d] = String(dateStr).split("-").map(Number);
+  const wall = Date.UTC(y, m - 1, d, hour, minute);
+  const first = wall - appZoneOffsetMs(wall);
+  return new Date(wall - appZoneOffsetMs(first));
+}
+const raffleToday = () => new Date().toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE });
+const raffleDayAfter = (dateStr) => new Date(Date.parse(`${dateStr}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+// "Through midnight" on a day is the first moment of the next one.
+const raffleClosesAt = (throughDate) => appWallTime(raffleDayAfter(throughDate), 0, 0);
+const raffleIsSetUp = (raffle) => Boolean(raffle && raffle.throughDate && (raffle.title || raffle.prizes.length));
+const raffleIsOpen = (raffle, now = Date.now()) => raffleIsSetUp(raffle) && now < raffleClosesAt(raffle.throughDate).getTime();
+const raffleThroughLabel = (throughDate) => (throughDate === raffleToday()
+  ? "tonight"
+  : `on ${new Date(`${throughDate}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" })}`);
+
+// The menu follows the raffle: the page is on it for everyone while a raffle is open, and for an executive always.
+async function pagesWithRaffle(pages, user) {
+  if (!Array.isArray(pages) || !pages.includes(RAFFLE_PAGE) || isExecutiveUser(user)) return pages;
+  let open = false;
+  try { open = raffleIsOpen(await currentRaffle()); } catch (err) { console.error("Raffle state unavailable:", err.message); }
+  return open ? pages : pages.filter((page) => page !== RAFFLE_PAGE);
+}
+
+// What one person may see of the raffle. The prizes and the rules go only to an open raffle's viewers and to an executive.
+function rafflePayload(raffle, user) {
+  const canEdit = isExecutiveUser(user);
+  const setUp = raffleIsSetUp(raffle), open = raffleIsOpen(raffle);
+  const out = { canEdit, setUp, open, today: raffleToday() };
+  if (canEdit) out.limits = RAFFLE_LIMITS;
+  if (!setUp) return canEdit ? { ...out, draft: { title: "", rules: RAFFLE_DEFAULT_RULES, throughDate: raffleToday(), prizes: [] } } : out;
+  out.title = raffle.title;
+  out.throughDate = raffle.throughDate;
+  out.throughLabel = raffleThroughLabel(raffle.throughDate);
+  out.closesAt = raffleClosesAt(raffle.throughDate).toISOString();
+  if (open || canEdit) {
+    out.rules = raffle.rules;
+    out.prizes = raffle.prizes.map((p) => ({ id: p.id, name: p.name, note: p.note, photoId: p.photoId, photo: p.photoId ? `/api/raffle/photo/${p.photoId}` : "" }));
+  }
+  if (canEdit) { out.updatedBy = raffle.updatedBy; out.updatedAt = raffle.updatedAt; }
+  return out;
+}
+
+app.get("/api/raffle", requirePagePermission(RAFFLE_PAGE), async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    return res.json(rafflePayload(await currentRaffle(), req.authUser));
+  } catch (err) {
+    console.error("Raffle page load failed:", err.message);
+    return res.status(500).json({ error: "We couldn't load the raffle just now. Please try again." });
+  }
+});
+
+// Executive: save the whole page (title, rules, the day it is open through, the prizes in order).
+app.post("/api/raffle", requireExecutiveApi, async (req, res) => {
+  try {
+    const b = req.body && typeof req.body === "object" ? req.body : {};
+    const throughDate = String(b.throughDate || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(throughDate) && throughDate < raffleToday()) {
+      return res.status(400).json({ error: "That day has already passed. Pick today or a later day." });
+    }
+    const saved = await saveRaffle({ title: b.title, rules: b.rules, throughDate, prizes: b.prizes }, { byName: req.authUser?.displayName || req.authUser?.email || "" });
+    raffleCache = { at: Date.now(), value: saved };
+    recordAudit({
+      ip: req.ip, actorUserId: req.authUser?.id || null, action: "raffle_page_saved", targetUserId: null,
+      detail: { title: saved.title, throughDate: saved.throughDate, prizes: saved.prizes.length, pictures: saved.prizes.filter((p) => p.photoId).length }
+    }).catch(() => {});
+    return res.json(rafflePayload(saved, req.authUser));
+  } catch (err) {
+    return res.status(400).json({ error: err.message || "We couldn't save the raffle page." });
+  }
+});
+
+// Executive: one prize picture. The page shrinks it first; what comes back is the id the prize is saved with.
+const rafflePhotoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+app.post("/api/raffle/photo", requireExecutiveApi, rafflePhotoUpload.single("photo"), async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file || !file.buffer?.length) return res.status(400).json({ error: "Choose a picture." });
+    if (!isSafeImageMime(file.mimetype)) return res.status(400).json({ error: "Pictures only, please (JPEG or PNG)." });
+    const saved = await saveRafflePhoto({ contentType: file.mimetype, bytes: file.buffer, byName: req.authUser?.displayName || req.authUser?.email || "" });
+    return res.json({ ok: true, photoId: saved.id, photo: `/api/raffle/photo/${saved.id}` });
+  } catch (err) {
+    console.error("Raffle picture upload failed:", err.message);
+    return res.status(500).json({ error: "We couldn't save that picture. Please try again." });
+  }
+});
+
+// A prize picture: to anyone signed in while the raffle that shows it is open, and to an executive at any time.
+app.get("/api/raffle/photo/:id", requirePagePermission(RAFFLE_PAGE), async (req, res) => {
+  try {
+    if (!isExecutiveUser(req.authUser)) {
+      const raffle = await currentRaffle();
+      if (!raffleIsOpen(raffle) || !raffle.prizes.some((p) => p.photoId === req.params.id)) return res.status(404).end();
+    }
+    const photo = await getRafflePhoto(req.params.id);
+    if (!photo) return res.status(404).end();
+    sendStoredBlobHeaders(res, photo.contentType, "image/jpeg");
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    return res.end(photo.bytes);
+  } catch {
+    return res.status(404).end();
+  }
 });
 
 // Save the signed-in user's color scheme. Legacy shared logins have no
@@ -10042,6 +10190,13 @@ app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
       if (!h) return res.status(404).json({ expired: true, error: "That cart link has expired. Please pick the items again on wilsonappliance.com." });
       if (h.orderNumber) return res.json({ ok: true, placed: true, orderNumber: h.orderNumber, lines: [], view: [] });
       lines = shopCheckoutLines(h.items); source = h.source; handoffZip = h.zip;
+    } else if (handoff) {
+      // Once the page has loaded it sends its own lines, so the check above is passed over on a reload in the same
+      // tab. A cart that has since become an order (the card was saved and the order filed, but the answer never
+      // reached the phone) is said to be placed here too (12/4). Before, the page showed the cart again and a
+      // second order could be taken for it.
+      const h = await getShopHandoff(handoff).catch(() => null);
+      if (h?.orderNumber) return res.json({ ok: true, placed: true, orderNumber: h.orderNumber, lines: [], view: [] });
     }
     if (!lines.length) return res.json({ ok: true, empty: true, lines: [], view: [] });
 
@@ -12188,14 +12343,23 @@ app.post("/api/shop/setup-intent", rateLimit("shop-setup-intent", 30, 60 * 60 * 
         estimated_total: String(priced.totals.total)
       }
     };
+    // One attempt at checking out, as the page counts it (12/4; the service request form does the same): it goes
+    // into the key Stripe is given, not into what Stripe stores. A request repeated within an attempt gets the same
+    // card entry back; a later visit with the same cart gets a new one. Before, the same shopper and cart got the
+    // same card entry for a day, finished or not, and Stripe will not confirm a finished one again. A page that
+    // sends no attempt (an old copy still open) behaves as it did.
+    const cardAttempt = String(req.body?.attemptId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
     const setupIntent = await stripe.setupIntents.create(setupIntentConfig, {
-      idempotencyKey: createStripeIdempotencyKeyFromPayload("shop-setup-intent", setupIntentConfig)
+      idempotencyKey: createStripeIdempotencyKeyFromPayload("shop-setup-intent", cardAttempt ? { ...setupIntentConfig, card_attempt: cardAttempt } : setupIntentConfig)
     });
 
     return res.json({
       clientSecret: setupIntent.client_secret,
       setupIntentId: setupIntent.id,
       customerId: customer.id,
+      // One card entry files one order here (see shopFiledOrderAnswer), so the page may ask for the order again
+      // when an answer does not reach it. A page talking to an older server never sees this and asks once.
+      repeatSafe: true,
       pricing: { totals: priced.totals, delivery: priced.delivery },
       // The payment element suppresses billing-detail collection for what
       // the shopper already gave us, so the client must hand these back to
@@ -14463,14 +14627,72 @@ app.post("/api/subzero/inquiry", rateLimit("subzero-inquiry", 10, 60 * 60 * 1000
 // PUBLIC: finish checkout after the card is saved client-side. Verifies the
 // SetupIntent actually succeeded, re-prices the cart, web-locks the units on
 // the hit list, and files the order for the sales team.
+// One card entry files one order (12/4). The page asks again when an answer does not reach it (a dropped
+// connection, a restart), and a shopper presses Place order twice. Before, a repeat was priced as a new order:
+// with the units already held by the first one it answered "claimed by another buyer", and where more units were
+// in stock, or the cart was special-order only, it filed a second order.
+//   - shopOrderTurn: requests for the same card entry take turns, so a repeat that arrives while the first is
+//     still being filed waits for it and then finds its order.
+//   - shopFiledOrderAnswer: the order this card entry already filed, as the answer the first request gave. It is
+//     built from the stored order with the office-only parts left out (the promo's ePASS code and line split).
+const shopOrderQueue = new Map();
+async function shopOrderTurn(key) {
+  const ahead = shopOrderQueue.get(key) || Promise.resolve();
+  let release;
+  const mine = new Promise((resolve) => { release = resolve; });
+  const tail = ahead.then(() => mine);
+  shopOrderQueue.set(key, tail);
+  await ahead;
+  return () => { release(); if (shopOrderQueue.get(key) === tail) shopOrderQueue.delete(key); };
+}
+const SHOPPER_TOTALS_KEYS = ["items", "addons", "delivery", "discount", "fulfillment", "deliveryDate", "deliverySchedule", "taxRate", "tax", "total", "note"];
+async function shopFiledOrderAnswer(setupIntentId, shopper) {
+  if (!/^seti_/.test(String(setupIntentId || "")) || !shopper?.id) return null;
+  const order = await getShopOrderBySetupIntent(setupIntentId);
+  if (!order || order.shopperId !== shopper.id || order.status === "canceled") return null;
+  const stored = order.totals && typeof order.totals === "object" ? order.totals : {};
+  const totals = {};
+  for (const key of SHOPPER_TOTALS_KEYS) if (stored[key] !== undefined) totals[key] = stored[key];
+  if (stored.promo?.code) totals.promo = { code: stored.promo.code, description: stored.promo.description, kind: stored.promo.kind, value: stored.promo.value };
+  // The quote request filed with the order carries the order's number as its reference.
+  let quoteReference = "";
+  try { quoteReference = (await listWebsiteQuoteRequests({ limit: 200 })).find((q) => q.ref === order.orderNumber)?.token || ""; } catch { quoteReference = ""; }
+  return { success: true, orderNumber: order.orderNumber, totals, quoteReference, alreadyFiled: true };
+}
+
+// PUBLIC: "did the order for this card entry reach you?" (12/4). A page that saved a card and then lost its
+// connection asks when it is opened again, so the shopper sees her order rather than a cart with her items
+// "no longer available". Her own order only: the shopper's token must match the order's shopper.
+//   POST /api/shop/order-placed { token, setupIntentId } -> { placed: false } | { placed: true, orderNumber, totals, quoteReference }
+app.post("/api/shop/order-placed", rateLimit("shop-order-placed", 60, 60 * 60 * 1000), async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    const shopper = await getShopperByToken(req.body?.token);
+    if (!shopper) return res.status(401).json({ error: "Please add your contact details to check out." });
+    const filed = await shopFiledOrderAnswer(String(req.body?.setupIntentId || "").trim(), shopper);
+    return res.json(filed ? { placed: true, ...filed } : { placed: false });
+  } catch (err) {
+    console.error("Shop order look-up failed:", err.message);
+    return res.status(500).json({ error: "We couldn't check on your order just now." });
+  }
+});
+
 app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 1000), async (req, res) => {
+  let release = () => {};
   try {
     const shopper = await getShopperByToken(req.body?.token);
     if (!shopper) return res.status(401).json({ error: "Please add your contact details to check out." });
+
+    const setupIntentId = String(req.body?.setupIntentId || "").trim();
+    if (/^seti_/.test(setupIntentId)) {
+      release = await shopOrderTurn(setupIntentId);
+      const filed = await shopFiledOrderAnswer(setupIntentId, shopper);
+      if (filed) return res.json(filed);
+    }
+
     const blocked = shopCheckoutBlock(shopper, req.body?.fulfillment);
     if (blocked) return res.status(blocked.status).json(blocked.body);
 
-    const setupIntentId = String(req.body?.setupIntentId || "").trim();
     if (!/^seti_/.test(setupIntentId)) return res.status(400).json({ error: "Missing card setup reference." });
 
     const setupIntent = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
@@ -14614,6 +14836,8 @@ app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 
   } catch (err) {
     console.error("Shop order submit failed:", err.message);
     return res.status(500).json({ error: "Unable to file your order. Your card was not charged." });
+  } finally {
+    release();
   }
 });
 
@@ -19971,8 +20195,23 @@ app.post("/api/service/setup-intent", rateLimit("service-setup-intent", 30, 60 *
       }
     };
 
+    // One attempt at saving a card, as the page counts it (12/4): from opening
+    // the form until the request is sent or the form is started over. It goes
+    // into the key Stripe is given, not into what Stripe stores. A request
+    // repeated within an attempt (a dropped connection, a second press) still
+    // gets the same card entry back, which is what stops duplicates. A later
+    // visit, or a link the office sends again for a different card, gets a new
+    // one. Before, the same details got the same entry back for a day, and if
+    // that entry was already finished Stripe refused to confirm it again, so
+    // the client could not save a card at all. A page that sends no attempt
+    // (an old copy still open on a phone) behaves as it did.
+    const cardAttempt = String(req.body.attemptId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+
     const setupIntent = await stripe.setupIntents.create(setupIntentConfig, {
-      idempotencyKey: createStripeIdempotencyKeyFromPayload("service-setup-intent", setupIntentConfig)
+      idempotencyKey: createStripeIdempotencyKeyFromPayload(
+        "service-setup-intent",
+        cardAttempt ? { ...setupIntentConfig, card_attempt: cardAttempt } : setupIntentConfig
+      )
     });
 
     res.json({
@@ -30513,7 +30752,41 @@ process.on("uncaughtException", (err) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Running on port ${PORT}`);
 });
+
+// ---------------------------------------------------------------------------
+// Stopping (12/4). Render sends SIGTERM at every deploy and restart, then
+// waits 30 seconds before it kills the process. Node's own answer to SIGTERM
+// is to die at once, so whoever was mid-request got no answer: a client saving
+// a card saw the browser's "Load failed". Now the server takes no new
+// connections, finishes the requests it has, and then stops. The new server
+// is already taking the traffic by then. STOP_WAIT_MS (25 seconds unless set)
+// is the longest it waits for a request that will not finish.
+// ---------------------------------------------------------------------------
+const STOP_WAIT_MS = Math.max(1000, Math.min(120000, Number(process.env.STOP_WAIT_MS) || 25000));
+function stopGracefully(signal) {
+  if (serverStopping) return;
+  serverStopping = true;
+  const started = Date.now();
+  console.log(`${signal}: taking no new connections, finishing the requests in flight.`);
+  server.close(() => {
+    console.log(`Stopped cleanly after ${Date.now() - started} ms.`);
+    // every answer has gone out; a moment more for what follows an answer (the audit line, a notice to the office)
+    setTimeout(() => process.exit(0), 1500);
+  });
+  // A connection resting between requests would hold the server open; close each one as it comes to rest.
+  const closeResting = () => { try { server.closeIdleConnections?.(); } catch { /* older Node: the limit below still applies */ } };
+  closeResting();
+  const sweep = setInterval(closeResting, 250);
+  setTimeout(() => {
+    clearInterval(sweep);
+    console.error(`Stopping after ${STOP_WAIT_MS} ms with requests still unfinished.`);
+    try { server.closeAllConnections?.(); } catch { /* nothing more to do */ }
+    process.exit(0);
+  }, STOP_WAIT_MS);
+}
+process.on("SIGTERM", () => stopGracefully("SIGTERM"));
+process.on("SIGINT", () => stopGracefully("SIGINT"));
 

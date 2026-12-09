@@ -457,7 +457,8 @@ import {
   podiumInboxBaseUrl,
   addConversationNote as podiumAddConversationNote,
   sendPodiumTemplateText,
-  listMessageTemplates
+  listMessageTemplates,
+  newContactName as podiumNewContactName
 } from "./lib/podium.js";
 import {
   createCardConfirm,
@@ -468,6 +469,10 @@ import {
   listPodiumAutomations,
   upsertPodiumAutomation,
   resolveAutomationTemplate,
+  resolveAutomation,
+  cleanTestPhones,
+  claimPodiumTextOnce,
+  releasePodiumTextClaim,
   claimPodiumPaymentNoteOnce,
   claimPodiumPaymentTextOnce,
   releasePodiumPaymentTextClaim
@@ -12336,12 +12341,12 @@ app.post("/api/shop/setup-intent", rateLimit("shop-setup-intent", 30, 60 * 60 * 
       customer: customer.id,
       payment_method_types: ["card"],
       usage: "off_session",
-      metadata: {
+      metadata: stripeMetadata({
         source: "online_shop",
         shop_shopper_id: shopper.id,
-        items: itemSummary,
+        items: itemSummary, // cut to what Stripe will take (12/7); the order itself keeps every line
         estimated_total: String(priced.totals.total)
-      }
+      })
     };
     // One attempt at checking out, as the page counts it (12/4; the service request form does the same): it goes
     // into the key Stripe is given, not into what Stripe stores. A request repeated within an attempt gets the same
@@ -13797,8 +13802,121 @@ const TEXT_AUTOMATION_TRIGGERS = [
     description: "Fires when a payment link is paid (card immediately, ACH when it clears). Sends at most one text per link, ever — webhook retries and manual syncs can't double-text.",
     vars: ["first_name", "name", "amount", "order"],
     sampleVars: { first_name: "Taylor", name: "Taylor Client", amount: "$1,234.56", order: "S012345" }
+  },
+  {
+    // Andrew 12/7: "I'd like to test text customers getting a confirmation text
+    // via Podium on successful completion of the form." Off until an executive
+    // picks a template and enables it (standing rule: no surprise automated
+    // customer contact). testList: the trigger has an "Only text these numbers"
+    // box, so it can be tried on the real form with a staff phone before any
+    // client gets it. See sendRequestReceivedText and
+    // docs/service/request-received-text.md.
+    key: "service_request_received",
+    label: "Appliance service request received",
+    description: "Fires when a client who chose Text as their contact method completes the appliance service request form. One text per request, ever. Nothing is sent until a template is chosen and this is enabled.",
+    vars: ["first_name", "name", "reference", "appliance"],
+    sampleVars: { first_name: "Taylor", name: "Taylor Client", reference: "SR-1796660529273", appliance: "Sub-Zero Refrigerator (Built-in)" },
+    testList: true
+  },
+  {
+    // The HVAC service request form files through the same door; Andrew 12/7
+    // chose its own trigger, template and switch.
+    key: "hvac_request_received",
+    label: "HVAC service request received",
+    description: "Fires when a client who chose Text as their contact method completes the HVAC service request form. One text per request, ever. Nothing is sent until a template is chosen and this is enabled.",
+    vars: ["first_name", "name", "reference"],
+    sampleVars: { first_name: "Taylor", name: "Taylor Client", reference: "SR-1796660529273" },
+    testList: true
   }
 ];
+
+// ---------------------------------------------------------------------------
+// The confirmation text for a completed service request form (Andrew 12/7).
+// Called, without being waited for, each time /api/service/submit-request
+// files or re-files a request. It sends only when ALL of these hold:
+//   - the client chose Text as their contact method;
+//   - the phone box holds exactly one ten-digit number (a box with two numbers
+//     or a note in it is not guessed at);
+//   - the trigger for that form (appliance or HVAC) is enabled with a template;
+//   - while the trigger's "Only text these numbers" box has numbers in it, the
+//     phone is one of them (that is how it is tested before clients get it);
+//   - Podium is connected;
+//   - this request has not been texted before (one text per request, ever: a
+//     second press, a repeat, or a card added later by link sends nothing).
+// It goes to the phone in the form's main contact fields, the person who chose
+// Text. A failure is logged and never reaches the client or the request.
+//
+// The form is public, so what a stranger types must not become a text from
+// Wilson's number:
+//   - a name is cut down to letters, spaces, apostrophes and hyphens, and the
+//     appliance to those plus digits, brackets and "&". No dots, slashes or
+//     colons survive, so nothing typed can arrive as a link;
+//   - one phone gets at most three of these texts in a day, and Agility sends
+//     at most forty in an hour in all. Past that the request is still filed
+//     and the text is skipped and logged. (Counted in memory: a restart
+//     starts the count again.)
+// ---------------------------------------------------------------------------
+const requestReference = (id) => String(id || "").replace(/^svc_/, "SR-");
+const textSafeName = (value, max = 40) => String(value ?? "").normalize("NFKC").replace(/[^\p{L}\p{M}'’ \-]/gu, " ").replace(/(?<!\p{L})-+|-+(?!\p{L})/gu, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
+const textSafeWords = (value, max = 80) => String(value ?? "").normalize("NFKC").replace(/[^\p{L}\p{M}\p{N}'’ \-()&]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max).trim();
+function requestApplianceWords(row) {
+  const units = (Array.isArray(row?.units) ? row.units : []).map((u) => textSafeWords([u?.brand, u?.applianceType].map((x) => String(x || "").trim()).filter(Boolean).join(" "), 60)).filter(Boolean);
+  return (units.length > 2 ? `${units[0]}, ${units[1]} and more` : units.join(" and ")) || "appliance";
+}
+const REQUEST_TEXT_PER_PHONE_PER_DAY = 3, REQUEST_TEXT_PER_HOUR = 40;
+const requestTextLog = []; // { at, phone } for the texts sent, newest last
+function requestTextAllowed(phone, now = Date.now()) {
+  while (requestTextLog.length && now - requestTextLog[0].at > 24 * 60 * 60 * 1000) requestTextLog.shift();
+  if (requestTextLog.filter((x) => x.phone === phone).length >= REQUEST_TEXT_PER_PHONE_PER_DAY) return "this phone has had three of these texts today";
+  if (requestTextLog.filter((x) => now - x.at < 60 * 60 * 1000).length >= REQUEST_TEXT_PER_HOUR) return "forty of these texts have gone out in the last hour";
+  return "";
+}
+async function sendRequestReceivedText(row, req) {
+  const trigger = row?.requestType === "hvac" ? "hvac_request_received" : "service_request_received";
+  let claimed = false;
+  const note = (action, detail) => recordAudit({ ip: req?.ip || "", actorUserId: null, action, targetUserId: null, detail: { serviceCardId: row?.id || "", trigger, ...detail } }).catch(() => {});
+  try {
+    if (!row?.id || String(row.contactMethod || "") !== "Text") return { sent: false, why: "not_text" };
+    const digits = String(row.customerPhone || "").replace(/\D/g, "");
+    const phone = digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+    if (phone.length !== 10) return { sent: false, why: "phone_not_one_number" };
+    const automation = await resolveAutomation(trigger);
+    if (!automation) return { sent: false, why: "off" };
+    const testing = automation.testPhones.length > 0;
+    if (testing && !automation.testPhones.includes(phone)) return { sent: false, why: "not_on_test_list" };
+    if (!podiumOAuthConfigured() || !(await podiumConnected())) return { sent: false, why: "podium_not_connected" };
+    const held = requestTextAllowed(phone);
+    if (held) { console.error("Request-received text held back:", held); note("service_request_text_failed", { reason: `held back: ${held}` }); return { sent: false, why: "held_back" }; }
+    claimed = await claimPodiumTextOnce(trigger, row.id);
+    if (!claimed) return { sent: false, why: "already_texted" };
+    requestTextLog.push({ at: Date.now(), phone });
+    const name = textSafeName(row.customerName, 80);
+    const first = textSafeName(row.firstName, 30) || name.split(" ")[0] || "there";
+    const result = await sendPodiumTemplateText({
+      phone,
+      templateTitle: automation.templateTitle,
+      vars: { first_name: first, name: name || "there", reference: requestReference(row.id), appliance: requestApplianceWords(row) },
+      // the form's own words, if the chosen template has been renamed or removed in Podium
+      fallbackBody: `Wilson AC & Appliance: thank you, ${first}. Your service request has been received and we will follow up with the next available date for a technician visit. Questions? Call 512-894-0907.`,
+      contactName: await podiumNewContactName(phone, name),
+      senderName: "Wilson Agility (automatic)",
+      openInbox: true
+    });
+    if (!result.ok) {
+      await releasePodiumTextClaim(trigger, row.id); claimed = false;
+      console.error("Request-received text skipped:", result.error);
+      note("service_request_text_failed", { reason: result.error });
+      return { sent: false, why: result.error };
+    }
+    note("service_request_text_sent", { template: result.usedTemplate || "built-in words", testing });
+    return { sent: true };
+  } catch (err) {
+    if (claimed) await releasePodiumTextClaim(trigger, row.id);
+    console.error("Request-received text failed:", err.message);
+    note("service_request_text_failed", { reason: String(err.message || "").slice(0, 160) });
+    return { sent: false, why: "error" };
+  }
+}
 
 app.get("/api/podium/automations", requireExecutiveApi, async (req, res) => {
   try {
@@ -13807,6 +13925,7 @@ app.get("/api/podium/automations", requireExecutiveApi, async (req, res) => {
       const row = saved.find((r) => r.triggerKey === t.key);
       return {
         key: t.key, label: t.label, description: t.description, vars: t.vars,
+        testList: t.testList === true, testPhones: t.testList ? (row?.testPhones || []) : [],
         templateTitle: row?.templateTitle || "",
         enabled: row?.enabled === true,
         envFallback: t.key === "payment_received" ? PODIUM_TEMPLATE_PAYMENT_RECEIVED : "",
@@ -13826,15 +13945,24 @@ app.get("/api/podium/automations", requireExecutiveApi, async (req, res) => {
 app.post("/api/podium/automations", requireExecutiveApi, async (req, res) => {
   try {
     const key = String(req.body?.triggerKey || "");
-    if (!TEXT_AUTOMATION_TRIGGERS.some((t) => t.key === key)) return res.status(400).json({ error: "Unknown trigger." });
+    const trigger = TEXT_AUTOMATION_TRIGGERS.find((t) => t.key === key);
+    if (!trigger) return res.status(400).json({ error: "Unknown trigger." });
     const enabled = req.body?.enabled === true;
     const templateTitle = String(req.body?.templateTitle || "").trim();
     if (enabled && !templateTitle) return res.status(400).json({ error: "Pick a template before enabling." });
-    const row = await upsertPodiumAutomation({ triggerKey: key, templateTitle, enabled, byEmail: req.authUser?.email || "" });
+    // "Only text these numbers" (12/7), for the triggers that have the box. A page that does not send the list
+    // (an old copy still open) leaves it as it is, so a test can never turn into everyone by accident.
+    let testPhones;
+    if (trigger.testList && req.body?.testPhones !== undefined) {
+      const list = cleanTestPhones(req.body.testPhones);
+      if (list.bad.length) return res.status(400).json({ error: `"${list.bad[0]}" isn't a 10-digit phone number. Separate numbers with commas.` });
+      testPhones = list.phones;
+    }
+    const row = await upsertPodiumAutomation({ triggerKey: key, templateTitle, enabled, byEmail: req.authUser?.email || "", testPhones });
     recordAudit({
       ip: req.ip, actorUserId: req.authUser?.id || null,
       action: "text_automation_updated", targetUserId: null,
-      detail: { trigger: key, template: templateTitle, enabled }
+      detail: { trigger: key, template: templateTitle, enabled, ...(trigger.testList ? { onlyTheseNumbers: row.testPhones.length } : {}) }
     }).catch(() => {});
     return res.json({ ok: true, automation: row });
   } catch (err) {
@@ -20088,6 +20216,53 @@ app.get("/api/config", (req, res) => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// What Stripe will take (12/7). Stripe refuses a whole request when one value
+// in it is too long: a metadata value over 500 characters, a customer's phone
+// over 20, a name over 256 (docs.stripe.com/metadata, /api/customers/create).
+// A client who wrote more than 500 characters about her refrigerator, or put
+// two numbers in the phone box, was stopped at the card step with Stripe's own
+// message on her screen and no card boxes. Stripe's copy of these words is only
+// a label on the card entry. The request itself keeps every word, so the copy
+// is cut to fit and nothing is lost.
+//   - Measured in bytes, the stricter way to count, so an apostrophe or accent
+//     from a phone keyboard can never tip a value over.
+// ---------------------------------------------------------------------------
+function stripeText(value, max = 500) {
+  const text = String(value ?? "");
+  if (Buffer.byteLength(text, "utf8") <= max) return text;
+  let out = "", used = 0;
+  for (const ch of text) {
+    const size = Buffer.byteLength(ch, "utf8");
+    if (used + size > max - 3) break; // room for the "…" that marks the cut
+    out += ch;
+    used += size;
+  }
+  return `${out.trimEnd()}…`;
+}
+function stripeMetadata(values) {
+  const out = {};
+  for (const [key, value] of Object.entries(values || {})) out[key] = stripeText(value, 500);
+  return out;
+}
+// A phone box holding more than a number ("512-555-0199 or cell 512-555-0142"): Stripe gets the first number.
+function stripePhone(value) {
+  const text = String(value ?? "").trim();
+  if (text.length <= 20) return text;
+  const digits = text.replace(/\D/g, "");
+  const ten = digits.length >= 11 && digits[0] === "1" ? digits.slice(1, 11) : digits.slice(0, 10);
+  return ten.length === 10 ? `${ten.slice(0, 3)}-${ten.slice(3, 6)}-${ten.slice(6)}` : text.slice(0, 20);
+}
+// What a client is told when the card step cannot be opened. Stripe's own words are for the log.
+function cardStepClientMessage(err) {
+  if (String(err?.param || "") === "email") return "That email address doesn't look right. Please check it and try again.";
+  return "We couldn't open secure card entry just now. Nothing you entered was lost. Please try again in a moment. If it keeps happening, call 512-894-0907 and we'll take your request by phone.";
+}
+function logCardStepFailure(where, err) {
+  const said = String(err?.message || "").split("Invalid value:")[0].slice(0, 160);
+  console.error(`${where} card step failed:`, err?.type || err?.name || "", err?.code || "", err?.param || "", said);
+}
+
 app.post("/api/service/setup-intent", rateLimit("service-setup-intent", 30, 60 * 60 * 1000), async (req, res) => {
   try {
     const {
@@ -20130,9 +20305,9 @@ app.post("/api/service/setup-intent", rateLimit("service-setup-intent", 30, 60 *
         : (serviceAddress?.state || undefined);
 
     const serviceCustomerConfig = {
-      name: customerName,
+      name: stripeText(customerName, 256),
       email: customerEmail || undefined,
-      phone: customerPhone || undefined,
+      phone: stripePhone(customerPhone) || undefined,
       address: serviceAddress
         ? {
             line1: serviceAddress.line1 || undefined,
@@ -20143,7 +20318,7 @@ app.post("/api/service/setup-intent", rateLimit("service-setup-intent", 30, 60 *
             country: "US"
           }
         : undefined,
-      metadata: {
+      metadata: stripeMetadata({
         existing_service_card_id: existingServiceCardId || "",
         gate_code: gateCode || "",
         contact_method: contactMethod || "",
@@ -20155,7 +20330,7 @@ app.post("/api/service/setup-intent", rateLimit("service-setup-intent", 30, 60 *
         service_address_state: serviceAddress?.state || "",
         service_address_zip: serviceAddress?.zip || "",
         problem_description: problemDescription || ""
-      }
+      })
     };
 
     const customer = await stripe.customers.create(serviceCustomerConfig, {
@@ -20166,7 +20341,7 @@ app.post("/api/service/setup-intent", rateLimit("service-setup-intent", 30, 60 *
       customer: customer.id,
       payment_method_types: ["card"],
       usage: "off_session",
-      metadata: {
+      metadata: stripeMetadata({
         customer_name: customerName || "",
         customer_email: customerEmail || "",
         customer_phone: customerPhone || "",
@@ -20192,7 +20367,7 @@ app.post("/api/service/setup-intent", rateLimit("service-setup-intent", 30, 60 *
         model_2: units?.[1]?.model || "",
         serial_2: units?.[1]?.serial || "",
         problem_description_2: units?.[1]?.problemDescription || ""
-      }
+      })
     };
 
     // One attempt at saving a card, as the page counts it (12/4): from opening
@@ -20220,9 +20395,8 @@ app.post("/api/service/setup-intent", rateLimit("service-setup-intent", 30, 60 *
       customerId: customer.id
     });
   } catch (err) {
-    res.status(400).json({
-      error: err.message || "Unable to create setup intent."
-    });
+    logCardStepFailure("Service", err);
+    res.status(400).json({ error: cardStepClientMessage(err) });
   }
 });
 
@@ -24878,6 +25052,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
         upsertRequestJob(serviceCards[existingByIdIndex]).catch((err) => console.error("Request → board failed:", err.message));
 
         auditServiceSubmit("service_request_resubmitted", serviceCards[existingByIdIndex]);
+        sendRequestReceivedText(serviceCards[existingByIdIndex], req); // one text per request, ever; not waited for
 
         return res.json({
           success: true,
@@ -24935,6 +25110,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
         upsertRequestJob(serviceCards[existingByIdIndex]).catch((err) => console.error("Request → board failed:", err.message));
 
         auditServiceSubmit("service_request_resubmitted", serviceCards[existingByIdIndex]);
+        sendRequestReceivedText(serviceCards[existingByIdIndex], req); // one text per request, ever; not waited for
 
         return res.json({
           success: true,
@@ -24998,6 +25174,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
     await writeServiceCards(serviceCards);
 
     auditServiceSubmit("service_request_submitted", serviceCards[0]);
+    sendRequestReceivedText(serviceCards[0], req); // the client's confirmation text, when that is switched on; not waited for
 
     res.json({
       success: true,

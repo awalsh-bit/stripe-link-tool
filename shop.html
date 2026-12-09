@@ -4077,7 +4077,49 @@
     return true;
   }
 
+  // ---- Stripe's card boxes: did they load? (12/7) ----
+  // The card number, date and code boxes are Stripe's, loaded after the card step opens. Until they finish they
+  // are grey shapes that take no typing. On a weak signal, or with something on the device blocking Stripe, they
+  // can stay that way, and this page said nothing (a service client met exactly that on 12/7). Now a note appears
+  // above them if they are not ready in twelve seconds, and if Stripe reports that they failed they are taken away
+  // and the page says so. Both have a Try again button, which asks for the same card entry, never a second one.
+  // The timer never blocks or removes a working card box: it only shows the note.
+  let cardBoxWatch = 0, cardBoxTimer = null;
+  const CARD_BOX_SLOW = "The card boxes are taking longer than usual to load. If you can't type in them, your signal may be weak, or something on this device may be blocking the card service. Nothing in your cart was lost.";
+  const CARD_BOX_FAILED = "The card boxes didn't load. Your signal may be weak, or something on this device may be blocking the card service. Nothing in your cart was lost. If it keeps happening, call 512-894-0907 or text us and we'll help you from there.";
+  function dropCardBoxWatch() { cardBoxWatch += 1; clearTimeout(cardBoxTimer); document.getElementById("cardBoxNote")?.remove(); }
+  function cardBoxNote(message, retry) {
+    document.getElementById("cardBoxNote")?.remove();
+    const host = document.getElementById("payment-element");
+    if (!message || !host) return;
+    const note = document.createElement("div");
+    note.id = "cardBoxNote"; note.className = "promo-notice"; note.setAttribute("role", "status");
+    note.innerHTML = `<div>${esc(message)}</div><button type="button" class="btn ghost" id="cardBoxRetry" style="margin-top:9px; padding:8px 14px; font-size:14px;">Try again</button>`;
+    host.parentNode.insertBefore(note, host);
+    document.getElementById("cardBoxRetry").addEventListener("click", () => { dropCardBoxWatch(); retry(); });
+  }
+  function watchCardBox(element, retry) {
+    dropCardBoxWatch();
+    const mine = cardBoxWatch; let settled = false;
+    const current = () => mine === cardBoxWatch && document.getElementById("payment-element");
+    if (typeof element.on === "function") {
+      element.on("ready", () => { if (!current()) return; settled = true; clearTimeout(cardBoxTimer); cardBoxNote(""); });
+      element.on("loaderror", () => {
+        if (!current()) return;
+        settled = true; clearTimeout(cardBoxTimer);
+        document.getElementById("payment-element").innerHTML = "";
+        // With no card boxes there is nothing to save a card with: Place order waits for Try again.
+        const place = document.getElementById("placeOrderBtn"), consent = document.getElementById("consentBox");
+        if (place) place.disabled = true;
+        if (consent) { consent.checked = false; consent.disabled = true; }
+        cardBoxNote(CARD_BOX_FAILED, retry);
+      });
+    }
+    cardBoxTimer = setTimeout(() => { if (current() && !settled) cardBoxNote(CARD_BOX_SLOW, retry); }, 12000);
+  }
+
   async function startCheckout() {
+    dropCardBoxWatch(); // a card step opened earlier is being replaced
     // A card was saved here and the order's answer never came back: find out first whether that order is in.
     if (pendingOrder.get() && await checkPendingOrder()) return;
     const quoteOnly = !state.cart.itemIds.length && state.cart.special.length > 0;
@@ -4245,6 +4287,7 @@
           fields: { billingDetails: { name: "never", email: hasEmail ? "never" : "auto", phone: "never", address: hasBillAddr ? "never" : "auto" } }
         });
         document.getElementById("payment-element").innerHTML = "";
+        watchCardBox(paymentElement, startCheckout);
         paymentElement.mount("#payment-element");
       }
 

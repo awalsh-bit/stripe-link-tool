@@ -1,4 +1,4 @@
-# The card step on the shop and the checkout: dropped connections (12/4)
+# The card step on the shop and the checkout: dropped connections (12/4), card boxes that do not load (12/7)
 
 This is the shop's side of what was found on the service request form the same day
 (`docs/service/card-on-file.md`). Both the Express shop (`shop.html`) and the standalone checkout
@@ -55,6 +55,30 @@ All of it was reproduced on a local copy with a stand-in for Stripe before anyth
 - **Each attempt gets its own card entry** at Stripe (the page counts an attempt from the first time the card
   step opens until an order is placed).
 
+## When the card boxes do not load (12/7)
+
+The card number, date and code boxes are Stripe's, loaded into the page after the card step opens. Until they
+finish they are grey shapes that take no typing. On a weak signal, or with something on the shopper's device
+blocking Stripe, they can stay that way, and both pages said nothing. A service client met exactly this on the
+service request form on 12/7 (`docs/service/card-on-file.md`); the shop and the checkout had the same gap.
+
+Both pages now listen to Stripe:
+
+- **Not ready after twelve seconds:** a note appears right above the boxes saying what is probably wrong (signal,
+  or something blocking the card service) and that nothing in the cart was lost, with **Try again**. The boxes
+  are left alone, and the note goes away by itself if they do finish.
+- **Stripe reports that they could not load:** the dead boxes are taken away, Place order waits, and the note says
+  so, with **Try again** and the phone number (512-894-0907).
+- **Try again** asks for the same card entry, never a second one. On the checkout the tick in the authorization
+  box is kept.
+
+The timer never blocks or removes a working card box. If Stripe never reported "ready", the worst that happens
+is the note above boxes that work.
+
+The server also cuts the cart's item list to the 500 characters Stripe will take before copying it onto the card
+entry as a label (about eighteen units fill that). Before, a cart that large would have been refused at the card
+step with Stripe's own message. The order itself keeps every line.
+
 ## For the office
 
 Nothing changes in Online Shop Orders. An order that a shopper's phone never saw confirmed is an ordinary order:
@@ -104,12 +128,21 @@ saved card with no order means her order never arrived; she can place it again, 
 - The suites that were already there, against the changed files: checkout 80 and 57, order records 49 and 41,
   outlet 34 and 32, closeouts 34 and 28, and the service request card step 49. All pass.
 
+- 12/7, card boxes that are slow, late, never load, or fail to load, on both pages (38 checks, phone and desk
+  sizes): nothing is said while they load normally; the note appears at twelve seconds and goes when they load;
+  a failure removes the boxes and holds Place order; Try again reuses the one card entry and the order goes
+  through once; closing the cart or going back to edit the order while they load leaves nothing behind. The
+  12/4 checks still pass (29 server, 31 shop, 29 checkout).
+
 ## Not checked
 
 - Real Stripe. The stand-in follows Stripe's documentation: a repeated key gets the first answer back, and a card
   entry that has succeeded is not confirmed again. Every new step falls back to the old behaviour if Stripe
   answers differently. **Place one real order on each page after this is live.**
 - Safari itself. The tests run in Chromium.
+- Stripe's real card boxes. They cannot be loaded here, so "ready" and "could not load" are taken from Stripe's
+  documentation of the Payment Element (`ready`, `loaderror`). **When placing the real order above, confirm no
+  note appears over the card boxes.**
 - Two servers at once. One order per card entry is kept in order within one running server, and by the look-up of
   the filed order. Render runs one; for the moment of a deploy when two overlap, a repeat only follows a request
   that got no answer, and the stopping server now answers what it has in flight (`docs/server-stopping.md`).

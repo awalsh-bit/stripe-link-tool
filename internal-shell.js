@@ -965,11 +965,13 @@
   window.openPageFeedback = openFeedbackModal;
 
   // "Transition to Podium Conversation" — any page that shows a customer
-  // phone can render <button data-podium-phone="512…">. Tap → the Podium
-  // inbox opens in a new tab already searched for that number (Podium has no
-  // per-thread deep link; see lib/podium.js), and the Podium app claims the
-  // link on a phone. The tab is opened synchronously in the tap so mobile
-  // popup rules don't swallow it.
+  // phone can render <button data-podium-phone="512…">. Tap → Podium opens in
+  // a new tab on that client's conversation (12/7: Podium now publishes a
+  // link that opens a conversation; see lib/podium.js). When the conversation
+  // can't be found it is the contact's profile, and failing that the inbox
+  // searched for the number. The Podium app claims the link on a phone. The
+  // tab is opened synchronously in the tap so mobile popup rules don't
+  // swallow it.
   async function openPodiumConversation(phone, button) {
     const digits = String(phone || "").replace(/\D/g, "").slice(-10);
     const label = button ? button.textContent : "";
@@ -992,7 +994,8 @@
         return;
       }
       if (win) win.location = url; else window.location.href = url;
-      if (data.kind === "contact") say(`Opening ${data.contactName || "the contact"} in Podium — the conversation is one tap away`);
+      if (data.kind === "conversation") say(data.contactName ? `Opening ${data.contactName}'s conversation in Podium` : "Opening the conversation in Podium");
+      else if (data.kind === "contact") say(`Opening ${data.contactName || "the contact"} in Podium — the conversation is one tap away`);
       else if (data.needsReconnect) say("Reconnect Podium (Text Automations) to jump to contacts — opening the inbox" + (copied ? ", number copied" : ""));
       else if (data.found === false) say("Not a Podium contact yet — opening the inbox" + (copied ? ", number copied" : ""));
       else say(copied ? "Opening the Podium inbox (number copied)" : label);

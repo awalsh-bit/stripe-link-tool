@@ -237,6 +237,15 @@
 
     .payment-shell.show { display: block; }
 
+    /* Shown above the card boxes when they are slow to load (12/7). */
+    .card-box-note { display: none; margin: 12px 0 14px; padding: 12px 14px; border-radius: 12px; background: #fff8e6; color: #6b4a00; font-size: 14px; line-height: 1.55; }
+    .card-box-note.show { display: block; }
+
+    /* Always on the page (12/7): the number to call when the form will not cooperate. */
+    .help-line { margin: 14px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .help-line a { color: inherit; font-weight: 700; white-space: nowrap; }
+    form.submitted .help-line { display: none; }
+
     .payment-shell h2 {
       margin: 0 0 10px;
       font-size: 20px;
@@ -562,6 +571,7 @@ I have read and agree to the <a href="terms.html" target="_blank" rel="noopener 
         </div>
 
         <div id="status" class="status"></div>
+        <p class="help-line">Trouble with this form? Call <a href="tel:512-894-0907">512-894-0907</a> and we'll take your request by phone.</p>
 
         <div id="paymentShell" class="payment-shell">
           <h2>Secure card entry</h2>
@@ -613,6 +623,7 @@ I have read and agree to the <a href="terms.html" target="_blank" rel="noopener 
             </div>
           </div>
 
+          <div id="cardBoxNote" class="card-box-note" role="status" aria-live="polite"></div>
           <div id="payment-element"></div>
           <div class="actions">
             <button id="saveCardBtn" type="submit">Save card on file</button>
@@ -671,6 +682,35 @@ I have read and agree to the <a href="terms.html" target="_blank" rel="noopener 
     // the page sends the request without asking Stripe again (12/4).
     let savedCardIntentId = "";
     let savedOnEarlierTry = false;
+
+    // The card boxes are Stripe's, loaded into this page after the card
+    // section opens. Until they finish loading they are grey shapes that take
+    // no typing. On a weak signal, or with something on the device blocking
+    // the card service, they can stay that way, and this page used to say
+    // "Secure card entry is ready below" over them regardless (12/7: a client
+    // wrote that it "won't let me enter my name, etc."). Now the page listens
+    // for Stripe saying the boxes are ready, or that they failed, and says
+    // which. Nothing here ever blocks a card box that is working: the timer
+    // only shows a note.
+    let cardBoxMount = 0;      // which mounting is the current one; anything older is ignored
+    let cardBoxState = "";     // "loading" | "ready" | "failed"
+    let cardBoxSlowTimer = null;
+    const CARD_BOX_LOADING = "Loading secure card entry...";
+    const CARD_BOX_READY = "Secure card entry is ready below.";
+    const CARD_BOX_SLOW = "The card boxes are taking longer than usual to load. If you can't type in them, your signal may be weak, or something on this device may be blocking the card service. Nothing you entered was lost. Check your signal, then press Continue to secure card entry again. Or call 512-894-0907 and we'll take your request by phone.";
+    const CARD_BOX_FAILED = "The card boxes didn't load. Your signal may be weak, or something on this device may be blocking the card service. Nothing you entered was lost. Check your signal, then press Continue to secure card entry again. If it keeps happening, call 512-894-0907 and we'll take your request by phone.";
+    function cardBoxNote(message) {
+      const note = document.getElementById("cardBoxNote");
+      note.textContent = message || "";
+      note.classList.toggle("show", Boolean(message));
+    }
+    // The card box is being taken down or replaced: forget the old one.
+    function dropCardBox() {
+      cardBoxMount += 1;
+      cardBoxState = "";
+      clearTimeout(cardBoxSlowTimer);
+      cardBoxNote("");
+    }
 
     // One attempt at saving a card: this form, from opening until the request
     // is sent or the form is started over. The server folds it into the key it
@@ -944,6 +984,7 @@ fillBillingStates();
       savedOnEarlierTry = false;
       saveCardBtn.textContent = "Save card on file";
       freshAttempt();
+      dropCardBox();
 
       if (elements) {
         document.getElementById("payment-element").innerHTML = "";
@@ -1015,6 +1056,7 @@ function syncPaymentRequirement() {
     clientSecret = "";
     savedCardIntentId = "";
     savedOnEarlierTry = false;
+    dropCardBox();
     if (elements) {
       document.getElementById("payment-element").innerHTML = "";
       elements = null;
@@ -1308,7 +1350,7 @@ function syncPaymentRequirement() {
 
     async function loadStripe() {
       if (typeof Stripe !== "function") {
-        throw new Error("Secure card entry did not load on this device. Please check your signal, reload this page and try again.");
+        throw new Error("Secure card entry did not load on this device. Please check your signal, reload this page and try again. If it keeps happening, call 512-894-0907 and we'll take your request by phone.");
       }
       const { ok, data } = await askServer("/api/config", undefined, 3, reconnecting);
       if (!ok) throw new Error(data.error || "Unable to load Stripe configuration.");
@@ -1366,6 +1408,7 @@ function syncPaymentRequirement() {
     let billingFieldModes = { email: "never", phone: "never" };
 
     async function mountPaymentElement(clientSecret, payload) {
+      dropCardBox();
       if (elements) {
         elements = null;
         document.getElementById("payment-element").innerHTML = "";
@@ -1403,6 +1446,39 @@ function syncPaymentRequirement() {
           }
         }
       });
+
+      const mine = cardBoxMount;
+      const current = () => mine === cardBoxMount;
+      // Only replace the page's message when it is one of ours about the card
+      // boxes, never one about something else that has happened since.
+      const ours = () => !statusBox.textContent || [CARD_BOX_LOADING, CARD_BOX_READY].includes(statusBox.textContent);
+      cardBoxState = "loading";
+
+      if (typeof paymentElement.on === "function") {
+        paymentElement.on("ready", () => {
+          if (!current()) return;
+          cardBoxState = "ready";
+          clearTimeout(cardBoxSlowTimer);
+          cardBoxNote("");
+          if (ours()) showStatus("success", CARD_BOX_READY);
+        });
+        // Stripe itself says the boxes could not load. Take the dead ones
+        // away so nobody tries to type in them, and say what to do.
+        paymentElement.on("loaderror", () => {
+          if (!current()) return;
+          dropCardBox();
+          cardBoxState = "failed";
+          paymentShell.classList.remove("show");
+          document.getElementById("payment-element").innerHTML = "";
+          elements = null;
+          showStatus("error", CARD_BOX_FAILED);
+        });
+      }
+      // Still not ready after twelve seconds: say so right above the boxes.
+      // The boxes are left alone, and if they do finish the note goes away.
+      cardBoxSlowTimer = setTimeout(() => {
+        if (current() && cardBoxState === "loading") cardBoxNote(CARD_BOX_SLOW);
+      }, 12000);
 
       paymentElement.mount("#payment-element");
     }
@@ -1659,7 +1735,9 @@ beginBtn.addEventListener("click", async () => {
 
     await mountPaymentElement(data.clientSecret, payload);
     paymentShell.classList.add("show");
-    showStatus("success", "Secure card entry is ready below.");
+    // "Ready" is said when Stripe says the boxes are ready (see mountPaymentElement).
+    if (cardBoxState === "ready") showStatus("success", CARD_BOX_READY);
+    else if (cardBoxState === "loading") showStatus("info", CARD_BOX_LOADING);
   } catch (err) {
     showStatus("error", err.message || "Unable to prepare secure card entry.");
 } finally {

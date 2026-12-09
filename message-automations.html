@@ -36,6 +36,19 @@
     .pill { border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: 0.05em; padding: 3px 10px; }
     .pill.on { background: rgba(var(--primary-rgb), 0.12); color: var(--primary); }
     .pill.off { background: #f1f5f9; color: #64748b; }
+    .pill.test { background: #fef3c7; color: #92400e; }
+    .trig.test { border-color: #fcd34d; }
+    /* "Only text these numbers" (12/7): try a trigger on the real form with a staff phone before clients get it */
+    .only { margin-top: 12px; }
+    .only label { display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 5px; }
+    .only input { width: min(520px, 100%); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; font-family: inherit; font-size: 13px; background: #fff; }
+    .only .hint { font-size: 11.5px; color: var(--muted); margin-top: 5px; line-height: 1.45; }
+    .will { font-size: 12.5px; font-weight: 700; margin-top: 10px; color: #475569; }
+    .will.everyone { color: #991b1b; }
+    .will.testing { color: #92400e; }
+    html[data-theme="dark"] .pill.test { background: #3b2f0a; color: #fcd34d; }
+    html[data-theme="dark"] .will { color: #cbd5e1; } html[data-theme="dark"] .will.everyone { color: #fca5a5; } html[data-theme="dark"] .will.testing { color: #fcd34d; }
+    html[data-theme="dark"] .only label { color: #cbd5e1; }
     .vars { font-size: 11.5px; color: var(--muted); }
     .vars code { background: #f1f5f9; border-radius: 6px; padding: 1px 6px; font-size: 11px; }
     .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
@@ -63,7 +76,8 @@
           happens — replies land in the Podium inbox. Author and edit the message copy in
           Podium (Inbox → Templates); pick which template each trigger uses here. A trigger sends
           nothing until it's switched on. Variables like <code>{{first_name}}</code> are filled by
-          Agility at send time.
+          Agility at send time. A trigger with an <strong>Only text these numbers</strong> box can be tried
+          first: while the box has numbers in it, only those phones get the text.
         </p>
       </div>
       <div id="taStatus" class="ta-status"></div>
@@ -95,15 +109,27 @@
         return data;
       }
 
+      // 5125550100 -> 512-555-0100, for the "Only text these numbers" box
+      const dash = (ten) => String(ten).replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3");
+      // What a trigger does as it stands on screen (before or after Save): who gets the text.
+      function willText(card) {
+        const on = card.querySelector("[data-en]").checked;
+        const only = card.querySelector("[data-only]");
+        const typed = only ? only.value.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean) : [];
+        if (!on) return { kind: "off", words: "As it stands: sends nothing." };
+        if (typed.length) return { kind: "testing", words: `As it stands: texts only ${typed.join(", ")}. Clients get nothing.` };
+        return { kind: "everyone", words: only ? "As it stands: texts every client this trigger applies to." : "" };
+      }
+
       function render() {
         const box = $("taList");
         if (!state.connected) {
           box.innerHTML = `<p class="section-note">Podium isn't connected yet — an executive needs to visit <code>/api/podium/oauth/start</code> first.</p>`;
           return;
         }
-        box.innerHTML = state.triggers.map((t) => `
-          <div class="trig ${t.enabled ? "on" : ""}" data-key="${esc(t.key)}">
-            <h3>${esc(t.label)} <span class="pill ${t.enabled ? "on" : "off"}">${t.enabled ? "ON" : "OFF"}</span></h3>
+        box.innerHTML = state.triggers.map((t) => { const testing = t.enabled && t.testList && (t.testPhones || []).length > 0; return `
+          <div class="trig ${t.enabled ? (testing ? "test" : "on") : ""}" data-key="${esc(t.key)}">
+            <h3>${esc(t.label)} <span class="pill ${t.enabled ? (testing ? "test" : "on") : "off"}">${t.enabled ? (testing ? "TESTING" : "ON") : "OFF"}</span></h3>
             <div class="desc">${esc(t.description)}</div>
             <div class="vars">Available variables: ${t.vars.map((v) => `<code>{{${esc(v)}}}</code>`).join(" ")}</div>
             <div class="row">
@@ -118,11 +144,24 @@
               <input type="tel" data-phone placeholder="Your cell for a test" style="width:170px;" />
               <button type="button" class="ta-btn quiet" data-test>Send test</button>
             </div>
+            ${t.testList ? `<div class="only">
+              <label for="only-${esc(t.key)}">Only text these numbers</label>
+              <input type="text" id="only-${esc(t.key)}" data-only value="${esc((t.testPhones || []).map(dash).join(", "))}" placeholder="512-555-0100, 512-555-0101" autocomplete="off" />
+              <div class="hint">To try it for real: put your own cell here, switch it on, save, then fill out the form with that cell and Text as the contact method. While this box has numbers in it, only those phones get the text. Empty it and save to text every client.</div>
+              <div class="will" data-will></div>
+            </div>` : ""}
             ${t.updatedAt ? `<div class="meta">Last saved ${new Date(t.updatedAt).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${t.updatedBy ? " by " + esc(t.updatedBy) : ""}</div>` : (t.envFallback ? `<div class="meta">Currently using the env-var fallback: "${esc(t.envFallback)}". Saving here takes over.</div>` : "")}
-          </div>`).join("");
+          </div>`; }).join("");
 
         box.querySelectorAll(".trig").forEach((card) => {
           const key = card.dataset.key;
+          const will = card.querySelector("[data-will]");
+          if (will) {
+            const show = () => { const w = willText(card); will.textContent = w.words; will.className = "will " + w.kind; };
+            card.querySelector("[data-en]").addEventListener("change", show);
+            card.querySelector("[data-only]").addEventListener("input", show);
+            show();
+          }
           card.querySelector("[data-save]").addEventListener("click", async (ev) => {
             const btn = ev.target;
             btn.disabled = true;
@@ -132,10 +171,12 @@
                 body: JSON.stringify({
                   triggerKey: key,
                   templateTitle: card.querySelector("[data-tpl]").value,
-                  enabled: card.querySelector("[data-en]").checked
+                  enabled: card.querySelector("[data-en]").checked,
+                  ...(card.querySelector("[data-only]") ? { testPhones: card.querySelector("[data-only]").value } : {})
                 })
               });
-              setStatus("Saved.", "ok");
+              const w = willText(card);
+              setStatus(w.kind === "testing" ? "Saved. Being tested: only the numbers in the box get this text." : w.kind === "everyone" && w.words ? "Saved. This now texts every client the trigger applies to." : "Saved.", "ok");
               await load();
             } catch (err) {
               setStatus(err.message, "error");

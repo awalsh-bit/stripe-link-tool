@@ -4,16 +4,16 @@
 
 ## What the team sees
 
-The first time someone opens any Agility page after a change has gone live, a popup headed **What's new in Agility** lists the changes to the pages they can open. Each one has:
+The first time someone opens any Agility page after a change has gone live, a popup headed **What's new in Agility** lists the changes to the pages they can open. The heading stands alone; nothing on screen says whose pages they are (see "Changed on 12/9"). Each one has:
 
 - its **number**, such as 26.12.006: the year and month it went live, then its number that month;
 - a tag: **New**, **Improved** or **Fixed**;
-- the day it went live, a title, and one to three sentences;
+- the day it went live, a title, and one or two short sentences;
 - a link to the page it is about.
 
 They are shown it once. Showing it is what counts: closing the tab without pressing **Got it** does not bring it back.
 
-The footer of every page reads **Version 26.12.010**, the latest number. That link opens the full list for the pages that person can open, with anything they have not been shown yet marked "New to you".
+The footer of every page reads **Version 26.12.010**, the latest number. That link opens the full list for the pages that person can open, with anything they have not been shown yet marked "Unread".
 
 ## Who is told what
 
@@ -21,7 +21,7 @@ The footer of every page reads **Version 26.12.010**, the latest number. That li
 - A note marked for everyone goes to everyone.
 - A note is news for **45 days**. After that it is only in the full list, so someone given a page months later is not handed its history.
 - Someone whose **account is made after** a note went live gets no popup for it. A new hire starts clean and can read the list from the footer.
-- Raffle Prizes follows the raffle: the team is told about it only while a raffle is on, because that is the only time the page is theirs.
+- A note for Raffle Prizes follows the raffle: the team is told about it only while a raffle is on, because that is the only time the page is theirs. There is no such note at present (see "Changed on 12/9").
 - Nothing about a page someone cannot open is sent to their browser at all.
 
 ## How a number is given
@@ -56,6 +56,20 @@ The words of a note live in the file, not the database, so a wording fix is just
 - The word **Dashboards** above the menu's search box is gone.
 - **Raffle Prizes** is under HR for executives (`docs/company/raffle-prizes.md`).
 
+## Changed on 12/9
+
+Andrew, on the popup reading "11 changes to the pages you can open": "take out this text about 'pages you can open' that sounds weird."
+
+- The line under the heading is gone from the popup and from the full list (which read "Agility is at version 26.12.011. These are the changes to the pages you can open.").
+- "New to you" in the full list is now "Unread". It sat beside a "New" tag.
+- With nothing to show, the list says "No version notes yet."
+- The eleven notes were cut to one or two short sentences each, 972 characters in all, down from 2,478. Their ids, kinds, titles and pages are unchanged, so nobody is shown one again.
+- The rule for a note's text, at the top of `lib/version-notes-list.js`, is now one short sentence, two at most, about 140 characters.
+
+- The Raffle Prizes note (26.12.005) was taken out of the list. Andrew: "you can delete the raffle prize one - I didn't end up using this time around." The other ten keep their numbers, 26.12.005 is not reused, and nobody is shown anything again. The page itself is untouched.
+
+The standing rule behind this, and the read-through that goes with it, are in `docs/DEV-NOTES.md`.
+
 ## For developers
 
 - **`lib/version-notes-list.js`:** `VERSION_NOTES`, the entries.
@@ -67,6 +81,8 @@ The words of a note live in the file, not the database, so a wording fix is just
 ## Tested
 
 Local server and database only (12/7): 31 checks of the numbering (months and the Central-time turn of the year, order, later additions, removals, backdating, a bad entry, two servers starting together), 28 of the server side (who is sent which notes, once; a restart; a later deploy; a new account; old notes; the notes' table being unreadable), and 35 in a browser as an executive, a salesperson and an employee on a phone (the popup, the footer link, the links in a note, the two menu changes, a raffle opening, a later deploy). The raffle page's own checks (53 and 55), the confirmation text's (54 and 31), the Transition button's (19) and the service form's (54) still pass with it in place.
+
+12/9, the wording: the same three sets again with the new words (31, 28 and 35), and 28 more that check each note against the rule and read the popup on screen as an employee on a phone, a salesperson, an office user and an executive.
 
 ## Not tested
 

@@ -974,6 +974,8 @@
   // been shown. When that is above zero the notes open here once, on whatever page they are on; showing them is
   // what marks them seen. The Version link in the footer opens the full list for the pages they can open.
   // It borrows the profile dialog's frame, as page feedback does.
+  // 12/9 (Andrew): the line under the heading ("11 changes to the pages you can open.") is gone. The heading and
+  // the notes say it. On-screen words follow docs/DEV-NOTES.md: say what changed, then stop.
   function ensureVersionNotesModal() {
     let modal = document.getElementById("internal-shell-notes");
     if (modal) return modal;
@@ -983,10 +985,7 @@
     modal.innerHTML = `
       <div class="internal-shell-profile internal-shell-notes" role="dialog" aria-modal="true" aria-labelledby="isvTitle">
         <div class="internal-shell-profile-head">
-          <div>
-            <div class="internal-shell-profile-title" id="isvTitle"></div>
-            <div class="internal-shell-profile-sub" id="isvSub"></div>
-          </div>
+          <div class="internal-shell-profile-title" id="isvTitle"></div>
           <button type="button" class="internal-shell-profile-close" data-close-notes aria-label="Close">&times;</button>
         </div>
         <div class="internal-shell-profile-body" id="isvBody"></div>
@@ -1009,7 +1008,7 @@
           <span class="isv-code">${escHtml(n.code)}</span>
           <span class="isv-kind ${escHtml(n.kind)}">${escHtml(n.kindLabel || n.kind)}</span>
           <span class="isv-date">${escHtml(versionNoteDay(n.liveAt))}</span>
-          ${markFresh && n.unseen ? `<span class="isv-fresh">New to you</span>` : ""}
+          ${markFresh && n.unseen ? `<span class="isv-fresh">Unread</span>` : ""}
         </div>
         <div class="isv-title">${escHtml(n.title)}</div>
         <div class="isv-text">${escHtml(n.text)}</div>
@@ -1027,12 +1026,9 @@
     if (alert && (!notes.length || document.querySelector(".internal-shell-profile-bg.show"))) return; // nothing new, or another dialog is open: next page
     const modal = ensureVersionNotesModal();
     document.getElementById("isvTitle").textContent = alert ? "What's new in Agility" : "Version notes";
-    document.getElementById("isvSub").textContent = !data ? ""
-      : alert ? `${notes.length === 1 ? "One change" : notes.length + " changes"} to the pages you can open.`
-      : data.latest ? `Agility is at version ${data.latest}. These are the changes to the pages you can open.` : "";
-    document.getElementById("isvBody").innerHTML = !data ? `<div class="isv-empty">We couldn't load the version notes just now. Please try again in a moment.</div>`
+    document.getElementById("isvBody").innerHTML = !data ? `<div class="isv-empty">Couldn't load the version notes. Try again in a moment.</div>`
       : notes.length ? notes.map((n) => versionNoteHtml(n, !alert)).join("")
-      : `<div class="isv-empty">There are no version notes for your pages yet.</div>`;
+      : `<div class="isv-empty">No version notes yet.</div>`;
     document.getElementById("isvOk").textContent = alert ? "Got it" : "Close";
     modal.classList.add("show");
     document.getElementById("isvBody").scrollTop = 0;

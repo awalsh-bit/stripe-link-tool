@@ -502,6 +502,8 @@ import {
 import { createWebsiteQuoteRequest, getWebsiteQuoteRequest, listWebsiteQuoteRequests, setWebsiteQuoteClaim, WEBSITE_QUOTE_REASONS } from "./lib/website-quotes-postgres.js";
 import { parseCommissionGrid } from "./lib/commission-report.js";
 import { getRaffle, saveRaffle, saveRafflePhoto, getRafflePhoto, RAFFLE_LIMITS } from "./lib/raffle-postgres.js";
+import { VERSION_NOTES } from "./lib/version-notes-list.js";
+import { registerVersionNotes, versionNoteSeenIds, markVersionNotesSeen, versionNoteUserSince, VERSION_NOTE_KINDS, VERSION_NOTE_ALERT_DAYS } from "./lib/version-notes.js";
 import {
   getBonusRules,
   saveBonusRules,
@@ -2607,6 +2609,9 @@ app.get("/api/auth/session", async (req, res) => {
     user: req.authUser,
     avatar,
     grantedPages: await pagesWithRaffle(getEffectivePagesForUser(req.authUser), req.authUser),
+    // Version notes (12/7): the latest number, and how many notes this person has not been shown yet.
+    // The shell opens its popup only when that count is above zero.
+    versionNotes: await versionNotesSummary(req.authUser),
     canManageUsers: isExecutiveUser(req.authUser),
     legacyLoginEnabled: false, // shared login removed 2026-10-24
     availableAccessGroups: ACCESS_GROUPS,
@@ -2766,6 +2771,95 @@ app.get("/api/raffle/photo/:id", requirePagePermission(RAFFLE_PAGE), async (req,
     return res.end(photo.bytes);
   } catch {
     return res.status(404).end();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Version notes (Andrew 12/7): each change the team should hear about has a
+// short note and a number, YY.MM.NNN: the year and month it went live and its
+// number that month. Everyone who can open one of a note's pages is shown it
+// once, in a popup, the next time they open any Agility page; the Version link
+// in the footer has them all.
+//   - The notes are written in lib/version-notes-list.js, with the change they
+//     describe, and approved by Andrew before they are pushed. Nothing is
+//     typed into Agility.
+//   - lib/version-notes.js numbers a note the first time the server starts
+//     with it and remembers who has seen what.
+//   - "Can open" is the same list the menu is drawn from.
+//   - A note is brought to someone's attention only while it is under 45 days
+//     old and only if their account existed when it went live, so a new hire
+//     is not handed the history.
+// A failure here never stops a page: the shell simply shows no popup.
+// ---------------------------------------------------------------------------
+let versionNotesState = { ready: false, notes: [], latest: "" };
+let versionNotesLoading = null;
+function loadVersionNotes() {
+  if (!versionNotesLoading) {
+    versionNotesLoading = registerVersionNotes(VERSION_NOTES, { timeZone: APP_TIMEZONE })
+      .then((notes) => { versionNotesState = { ready: true, notes, latest: notes[0]?.code || "" }; return versionNotesState; })
+      .catch((err) => { versionNotesLoading = null; console.error("Version notes unavailable:", err.message); return versionNotesState; });
+  }
+  return versionNotesLoading;
+}
+if (isUserStoreConfigured()) loadVersionNotes(); // numbered as the server starts; asked for again on first use if that failed
+
+// The notes one person may see, newest first, each marked `unseen` when it is still to be brought to their attention.
+async function versionNotesForUser(user) {
+  const state = versionNotesState.ready ? versionNotesState : await loadVersionNotes();
+  if (!state.ready || !user || user.kind !== "db" || !user.id) return { latest: state.latest || "", notes: [] };
+  const pages = new Set(await pagesWithRaffle(getEffectivePagesForUser(user), user));
+  const [seen, since] = await Promise.all([versionNoteSeenIds(user.id), versionNoteUserSince(user.id)]);
+  const oldest = Date.now() - VERSION_NOTE_ALERT_DAYS * 24 * 60 * 60 * 1000;
+  const notes = state.notes
+    .filter((n) => n.pages.includes("*") || n.pages.some((p) => pages.has(p)))
+    .map((n) => {
+      const page = n.link && pages.has(n.link) ? n.link : n.pages.find((p) => p !== "*" && pages.has(p)) || "";
+      const liveMs = Date.parse(n.liveAt);
+      return {
+        id: n.id, code: n.code, kind: n.kind, kindLabel: VERSION_NOTE_KINDS[n.kind], title: n.title, text: n.text, liveAt: n.liveAt,
+        page, pageLabel: page ? (PAGE_LABELS[page] || "") : "",
+        unseen: !seen.has(n.id) && liveMs >= oldest && (!since || liveMs >= since.getTime())
+      };
+    });
+  return { latest: state.latest, notes };
+}
+async function versionNotesSummary(user) {
+  try {
+    const mine = await versionNotesForUser(user);
+    return { latest: mine.latest, unseen: mine.notes.filter((n) => n.unseen).length };
+  } catch (err) {
+    console.error("Version notes summary failed:", err.message);
+    return { latest: "", unseen: 0 };
+  }
+}
+
+// Anyone signed in: their notes. ?unseen=1 gives only the ones the popup should show.
+app.get("/api/version-notes", async (req, res) => {
+  if (!req.authUser) return res.status(401).json({ error: "Authentication required." });
+  try {
+    const mine = await versionNotesForUser(req.authUser);
+    res.setHeader("Cache-Control", "no-store");
+    const notes = (req.query.unseen === "1" ? mine.notes.filter((n) => n.unseen) : mine.notes).map(({ id, ...shown }) => shown);
+    return res.json({ latest: mine.latest, notes });
+  } catch (err) {
+    console.error("Version notes load failed:", err.message);
+    return res.status(500).json({ error: "We couldn't load the version notes just now." });
+  }
+});
+
+// The popup has shown these: do not show them to this person again. Only notes they can see are marked.
+app.post("/api/version-notes/seen", async (req, res) => {
+  if (!req.authUser) return res.status(401).json({ error: "Authentication required." });
+  try {
+    if (req.authUser.kind !== "db" || !req.authUser.id) return res.json({ ok: true, marked: 0 });
+    const codes = new Set((Array.isArray(req.body?.codes) ? req.body.codes : []).slice(0, 500).map((c) => String(c)));
+    const mine = await versionNotesForUser(req.authUser);
+    const ids = mine.notes.filter((n) => codes.has(n.code)).map((n) => n.id);
+    await markVersionNotesSeen(req.authUser.id, ids);
+    return res.json({ ok: true, marked: ids.length });
+  } catch (err) {
+    console.error("Version notes seen failed:", err.message);
+    return res.status(500).json({ error: "We couldn't record that just now." });
   }
 });
 

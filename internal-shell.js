@@ -271,13 +271,14 @@
         title: "Home",
         icon: "home"
       },
-      // Raffle Prizes (12/4): the server lists this page for everyone only while a raffle is open
-      // (an executive always has it), so the link comes and goes on its own.
-      {
+      // Raffle Prizes (12/4): the server lists this page for everyone only while a raffle is open, so for the
+      // team the link comes and goes on its own, here at the top where it is found. An executive has the page
+      // all year, so theirs is under HR instead (Andrew 12/7).
+      ...(session?.canManageUsers ? [] : [{
         href: "raffle.html",
         title: "Raffle Prizes",
         icon: "gift"
-      },
+      }]),
       {
         title: "Payments",
         children: [
@@ -412,6 +413,7 @@
           { href: "hr-candidates.html", title: "Candidates" },
           { href: "uniform-orders.html", title: "Uniform Ordering" },
           { href: "party-planning.html", title: "Christmas Party Planning" },
+          ...(session?.canManageUsers ? [{ href: "raffle.html", title: "Raffle Prizes" }] : []),
           { href: "important-dates.html", title: "Important Dates" }
         ]
       },
@@ -503,6 +505,9 @@
       links.push(`<a class="internal-shell-footer-link" href="${withRoot("audit-log.html")}">Activity Audit</a>`);
     }
 
+    // Version notes (12/7): the latest version number, which opens the full list. See "Version notes" below.
+    if (session) links.push(`<a class="internal-shell-footer-link" href="#" role="button" data-open-version-notes>${session.versionNotes?.latest ? "Version " + escHtml(session.versionNotes.latest) : "Version notes"}</a>`);
+
     // Page feedback (11/26): on every page, for anyone signed in. See "Page feedback (modal)" below.
     if (session) links.push(`<a class="internal-shell-footer-link" href="#" role="button" data-open-feedback>Page feedback</a>`);
 
@@ -528,7 +533,6 @@
                 </span>
               </button>
               <div class="internal-shell-menu-panel">
-                <div class="internal-shell-menu-title">Dashboards</div>
                 <input class="internal-shell-menu-search" type="search" placeholder="Find a page… (type to filter)" autocomplete="off" aria-label="Find a page" />
                 <div class="internal-shell-menu-results" hidden></div>
                 <div class="internal-shell-menu-groups">${buildMenuLinks(user)}</div>
@@ -964,6 +968,86 @@
   // A page can put its own "feedback on this page" control anywhere and open the same form.
   window.openPageFeedback = openFeedbackModal;
 
+  // ---- Version notes (Andrew 12/7) -----------------------------------------
+  // Each change the team should hear about has a short note and a number such as 26.12.001: the year and month it
+  // went live, then its number that month. The server sends, with the session, how many notes this person has not
+  // been shown. When that is above zero the notes open here once, on whatever page they are on; showing them is
+  // what marks them seen. The Version link in the footer opens the full list for the pages they can open.
+  // It borrows the profile dialog's frame, as page feedback does.
+  function ensureVersionNotesModal() {
+    let modal = document.getElementById("internal-shell-notes");
+    if (modal) return modal;
+    modal = document.createElement("div");
+    modal.id = "internal-shell-notes";
+    modal.className = "internal-shell-profile-bg";
+    modal.innerHTML = `
+      <div class="internal-shell-profile internal-shell-notes" role="dialog" aria-modal="true" aria-labelledby="isvTitle">
+        <div class="internal-shell-profile-head">
+          <div>
+            <div class="internal-shell-profile-title" id="isvTitle"></div>
+            <div class="internal-shell-profile-sub" id="isvSub"></div>
+          </div>
+          <button type="button" class="internal-shell-profile-close" data-close-notes aria-label="Close">&times;</button>
+        </div>
+        <div class="internal-shell-profile-body" id="isvBody"></div>
+        <div class="internal-shell-profile-foot">
+          <div class="internal-shell-profile-msg"></div>
+          <button type="button" class="internal-shell-profile-btn" id="isvOk" data-close-notes>Got it</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (ev) => { if (ev.target === modal || ev.target.closest("[data-close-notes]")) closeVersionNotes(); });
+    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && modal.classList.contains("show")) closeVersionNotes(); });
+    return modal;
+  }
+  function closeVersionNotes() { document.getElementById("internal-shell-notes")?.classList.remove("show"); }
+  const versionNoteDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }); };
+  function versionNoteHtml(n, markFresh) {
+    return `
+      <div class="isv-note" data-code="${escHtml(n.code)}">
+        <div class="isv-top">
+          <span class="isv-code">${escHtml(n.code)}</span>
+          <span class="isv-kind ${escHtml(n.kind)}">${escHtml(n.kindLabel || n.kind)}</span>
+          <span class="isv-date">${escHtml(versionNoteDay(n.liveAt))}</span>
+          ${markFresh && n.unseen ? `<span class="isv-fresh">New to you</span>` : ""}
+        </div>
+        <div class="isv-title">${escHtml(n.title)}</div>
+        <div class="isv-text">${escHtml(n.text)}</div>
+        ${n.page ? `<a class="isv-open" href="${withRoot(String(n.page).replace(/^\//, ""))}">Open ${escHtml(n.pageLabel || "the page")} &rsaquo;</a>` : ""}
+      </div>`;
+  }
+  // alert: only what this person has not been shown, and nothing at all if there is none or it cannot be loaded.
+  async function openVersionNotes({ alert = false } = {}) {
+    let data = null;
+    try {
+      const res = await fetch("/api/version-notes" + (alert ? "?unseen=1" : ""), { credentials: "same-origin" });
+      if (res.ok) data = await res.json();
+    } catch { data = null; }
+    const notes = Array.isArray(data?.notes) ? data.notes : [];
+    if (alert && (!notes.length || document.querySelector(".internal-shell-profile-bg.show"))) return; // nothing new, or another dialog is open: next page
+    const modal = ensureVersionNotesModal();
+    document.getElementById("isvTitle").textContent = alert ? "What's new in Agility" : "Version notes";
+    document.getElementById("isvSub").textContent = !data ? ""
+      : alert ? `${notes.length === 1 ? "One change" : notes.length + " changes"} to the pages you can open.`
+      : data.latest ? `Agility is at version ${data.latest}. These are the changes to the pages you can open.` : "";
+    document.getElementById("isvBody").innerHTML = !data ? `<div class="isv-empty">We couldn't load the version notes just now. Please try again in a moment.</div>`
+      : notes.length ? notes.map((n) => versionNoteHtml(n, !alert)).join("")
+      : `<div class="isv-empty">There are no version notes for your pages yet.</div>`;
+    document.getElementById("isvOk").textContent = alert ? "Got it" : "Close";
+    modal.classList.add("show");
+    document.getElementById("isvBody").scrollTop = 0;
+    setTimeout(() => document.getElementById("isvOk")?.focus({ preventScroll: true }), 60);
+    // Shown is seen: a note is brought up once, even if the tab is closed without a press.
+    const codes = notes.filter((n) => n.unseen).map((n) => n.code);
+    if (codes.length) {
+      fetch("/api/version-notes/seen", { method: "POST", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ codes }) }).catch(() => {});
+    }
+  }
+  document.addEventListener("click", (event) => {
+    if (event.target.closest?.("[data-open-version-notes]")) { event.preventDefault(); openVersionNotes(); }
+  });
+  window.openVersionNotes = openVersionNotes;
+
   // "Transition to Podium Conversation" — any page that shows a customer
   // phone can render <button data-podium-phone="512…">. Tap → Podium opens in
   // a new tab on that client's conversation (12/7: Podium now publishes a
@@ -1023,5 +1107,7 @@
       try { localStorage.setItem("wilsonTheme", session.theme); } catch {}
     }
     applyTheme(session?.theme || cachedTheme());
+    // Version notes this person has not been shown: once, a moment after the page has drawn.
+    if (Number(session?.versionNotes?.unseen) > 0) setTimeout(() => { openVersionNotes({ alert: true }); }, 700);
   });
 })();

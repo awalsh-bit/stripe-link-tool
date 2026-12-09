@@ -22,7 +22,7 @@ Before a raffle has been set up, the page is not in the menu, and its address sa
 
 ## What an executive does
 
-Executives always have Raffle Prizes in the menu. Under what everyone sees is **Set up this page**, which only executives see:
+Executives always have Raffle Prizes in the menu, **under HR**, after Christmas Party Planning (moved there on 12/7; the team's link stays at the top while a raffle is on). Under what everyone sees is **Set up this page**, which only executives see:
 
 1. **Title.** Required.
 2. **Open through midnight on.** Starts as today. A day that has passed can't be picked.
@@ -58,7 +58,7 @@ Nothing shows to the team until Save is pressed, and leaving with unsaved change
   - `rafflePayload(raffle, user)` decides what one person is sent. Prizes and rules go only to an open raffle's viewers and to executives.
   - `GET /api/raffle/photo/:id` gives a non-executive a picture only when it is on a prize of the open raffle.
   - `raffleClosesAt(throughDate)` is the first moment of the next day in `APP_TIMEZONE`, worked out by `appWallTime()` so the two daylight-time changes are right. `raffleIsOpen()` is checked against the clock on every request; the 15-second `currentRaffle()` cache holds the row, never the open/closed answer, and a save replaces it at once.
-- **`internal-shell.js`:** the Raffle Prizes link after Home, and the `gift` icon.
+- **`internal-shell.js`:** the Raffle Prizes link after Home for everyone but an executive, under HR for an executive (`session.canManageUsers`), and the `gift` icon.
 
 ## Tested
 

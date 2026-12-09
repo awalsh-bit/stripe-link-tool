@@ -149,6 +149,19 @@
     .xbtn:hover { background: #dc2626; color: #fff; }
     .xbtn.undo { border-color: #64748b; color: #64748b; font-size: 12px; }
     .xbtn.undo:hover { background: #64748b; color: #fff; }
+    /* Order header: download the order as a supplier upload file (Andrew 12/8). */
+    .exp-btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px; min-width: 76px; padding: 0 9px; border-radius: 999px; border: 2px solid #2563eb; background: #fff; color: #1d4ed8; font-family: inherit; font-size: 11.5px; font-weight: 800; line-height: 1; cursor: pointer; vertical-align: middle; white-space: nowrap; }
+    .exp-btn:hover, .exp-btn:focus-visible { background: #2563eb; color: #fff; }
+    .exp-btn svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .exp-btn.off { border-color: #cbd5e1; color: #64748b; }
+    .exp-btn.off:hover, .exp-btn.off:focus-visible { background: #fff; color: #64748b; }
+    .exp-btn.did { border-color: #16a34a; background: #16a34a; color: #fff; }
+    .exp-btn.none { border-color: #d97706; background: #fffbeb; color: #92400e; }
+    html[data-theme="dark"] .exp-btn { background: #131c2e; color: #93c5fd; border-color: #3b82f6; }
+    html[data-theme="dark"] .exp-btn:hover, html[data-theme="dark"] .exp-btn:focus-visible { background: #2563eb; color: #fff; }
+    html[data-theme="dark"] .exp-btn.off, html[data-theme="dark"] .exp-btn.off:hover, html[data-theme="dark"] .exp-btn.off:focus-visible { background: #131c2e; color: #94a3b8; border-color: #334155; }
+    html[data-theme="dark"] .exp-btn.did { background: #16a34a; border-color: #16a34a; color: #fff; }
+    html[data-theme="dark"] .exp-btn.none { background: #3b2a08; border-color: #d97706; color: #fcd34d; }
     table.wm tr.line.done.ordered td { opacity: 0.45; text-decoration: line-through; }
     table.wm tr.line.done.ordered td:last-child, table.wm tr.line.done.ordered td.l:first-child { text-decoration: none; }
     .copy-model { cursor: copy; border-bottom: 1px dashed rgba(var(--primary-rgb), 0.5); }
@@ -312,6 +325,93 @@
       const isReturn = (l) => (l.qty || 0) < 0;
       const isUnpaidCod = (l) => !!l.deposit && (l.deposit.pct || 0) <= 0 && String(l.deposit.terms || "").toUpperCase() === "COD";
 
+      // ---- one sales order as a supplier order-upload file (Andrew 12/8) ----
+      // The layout is Sub-Zero / Wolf / Cove's order upload template, which is
+      // plain enough for most suppliers: SKU, Quantity, RequestedDate, Comments.
+      //   which lines   the lines showing under that order header that are
+      //                 still to be ordered: not a return, and not marked
+      //                 ordered, order later or sent back to the salesperson
+      //   SKU           the model number as the row shows it
+      //   Quantity      what is still to be bought on the line: the line
+      //                 quantity, less any unit already on hand for that order
+      //   RequestedDate the line's delivery (or pickup) date; blank when the
+      //                 order has no date yet
+      //   Comments      the sales order number and the customer's name, with
+      //                 nothing in it a simple upload reader could trip on
+      // Nothing is marked ordered by exporting: the cart button still does that.
+      const EXPORT_HEAD = "SKU,Quantity,RequestedDate(MM/dd/yyyy),Comments";
+      const ORDER_EXPORTS = new Map(); // button key -> the order as it is drawn
+      const EXPORT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>';
+      const exportDate = (iso) => /^\d{4}-\d{2}-\d{2}/.test(iso || "") ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : "";
+      // A cell exactly as typed, quoted only if it has to be (a model number never does).
+      const csvField = (v) => { const t = String(v == null ? "" : v); return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+      // Comment text: plain letters, digits and everyday punctuation, no commas or quotes, one line.
+      const plainWords = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2018\u2019]/g, "'").replace(/[\u2013\u2014]/g, "-").replace(/[^\x20-\x7e]+/g, " ").replace(/[",;]+/g, " ").replace(/\s+/g, " ").trim();
+      const exportComment = (o) => {
+        const name = plainWords(o.customer).replace(/^[*\s]+/, "");
+        const full = `${plainWords(o.invoice)} ${name}`.trim();
+        if (full.length <= 60) return full;
+        const cut = full.slice(0, 60); // a long name stops at a whole word
+        return (full[60] === " " ? cut : cut.replace(/\s+\S*$/, "")).trim();
+      };
+      const handledKind = (l) => l.handled && l.handled.kind !== "reverted" ? (l.handled.kind || "ordered") : "";
+      function orderExportPlan(o) {
+        const out = { returns: 0, ordered: 0, later: 0, rejected: 0 };
+        const comment = exportComment(o);
+        const rows = []; const byKey = new Map(); let joined = 0;
+        for (const { line: l, model: m } of o.items) {
+          const hk = handledKind(l);
+          if (isReturn(l)) { out.returns++; continue; }
+          if (hk === "ordered") { out.ordered++; continue; }
+          if (hk === "later") { out.later++; continue; }
+          if (hk === "rejected") { out.rejected++; continue; }
+          const sku = String(m.model || "").trim();
+          const qty = Number.isFinite(l.needed) && l.needed > 0 ? l.needed : (l.qty || 0);
+          if (!sku || qty <= 0) continue;
+          const date = exportDate(l.delDate);
+          // The same model twice on one order for the same date is one row.
+          const k = sku.toUpperCase() + "|" + date;
+          if (byKey.has(k)) { byKey.get(k).qty += qty; joined++; }
+          else { const row = { sku, qty, date, comment }; byKey.set(k, row); rows.push(row); }
+        }
+        const units = rows.reduce((a, r) => a + r.qty, 0);
+        const left = [
+          out.returns ? `${out.returns} return line${out.returns === 1 ? "" : "s"}` : "",
+          out.ordered ? `${out.ordered} already marked ordered` : "",
+          out.later ? `${out.later} marked order later` : "",
+          out.rejected ? `${out.rejected} sent back to the salesperson` : ""
+        ].filter(Boolean).join(", ");
+        const count = `${rows.length} row${rows.length === 1 ? "" : "s"}, ${units} unit${units === 1 ? "" : "s"}`;
+        return { rows, joined, units, left, count, text: [EXPORT_HEAD, ...rows.map((r) => [csvField(r.sku), r.qty, r.date, r.comment].join(","))].join("\n") + "\n" };
+      }
+      const exportFileName = (o) => {
+        const clean = (v) => plainWords(v).replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim();
+        const sup = clean(String(o.supplier || "").replace(/^\d{3,}\s+/, "")).slice(0, 40).trim();
+        return `${clean(o.invoice) || "order"}${sup && sup !== "Unassigned" ? " " + sup : ""}.csv`;
+      };
+      function exportButtonHtml(o) {
+        const key = String(ORDER_EXPORTS.size); ORDER_EXPORTS.set(key, o);
+        const plan = orderExportPlan(o);
+        const title = plan.rows.length
+          ? `Download this order as an upload file (SKU, quantity, requested date, comments): ${plan.count}${plan.left ? `. Leaves out ${plan.left}` : ""}. Nothing is marked ordered.`
+          : `Nothing left to order here${plan.left ? `: ${plan.left}` : ""}.`;
+        return `<button type="button" class="exp-btn${plan.rows.length ? "" : " off"}" data-export="${key}" title="${esc(title)}" aria-label="${esc(`Export ${o.invoice}. ${title}`)}">${EXPORT_ICON}<span>Export</span></button>`;
+      }
+      function downloadOrder(btn) {
+        const o = ORDER_EXPORTS.get(btn.dataset.export); if (!o) return;
+        const plan = orderExportPlan(o);
+        const label = btn.querySelector("span");
+        const flash = (cls, words) => { clearTimeout(btn._t); btn.classList.remove("did", "none"); btn.classList.add(cls); if (label) label.textContent = words; btn._t = setTimeout(() => { btn.classList.remove("did", "none"); if (label) label.textContent = "Export"; }, 2600); };
+        const forWhom = o.supplier && o.supplier !== "Unassigned" ? ` for ${o.supplier}` : "";
+        if (!plan.rows.length) { flash("none", "Nothing"); setStatus(`Nothing to export on ${o.invoice}${forWhom}${plan.left ? `: ${plan.left}` : ""}.`, "error"); return; }
+        const name = exportFileName(o);
+        const url = URL.createObjectURL(new Blob([plan.text], { type: "text/csv;charset=utf-8" }));
+        const a = document.createElement("a"); a.href = url; a.download = name; a.style.display = "none";
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+        flash("did", `${plan.rows.length} row${plan.rows.length === 1 ? "" : "s"}`);
+        setStatus(`${o.invoice}${forWhom}: ${plan.count} downloaded as "${name}".${plan.joined ? " The same model twice on the order is one row." : ""}${plan.left ? ` Left out: ${plan.left}.` : ""} Nothing was marked ordered.`, "ok");
+      }
+
       // ---- uploads ----
       function wireUpload(fileId, nameId, btnId, url, label) {
         $(fileId).addEventListener("change", () => { const f = $(fileId).files[0]; $(nameId).textContent = f ? f.name : ""; $(btnId).disabled = !f; });
@@ -383,6 +483,7 @@
           <div class="tile">Not in NetSuite<strong>${t.unmatched}<small>models</small></strong></div>
           <div class="tile">Return lines<strong>${t.returns}<small>${t.cod} unpaid COD</small></strong></div>`;
 
+        ORDER_EXPORTS.clear();
         if (!src.report) { $("board").innerHTML = `<div class="empty">Upload the Written Models Report to build the board.</div>`; $("mapBox").style.display = "none"; return; }
         if (!groups.length) { $("board").innerHTML = `<div class="empty">Nothing written for this filter.</div>`; }
         else $("board").innerHTML = groups.map(supplierHtml).join("");
@@ -390,6 +491,7 @@
         $("board").querySelectorAll("[data-pos]").forEach((btn) => btn.addEventListener("click", () => openPosition(btn.dataset.pos, btn.dataset.line)));
         $("board").querySelectorAll(".copy-model").forEach((el) => el.addEventListener("click", () => copyText(el.dataset.copy, el)));
         $("board").querySelectorAll("[data-shipto]").forEach((el) => el.addEventListener("click", (ev) => { ev.stopPropagation(); openShipTo(el.dataset.shipto); }));
+        $("board").querySelectorAll("[data-export]").forEach((btn) => btn.addEventListener("click", (ev) => { ev.stopPropagation(); downloadOrder(btn); }));
         const lineById = (id) => { for (const g of state.board.suppliers) for (const m of g.models) for (const l of m.lines) if (l.id === id) return { l, m }; return null; };
         const markLine = async (id, handled, kind = "ordered", note = "") => {
           const hit = lineById(id); const l = hit?.l, m = hit?.m;
@@ -438,6 +540,7 @@
       function supplierHtml(g) {
         const closed = state.closed.has(g.supplier);
         const orders = ordersFor(g);
+        for (const o of orders) o.supplier = g.supplier; // the export is this supplier's share of the order
         const units = g.models.reduce((a, m) => a + m.lines.reduce((x, l) => x + (l.qty || 0), 0), 0);
         const sell = g.models.reduce((a, m) => a + m.lines.reduce((x, l) => x + (l.sellPrice || 0) * (l.qty || 1), 0), 0);
         const cost = g.models.reduce((a, m) => a + m.lines.reduce((x, l) => x + (l.stdCost || 0) * (l.qty || 1), 0), 0);
@@ -460,7 +563,7 @@
         const head = `<tr class="model order"><td class="l"><strong class="copy-model" data-copy="${esc(o.invoice)}" title="Click to copy the sales order number">${esc(o.invoice)}</strong> ${esc(o.customer)}<button type="button" class="st-btn" data-shipto="${esc(o.invoice)}" title="Ship-to details — name, address, phone, email and the ticket's comment lines, ready to copy">☰</button>${anyRet ? ` <span class="badge ret">Return</span>` : ""}${anyCod ? ` <span class="badge cod" title="0% paid on COD terms">0% COD</span>` : ""}${o.billTo && !o.billTo.includes(o.customer) ? `<span class="hint">bill to ${esc(o.billTo)}</span>` : ""}</td>
           <td class="l"><span class="hint">${esc(o.sp || "")}${o.status ? " · " + esc(o.status) : ""}${o.deposit ? ` · ${o.deposit.pct}% paid · ${esc(o.deposit.terms)}` : ""}${o.reference ? " · " + esc(o.reference) : ""}<br>${o.items.length} item${o.items.length === 1 ? "" : "s"} · ${qty} unit${qty === 1 ? "" : "s"} · written ${day(o.invoiceDate)}</span></td>
           <td>${day(o.delDate)}${o.pickup ? ` <span class="hint" title="Customer pickup - ePASS PickUpDate (no delivery schedule date)">pickup</span>` : ""}</td>
-          <td>${money(sell)}</td><td>${money(cost)}</td><td class="${mcls(mm)}">${pct(mm)}</td><td></td></tr>`;
+          <td>${money(sell)}</td><td>${money(cost)}</td><td class="${mcls(mm)}">${pct(mm)}</td><td>${exportButtonHtml(o)}</td></tr>`;
         return head + o.items.map(itemHtml).join("");
       }
       const LINE_UI = {}; // per line: the chips and supplier picker the ⚙ shows in the popup

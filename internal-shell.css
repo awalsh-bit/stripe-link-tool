@@ -842,6 +842,33 @@ html[data-theme="dark"] .internal-shell-suite-tab.is-soon { color: #9aa3b2; }
 .internal-shell-feedback-meta { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: #6b7280; margin: 6px 0 4px; line-height: 1.4; }
 .internal-shell-feedback-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .internal-shell-feedback-count.near { color: #b45309; font-weight: 700; }
+/* Version notes (12/7): the popup that shows a change once, and the full list from the footer's Version link.
+   It borrows the profile dialog's frame; only what is its own is here. */
+.internal-shell-notes { max-width: 580px; }
+.internal-shell-notes .internal-shell-profile-body { max-height: min(60vh, 560px); overflow-y: auto; padding-top: 2px; padding-bottom: 2px; }
+.isv-note { padding: 14px 0; border-bottom: 1px solid #eef1f6; }
+.isv-note:last-child { border-bottom: none; }
+.isv-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: #6b7280; }
+.isv-code { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 12.5px; color: #1f2937; background: #f1f5f9; border-radius: 8px; padding: 2px 8px; letter-spacing: 0.02em; }
+.isv-kind { font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; border-radius: 999px; padding: 2px 9px; }
+.isv-kind.new { background: rgba(var(--primary-rgb), 0.12); color: var(--primary); }
+.isv-kind.improved { background: #e0f2fe; color: #075985; }
+.isv-kind.fixed { background: #fef3c7; color: #92400e; }
+.isv-fresh { font-weight: 800; color: var(--primary); }
+.isv-title { font-size: 15.5px; font-weight: 800; margin-top: 7px; color: #1f2937; line-height: 1.3; }
+.isv-text { font-size: 14px; line-height: 1.55; color: #374151; margin-top: 3px; }
+.isv-open { display: inline-block; margin-top: 7px; font-size: 13px; font-weight: 700; color: var(--primary); text-decoration: none; }
+.isv-open:hover { text-decoration: underline; }
+.isv-empty { padding: 18px 0; color: #6b7280; font-size: 14px; line-height: 1.5; }
+html[data-theme="dark"] .isv-note { border-color: #273246 !important; }
+html[data-theme="dark"] .isv-code { background: #182338 !important; color: #e5e7eb !important; }
+html[data-theme="dark"] .isv-title { color: #e5e7eb !important; }
+html[data-theme="dark"] .isv-text { color: #cbd5e1 !important; }
+html[data-theme="dark"] .isv-top, html[data-theme="dark"] .isv-empty { color: #9aa3b2 !important; }
+html[data-theme="dark"] .isv-kind.improved { background: #0d2634 !important; color: #7dd3fc !important; }
+html[data-theme="dark"] .isv-kind.fixed { background: #3b2f0a !important; color: #fcd34d !important; }
+html[data-theme="dark"] .isv-open, html[data-theme="dark"] .isv-fresh { color: #7cc48f !important; }
+
 /* Dark scheme: the dialog's close button and the rule under its heading were left light (a pale x on a white square).
    The profile dialog uses the same two, so this fixes it there as well. */
 html[data-theme="dark"] .internal-shell-profile-close { background: #182338 !important; border-color: #273246 !important; }

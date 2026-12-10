@@ -441,7 +441,7 @@
           <div class="t-row"><span>Appliances</span><span class="num">${money(t.items)}</span></div>
           ${t.addons ? `<div class="t-row"><span>Installation &amp; parts</span><span class="num">${money(t.addons)}</span></div>` : ""}
           ${S.zip ? `<div class="t-row"><span>${S.method === "pickup" ? "Customer pickup" : "Delivery"}</span><span class="num">${t.delivery ? money(t.delivery) : "Free"}</span></div>` : ""}
-          ${t.discount ? `<div class="t-row promo-row"><span>Promo ${esc(t.promo?.code || "")}</span><span class="num">−${money(t.discount)}</span></div>` : ""}
+          ${t.discount ? `<div class="t-row promo-row"><span>Promo ${esc(t.promo?.code || "")}${t.promo?.excludes?.length ? ` <span class="muted">· excludes ${esc(t.promo.excludes.length > 1 ? t.promo.excludes.slice(0, -1).join(", ") + " and " + t.promo.excludes[t.promo.excludes.length - 1] : t.promo.excludes[0])}</span>` : ""}</span><span class="num">−${money(t.discount)}</span></div>` : ""}
           ${S.zip ? `<div class="t-row"><span>Sales tax</span><span class="num">${money(t.tax)}</span></div>
           <div class="t-row total"><span>Estimated total</span><span class="num" id="sumTotal">${money(t.total)}</span></div>`
             : '<p class="small muted">Enter your ZIP code to see delivery, tax and your total.</p>'}

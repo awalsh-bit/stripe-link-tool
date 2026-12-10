@@ -86,3 +86,17 @@ site-walk-demo-v*.html
 
 # ePASS full history export (11/20): customer PII and files over GitHub's 100 MB limit - never commit
 data/EPASS_FULL_EXPORT_*/
+
+# Guardian temperature monitoring handoff (Cayden, 12/9), unzipped here 12/10: the pilot server, its two screens,
+# the alert rules and change pack 2, kept for reference while the plan is settled. Nothing in it is part of the
+# app. Whatever is built from it is copied out into the repo; the folder itself stays on this machine, the same
+# as the site walk handoff folder above. (Left in, it would also be served to any signed-in user.)
+# Only the hand-off folder at the top of the repo is kept out. docs/guardian/ (the plan sent to Cayden) is part
+# of the repo, so the line below starts with a slash.
+/guardian/
+
+# NetSuite migration workspace (moved into the repo folder 12/10 so one session can work on both): import
+# templates, NetSuite exports, manufacturer price sheets with dealer cost, and 14 years of ePASS price files.
+# About 960 files and 187 MB of business data. It stays on this machine, like the workbooks at the repo root.
+# (Left in, its PDFs would also be served to any signed-in user.) Start at ns-data/INDEX.md.
+/ns-data/

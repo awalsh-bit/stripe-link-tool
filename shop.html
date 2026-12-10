@@ -3517,6 +3517,13 @@
       .map((id) => (state.catalog.items || []).find((i) => i.id === id))
       .filter(Boolean);
     const itemsTotal = items.reduce((s, i) => s + (i.price || 0), 0);
+    // Brands left out of promo codes (12/9, `noPromo` on the item): a code takes nothing off their appliances or
+    // their installation, they do not count toward its minimum, and a delivery code needs another appliance in
+    // the cart. With no such brand in the cart the three promo amounts below are the cart's own, and nothing
+    // here changes. Mirrors the server (shopPromoScope).
+    const offIds = new Set(items.filter((i) => i.noPromo).map((i) => i.id));
+    const offBrands = [...new Set(items.filter((i) => i.noPromo).map((i) => String(i.brand || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const promoItemsTotal = offIds.size ? Math.round(items.reduce((s, i) => s + (i.noPromo ? 0 : (i.price || 0)), 0) * 100) / 100 : itemsTotal;
     let addonsTotal = 0;
     let taxableAddons = 0;
     const installLines = []; // install labor, for installation promo codes (11/19)
@@ -3527,9 +3534,11 @@
       // Parts and freestanding-install labor are taxable; built-in install
       // labor is exempt (mirrors the server's math exactly).
       if (a.taxable !== false) taxableAddons += a.price * l.qty;
-      if (a.type === "install" && a.price > 0) installLines.push({ amount: a.price * l.qty, taxable: a.taxable !== false });
+      if (a.type === "install" && a.price > 0) installLines.push({ amount: a.price * l.qty, taxable: a.taxable !== false, off: offIds.has(l.itemId) });
     }
     const installTotal = Math.round(installLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+    const promoInstallLines = offIds.size ? installLines.filter((l) => !l.off) : installLines;
+    const promoInstallTotal = offIds.size ? Math.round(promoInstallLines.reduce((s, l) => s + l.amount, 0) * 100) / 100 : installTotal;
     const pickup = state.fulfillment.method === "pickup";
     // no delivery fee until the ZIP is known (it sets the fee), and none where we can't deliver (11/19)
     const delivery = items.length && !pickup && zipKnown() && state.zipArea !== "none" ? (state.delivery?.price || 0) : 0;
@@ -3538,23 +3547,34 @@
     // at checkout anyway.
     let discount = 0, promoNote = "", taxableDiscount = 0;
     const p = state.promo;
+    const promoDelivery = offIds.size && offIds.size === items.length ? 0 : delivery;
     if (p && items.length) {
       const target = promoTargetOf(p.kind);
-      const base = target === "delivery" ? delivery : target === "install" ? installTotal : itemsTotal;
-      if (p.minSubtotal > 0 && itemsTotal < p.minSubtotal) promoNote = `needs $${Number(p.minSubtotal).toLocaleString("en-US", { minimumFractionDigits: 2 })} in appliances`;
-      else if (target === "delivery" && pickup) promoNote = "applies to delivery orders";
-      else if (target === "install" && !(installTotal > 0)) promoNote = "applies to installation — add installation to an appliance";
-      else if (p.kind === "free_delivery") discount = delivery;
-      else if (p.kind === "percent" || /^percent_/.test(p.kind)) discount = Math.min(base, base * p.value / 100);
-      else discount = Math.min(base, p.value);
-      discount = Math.round(discount * 100) / 100;
+      // what the code takes off these three amounts, or why it takes nothing
+      const figure = (itemsT, deliveryT, installT) => {
+        const base = target === "delivery" ? deliveryT : target === "install" ? installT : itemsT;
+        if (p.minSubtotal > 0 && itemsT < p.minSubtotal) return { off: 0, note: `needs $${Number(p.minSubtotal).toLocaleString("en-US", { minimumFractionDigits: 2 })} in appliances` };
+        if (target === "delivery" && pickup) return { off: 0, note: "applies to delivery orders" };
+        if (target === "install" && !(installT > 0)) return { off: 0, note: "applies to installation — add installation to an appliance" };
+        const off = p.kind === "free_delivery" ? deliveryT : (p.kind === "percent" || /^percent_/.test(p.kind)) ? Math.min(base, base * p.value / 100) : Math.min(base, p.value);
+        return { off: Math.round(off * 100) / 100, note: "" };
+      };
+      const got = figure(promoItemsTotal, promoDelivery, promoInstallTotal);
+      discount = got.off; promoNote = got.note;
+      if (offIds.size) {
+        // a brand left out of promo codes is in the cart: say so, by name, when that is why the code takes
+        // nothing off, or takes off less
+        const whole = figure(itemsTotal, delivery, installTotal);
+        if ((got.note && !whole.note) || (!got.note && !(got.off > 0) && whole.off > 0)) { discount = 0; promoNote = `doesn't apply to ${wordList(offBrands, "or")}`; }
+        else if (!got.note && got.off !== whole.off) promoNote = `excludes ${wordList(offBrands, "and")}`;
+      }
       taxableDiscount = discount;
       if (target === "install" && discount > 0) {
         // only the share that came off taxable (freestanding) install lines,
         // split by price the way the server does (last line takes the cent)
         let left = discount; taxableDiscount = 0;
-        installLines.forEach((l, n) => {
-          const part = n === installLines.length - 1 ? Math.round(left * 100) / 100 : Math.round(discount * l.amount / installTotal * 100) / 100;
+        promoInstallLines.forEach((l, n) => {
+          const part = n === promoInstallLines.length - 1 ? Math.round(left * 100) / 100 : Math.round(discount * l.amount / promoInstallTotal * 100) / 100;
           left = Math.round((left - part) * 100) / 100;
           if (l.taxable) taxableDiscount += part;
         });
@@ -3564,11 +3584,14 @@
     const tax = Math.round(taxableBase * state.taxRate * 100) / 100;
     return {
       items, itemsTotal, addonsTotal, delivery, discount, promoNote, tax, installTotal, pickup,
+      promoItemsTotal, promoDelivery, promoInstallTotal, // what a promo code is figured on (12/9)
       special: state.cart.special,
       total: Math.round((itemsTotal + addonsTotal + delivery - discount + tax) * 100) / 100
     };
   }
 
+  // "Sub-Zero", "Sub-Zero or Wolf", "Sub-Zero, Wolf or Cove"
+  function wordList(list, last) { return list.length <= 1 ? list.join("") : `${list.slice(0, -1).join(", ")} ${last} ${list[list.length - 1]}`; }
   function setPromo(p) {
     state.promo = p || null;
     try { if (p) sessionStorage.setItem(PROMO_KEY, JSON.stringify(p)); else sessionStorage.removeItem(PROMO_KEY); } catch {}
@@ -3605,11 +3628,11 @@
   function offerValue(o, t) {
     if (!o || !t.items.length) return 0;
     const target = promoTargetOf(o.kind);
-    if (o.minSubtotal > 0 && t.itemsTotal < o.minSubtotal) return 0;
-    if (target === "delivery" && (t.pickup || !(t.delivery > 0))) return 0;
-    if (target === "install" && !(t.installTotal > 0)) return 0;
-    const base = target === "delivery" ? t.delivery : target === "install" ? t.installTotal : t.itemsTotal;
-    const d = o.kind === "free_delivery" ? t.delivery : (o.kind === "percent" || /^percent_/.test(o.kind)) ? Math.min(base, base * o.value / 100) : Math.min(base, o.value);
+    if (o.minSubtotal > 0 && t.promoItemsTotal < o.minSubtotal) return 0;
+    if (target === "delivery" && (t.pickup || !(t.promoDelivery > 0))) return 0;
+    if (target === "install" && !(t.promoInstallTotal > 0)) return 0;
+    const base = target === "delivery" ? t.promoDelivery : target === "install" ? t.promoInstallTotal : t.promoItemsTotal;
+    const d = o.kind === "free_delivery" ? t.promoDelivery : (o.kind === "percent" || /^percent_/.test(o.kind)) ? Math.min(base, base * o.value / 100) : Math.min(base, o.value);
     return Math.round(d * 100) / 100;
   }
   // best: the shown code worth most now, when it beats what's applied. next: the nearest appliance tier not
@@ -3621,8 +3644,8 @@
     if (best && (best.d <= t.discount || (state.promo && state.promo.code === best.o.code))) best = null;
     const floor = Math.max(t.discount, best ? best.d : 0);
     const next = state.offers
-      .filter((o) => promoTargetOf(o.kind) === "appliances" && o.minSubtotal > t.itemsTotal)
-      .map((o) => ({ o, gap: Math.round((o.minSubtotal - t.itemsTotal) * 100) / 100, would: (o.kind === "percent") ? o.minSubtotal * o.value / 100 : o.value }))
+      .filter((o) => promoTargetOf(o.kind) === "appliances" && o.minSubtotal > t.promoItemsTotal)
+      .map((o) => ({ o, gap: Math.round((o.minSubtotal - t.promoItemsTotal) * 100) / 100, would: (o.kind === "percent") ? o.minSubtotal * o.value / 100 : o.value }))
       .filter((x) => x.would > floor)
       .sort((a, b) => a.gap - b.gap)[0] || null;
     return { best, next };

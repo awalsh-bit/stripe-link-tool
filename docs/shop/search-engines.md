@@ -110,6 +110,8 @@ The shop is still one page that the browser filters. The server now reads the ad
 - **One spelling per address.** Product pages write a space as `%20` and the landing page as `+`, and capitals vary in ads. Each view tells Google its one spelling, so they count as one page.
 - **No price is written anywhere by this.** It reads the menu and the catalog's brands and models only.
 
+**A brand that shows only open box (12/9).** Sub-Zero, Wolf, Cove and Gaggenau are set to *Show only open box* on Online Shop Orders → Brands on the website ([brand-grid.md](brand-grid.md)). Everything of theirs on the shop is an open-box unit, so their pages say so: "Open Box Sub-Zero Appliances in Stock, Dripping Springs TX" instead of "Sub-Zero Appliances in Stock, …", and the description starts "Open-box Sub-Zero appliances in stock …". A department or category page does not list them among the brands "in stock"; the Outlet's description does name them. A brand on *Show nothing* has no page.
+
 ### What is and isn't a page
 
 | A page of its own | Told it is the shop | Not listed |

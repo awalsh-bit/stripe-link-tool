@@ -27,7 +27,3 @@ Andrew, 12/3/2026:
 > I was ordering and every line is demanding that any number is large - and this the type of bad programming that I'm sick of dealing with. why would it ever make sense that 1 is large. it is the opposite. it is the lowest orderable qty
 
 He was placing an order in ePASS. Every line stopped him with this box, whatever quantity was on it. One is the smallest quantity anyone can order.
-
-## What it asks of Agility
-
-A message has to be true, has to say what is wrong in plain words, and must never stop someone for something that is not wrong.

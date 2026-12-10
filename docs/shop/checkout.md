@@ -24,7 +24,7 @@ The order is on the right the whole time (above the steps on a phone): each appl
 |---|---|---|---|
 | In stock | Sealed units of the model are in the building and sold online | Wilson's own price for the unit (the Express shop's in-cart price), with the regular price struck through when there is one | Sold. The unit is held when the order is placed. |
 | Special order | Not in stock, the model is on file and not discontinued, the nightly price file has an advertised price for it, and the order is going to the online scheduling area | The manufacturer's advertised price | Sold at that price with the card on file. Nothing is held: it has to be ordered in. |
-| Priced by a consultant | Sub-Zero, Wolf, Cove, Gaggenau and any other brand not sold online; no advertised price; a model Agility has no record of; a discontinued model; a special order going to the wider delivery area | None | Sent to the sales floor as a quote request, with the order when there is one. No card is taken for it. |
+| Priced by a consultant | A new unit of a brand held back on *Brands on the website* (Sub-Zero, Wolf, Cove, Gaggenau: since 12/9 their open-box units are sold, as an `outlet` line); no advertised price; a model Agility has no record of; a discontinued model; a special order going to the wider delivery area | None | Sent to the sales floor as a quote request, with the order when there is one. No card is taken for it. |
 
 A line can be part of each: three asked and two in the building is two in stock and one special order.
 
@@ -65,7 +65,7 @@ Nothing in Agility orders a special-order item from the supplier. The line tells
 | Days Wilson is closed | Online Shop Orders → Closed days |
 | The same-day program's days and cutoff | Online Shop Orders → Same-day install program |
 | Which services, connectors and accessories a class, a subclass or a brand is offered; what kind each item is; which parts a service needs | Services, Connectors & Accessories |
-| Brands not sold online | Online Shop Orders → Brands not sold online |
+| Which brands show on the website, how much of each, and which are excluded from promo codes | Online Shop Orders → Brands on the website ([brand-grid.md](brand-grid.md)) |
 | A model's price, hiding it, selling its last unit | Express Assortment Catalog |
 | Advertised prices | The nightly price file. A model with no price in it stays a consultant's quote. |
 | Promo codes | Promo codes |

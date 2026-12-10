@@ -125,6 +125,37 @@
     .promo-table .acts { white-space: nowrap; text-align: right; }
     .promo-table .acts .ws-btn { padding: 5px 9px; font-size: 12px; margin-left: 4px; }
     .promo-bar { height: 5px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 4px; min-width: 70px; }
+    /* Brands on the website (12/9): a grid, one row per brand. The table scrolls inside its box; the headings
+       and the brand names stay put. */
+    .bg-find { flex: 1; min-width: 160px; max-width: 280px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 13px; font-family: inherit; }
+    .bg-wrap { max-height: 540px; overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 12px; }
+    table.bg { width: 100%; min-width: 660px; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+    table.bg thead th { position: sticky; top: 0; z-index: 2; background: #f8fafc; color: #475569; font-size: 11.5px; font-weight: 700; line-height: 1.25; padding: 9px 8px; text-align: center; vertical-align: bottom; border-bottom: 1px solid var(--border); width: 15%; }
+    table.bg thead th:first-child { left: 0; z-index: 3; text-align: left; width: 25%; padding-left: 12px; }
+    table.bg tbody th { position: sticky; left: 0; z-index: 1; background: #fff; text-align: left; font-weight: 600; padding: 7px 12px; border-bottom: 1px solid #eef2f7; white-space: nowrap; }
+    table.bg tbody td { text-align: center; padding: 5px 8px; border-bottom: 1px solid #eef2f7; }
+    table.bg th.bg-promo, table.bg td.bg-promo { border-left: 1px solid var(--border); }
+    table.bg tbody tr.set th { color: var(--primary); }
+    table.bg input[type="radio"], table.bg input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); cursor: pointer; vertical-align: middle; }
+    table.bg .bg-none { color: var(--muted); padding: 14px; text-align: left; }
+    table.bg .bg-rm { border: none; background: #f1f5f9; color: #475569; border-radius: 999px; width: 20px; height: 20px; cursor: pointer; font-size: 11px; line-height: 1; margin-left: 6px; }
+    table.bg .bg-rm:hover { background: #fee2e2; color: #991b1b; }
+    table.bg thead th .s { display: none; }
+    .bg-only { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap; }
+    .bg-only input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+    /* On a phone all five columns fit: short headings, a narrower brand column that wraps. */
+    @media (max-width: 640px) {
+      table.bg { min-width: 0; font-size: 13px; }
+      table.bg thead th { font-size: 10px; padding: 8px 2px; width: auto; }
+      table.bg thead th:first-child { width: 31%; padding-left: 10px; }
+      table.bg thead th .f { display: none; } table.bg thead th .s { display: inline; }
+      table.bg tbody th { white-space: normal; padding: 8px 4px 8px 10px; line-height: 1.25; overflow-wrap: anywhere; }
+      table.bg tbody td { padding: 6px 2px; }
+    }
+    html[data-theme="dark"] table.bg thead th { background: #182338; color: #cbd5e1; border-color: #273246; }
+    html[data-theme="dark"] table.bg tbody th { background: #131c2e; color: #e5e7eb; border-color: #273246; }
+    html[data-theme="dark"] table.bg tbody td, html[data-theme="dark"] table.bg th.bg-promo, html[data-theme="dark"] table.bg td.bg-promo, html[data-theme="dark"] .bg-wrap { border-color: #273246; }
+    html[data-theme="dark"] table.bg tbody tr.set th { color: #7cc48f; }
     .promo-bar i { display: block; height: 100%; background: var(--primary); }
     .promo-bar.full i { background: #b45309; }
     .promo-red { font-size: 12px; color: var(--muted); padding: 4px 8px 10px; }
@@ -276,21 +307,29 @@
 
       <details class="surface" id="brandCard">
         <summary class="exp-summary">
-          <strong>Brands not sold online</strong>
-          <span class="exp-sub" id="brandSummaryLine">Makers that don't allow e-commerce — never on the shop, clearance or in-stock.</span>
+          <strong>Brands on the website</strong>
+          <span class="exp-sub" id="brandSummaryLine">What each brand shows.</span>
         </summary>
-        <p class="section-note" style="margin-top:10px;">
-          A brand name or an ePASS brand code (SZ, WOLF, GAGGE…) — every model whose brand matches is kept off the store and shows
-          as <i>brand doesn't allow online sale</i> on the catalog. Names 4+ letters also match longer names that start with them
-          (WOLF covers Wolf Gourmet). Add several at once with commas. Changes are live on the next shop page load — no deploy.
-        </p>
-        <div class="exp-row">
-          <input type="text" id="brandAdd" placeholder="Sub-Zero, SZ, WOLF…" style="flex:1; min-width:160px; border:1px solid var(--border); border-radius:10px; padding:8px 10px; font-size:13px;">
-          <input type="text" id="brandLabel" placeholder="reason (optional)" maxlength="60" style="width:180px; border:1px solid var(--border); border-radius:10px; padding:8px 10px; font-size:13px;">
-          <button type="button" class="ws-btn" id="brandAddBtn">Block brand</button>
-          <span class="ws-snap-meta" id="brandStatus"></span>
+        <div class="exp-row" style="margin-top:12px;">
+          <input type="search" class="bg-find" id="brandFind" placeholder="Find a brand" aria-label="Find a brand">
+          <label class="bg-only"><input type="checkbox" id="brandSetOnly">Only brands with a setting</label>
+          <span class="ws-snap-meta" id="brandStatus" role="status"></span>
         </div>
-        <div id="brandList" class="zip-list">Loading…</div>
+        <div class="bg-wrap">
+          <table class="bg">
+            <thead><tr><th scope="col">Brand</th>
+              <th scope="col" title="Show nothing"><span class="f">Show nothing</span><span class="s">Nothing</span></th>
+              <th scope="col" title="Show only open box"><span class="f">Show only open box</span><span class="s">Open box</span></th>
+              <th scope="col" title="Any price in cart, MAP on landing"><span class="f">Any price in cart, MAP on landing</span><span class="s">MAP on landing</span></th>
+              <th scope="col" title="Any price on landing"><span class="f">Any price on landing</span><span class="s">Any price</span></th>
+              <th scope="col" class="bg-promo" title="Excluded from promo codes"><span class="f">Excluded from promo codes</span><span class="s">No promo</span></th></tr></thead>
+            <tbody id="brandGridBody"><tr><td colspan="6" class="bg-none">Loading…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="exp-row" style="margin-bottom:0;">
+          <input type="text" class="bg-find" id="brandAdd" placeholder="Brand not listed" maxlength="40" aria-label="Brand not listed">
+          <button type="button" class="ws-btn" id="brandAddBtn">Add</button>
+        </div>
       </details>
 
       <details class="surface" id="promoCard">
@@ -1420,52 +1459,78 @@
           catch (err) { status.textContent = err.message; }
         });
 
-        // ---- Brands not sold online ----
-        let brandLoaded = false;
-        function renderBrands(list) {
-          document.getElementById("brandSummaryLine").textContent = list.length ? `${list.length} entr${list.length === 1 ? "y" : "ies"} blocked: ${list.map((b) => b.entry).join(", ")}` : "Nothing blocked — every brand in stock can be sold online.";
-          document.getElementById("brandList").innerHTML = list.length
-            ? list.map((b) => `<span class="zip-chip" title="${escZ((b.addedBy ? "added by " + b.addedBy + " · " : ""))}click the reason to edit it"><b>${escZ(b.entry)}</b><span class="chip-label" data-brand-label="${escZ(b.entry)}" role="button" tabindex="0" title="Edit reason">${b.label ? escZ(b.label) : "<i>add reason</i>"}</span><button type="button" data-brand-rm="${escZ(b.entry)}" aria-label="Unblock ${escZ(b.entry)}">✕</button></span>`).join("")
-            : '<span class="ws-snap-meta">No brands blocked.</span>';
+        // ---- Brands on the website (12/9): one row per brand, its step and the promo-code switch ----
+        // The steps are Andrew's: show nothing, show only open box, any price in cart with MAP on landing (the
+        // usual rules), any price on landing. A change saves at once and the shop follows on its next page load.
+        // A change that shows more of a brand asks first.
+        const BRAND_STEPS = [["none", "Show nothing"], ["open_box", "Show only open box"], ["map", "Any price in cart, MAP on landing"], ["any", "Any price on landing"]];
+        const brandRank = { none: 0, open_box: 1, map: 2, any: 3 };
+        const brandStepName = (step) => (BRAND_STEPS.find((x) => x[0] === step) || ["", step])[1];
+        const brandLoose = (v) => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+        let brandLoaded = false, brandRows = [];
+        function drawBrands() {
+          const q = document.getElementById("brandFind").value.trim().toLowerCase();
+          const setOnly = document.getElementById("brandSetOnly").checked;
+          const rows = brandRows.map((b, i) => ({ b, i })).filter(({ b }) => (!q || b.brand.toLowerCase().includes(q)) && (!setOnly || b.step !== "map" || b.noPromo));
+          document.getElementById("brandGridBody").innerHTML = rows.map(({ b, i }) => `<tr data-brand-row="${i}"${b.step !== "map" || b.noPromo ? ' class="set"' : ""}>
+              <th scope="row">${escZ(b.brand)}${b.other ? `<button type="button" class="bg-rm" data-brand-rm="${i}" aria-label="Remove ${escZ(b.brand)}">✕</button>` : ""}</th>
+              ${BRAND_STEPS.map(([key, name]) => `<td><input type="radio" name="bstep${i}" value="${key}"${b.step === key ? " checked" : ""} aria-label="${escZ(b.brand)}: ${escZ(name)}"></td>`).join("")}
+              <td class="bg-promo"><input type="checkbox" data-brand-promo="${i}"${b.noPromo ? " checked" : ""} aria-label="${escZ(b.brand)}: excluded from promo codes"></td></tr>`).join("")
+            || `<tr><td colspan="6" class="bg-none">${!q ? "No brand has a setting." : setOnly && brandRows.some((b) => b.brand.toLowerCase().includes(q)) ? "No brand by that name has a setting." : "No brand by that name."}</td></tr>`;
+        }
+        function renderBrands(out) {
+          brandRows = [...(out.brands || []), ...(out.others || [])];
+          const count = (test) => brandRows.filter(test).length;
+          const parts = [[count((b) => b.step === "none"), "show nothing"], [count((b) => b.step === "open_box"), "open box only"], [count((b) => b.step === "any"), "any price on landing"], [count((b) => b.noPromo), "no promo codes"]];
+          document.getElementById("brandSummaryLine").textContent = parts.filter((p) => p[0]).map((p) => `${p[0]} ${p[1]}`).join(" · ") || "What each brand shows.";
+          drawBrands();
         }
         async function loadBrands() {
-          try { const out = await api("/api/shop/blocked-brands"); renderBrands(out.brands || []); }
+          try { renderBrands(await api("/api/shop/brand-grid")); }
           catch (err) { document.getElementById("brandStatus").textContent = err.message; }
         }
-        document.getElementById("brandCard").addEventListener("toggle", (e) => { if (e.target.open && !brandLoaded) { brandLoaded = true; loadBrands(); } });
-        document.getElementById("brandAddBtn").addEventListener("click", async () => {
-          const status = document.getElementById("brandStatus"); const btn = document.getElementById("brandAddBtn");
-          const entries = document.getElementById("brandAdd").value.trim();
-          if (!entries) { status.textContent = "Enter a brand name or ePASS brand code first."; return; }
-          btn.disabled = true; status.textContent = "Saving…";
-          try {
-            const out = await api("/api/shop/blocked-brands", { method: "POST", body: JSON.stringify({ entries, label: document.getElementById("brandLabel").value }) });
-            renderBrands(out.brands || []);
-            document.getElementById("brandAdd").value = ""; document.getElementById("brandLabel").value = "";
-            status.textContent = out.added.length ? `Blocked ${out.added.join(", ")} — off the shop now.` : "Already blocked — nothing changed.";
-          } catch (err) { status.textContent = err.message; }
-          finally { btn.disabled = false; }
-        });
-        document.getElementById("brandAdd").addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("brandAddBtn").click(); });
-        document.getElementById("brandList").addEventListener("click", async (e) => {
-          const lab = e.target.closest("[data-brand-label]");
-          if (lab) {
-            const entry = lab.dataset.brandLabel;
-            const cur = lab.querySelector("i") ? "" : lab.textContent;
-            const next = prompt(`Reason / note for ${entry}. Leave blank to clear.`, cur);
-            if (next === null) return;
-            const status = document.getElementById("brandStatus");
-            try { const out = await api(`/api/shop/blocked-brands/${encodeURIComponent(entry)}`, { method: "PATCH", body: JSON.stringify({ label: next }) }); renderBrands(out.brands || []); status.textContent = "Updated."; }
-            catch (err) { status.textContent = err.message; }
-            return;
-          }
-          const b = e.target.closest("[data-brand-rm]"); if (!b) return;
-          const entry = b.dataset.brandRm;
-          if (!confirm(`Unblock ${entry}? Its in-stock models will be sold online again.`)) return;
+        async function saveBrand(i, change) {
+          const b = brandRows[i]; if (!b) return;
           const status = document.getElementById("brandStatus");
-          try { const out = await api(`/api/shop/blocked-brands/${encodeURIComponent(entry)}`, { method: "DELETE" }); renderBrands(out.brands || []); status.textContent = `Unblocked ${entry}.`; }
+          const want = { step: b.step, noPromo: !!b.noPromo, ...change };
+          if (brandRank[want.step] > brandRank[b.step] && !confirm(`Show more of ${b.brand} on the website?\n\nNow: ${brandStepName(b.step)}\nNew: ${brandStepName(want.step)}`)) { drawBrands(); return; }
+          status.textContent = "Saving…";
+          try {
+            renderBrands(await api("/api/shop/brand-grid", { method: "POST", body: JSON.stringify({ brand: b.brand, step: want.step, noPromo: want.noPromo }) }));
+            status.textContent = `${b.brand} saved.`;
+          } catch (err) { status.textContent = err.message; drawBrands(); }
+        }
+        document.getElementById("brandCard").addEventListener("toggle", (e) => { if (e.target.open && !brandLoaded) { brandLoaded = true; loadBrands(); } });
+        document.getElementById("brandFind").addEventListener("input", drawBrands);
+        document.getElementById("brandSetOnly").addEventListener("change", drawBrands);
+        document.getElementById("brandGridBody").addEventListener("change", (e) => {
+          const row = e.target.closest("[data-brand-row]"); if (!row) return;
+          const i = Number(row.dataset.brandRow);
+          if (e.target.type === "radio") saveBrand(i, { step: e.target.value });
+          else if (e.target.type === "checkbox") saveBrand(i, { noPromo: e.target.checked });
+        });
+        document.getElementById("brandGridBody").addEventListener("click", async (e) => {
+          const rm = e.target.closest("[data-brand-rm]"); if (!rm) return;
+          const b = brandRows[Number(rm.dataset.brandRm)]; if (!b) return;
+          if (brandRank[b.step] < brandRank.map && !confirm(`Remove ${b.brand}? It will follow the usual rules again.`)) return;
+          const status = document.getElementById("brandStatus");
+          try { renderBrands(await api(`/api/shop/brand-grid/${encodeURIComponent(b.brand)}`, { method: "DELETE" })); status.textContent = `${b.brand} removed.`; }
           catch (err) { status.textContent = err.message; }
         });
+        document.getElementById("brandAddBtn").addEventListener("click", async () => {
+          const status = document.getElementById("brandStatus"), box = document.getElementById("brandAdd"), find = document.getElementById("brandFind");
+          const name = box.value.replace(/\s+/g, " ").trim();
+          if (!name) { box.focus(); return; }
+          const have = brandRows.find((b) => brandLoose(b.brand) === brandLoose(name));
+          const showRow = (brand) => { find.value = brand; document.getElementById("brandSetOnly").checked = false; drawBrands(); }; // the row has to be on screen, whatever was ticked
+          if (have) { showRow(have.brand); box.value = ""; status.textContent = `${have.brand} is on the grid.`; return; }
+          status.textContent = "Saving…";
+          try {
+            renderBrands(await api("/api/shop/brand-grid", { method: "POST", body: JSON.stringify({ brand: name, step: "map", noPromo: false, add: true }) }));
+            box.value = ""; showRow(name); status.textContent = `${name} added. Pick its step.`;
+          } catch (err) { status.textContent = err.message; }
+        });
+        document.getElementById("brandAdd").addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("brandAddBtn").click(); });
 
         document.getElementById("expSave").addEventListener("click", async () => {
           const btn = document.getElementById("expSave");

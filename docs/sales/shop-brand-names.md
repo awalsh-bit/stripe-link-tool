@@ -39,7 +39,7 @@ It was built from three files on the laptop: the mapping workbook (`data/ePASS B
 
 - **Brand links in ads** (`shop.html?brand=JennAir`) now find units that used to be listed as JA.
 - **Brand-level install and accessory rules** are keyed by brand name. A unit whose model is not in NetSuite used to miss its brand's rules, because it was listed under its code. It now gets them.
-- **Brands not sold online stay off.** A unit is checked by its new name, its old name and its code, so a rename can never let one through. This was tested against all 167 ePASS codes.
+- **Brands not sold online stay off.** A unit is checked by its new name, its old name and its code, so a rename can never let one through. This was tested against all 167 ePASS codes. (Since 12/9 the list is the grid *Brands on the website*, which checks names the same way: [brand-grid.md](../shop/brand-grid.md).)
 
 ## Where the names are used
 

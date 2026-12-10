@@ -65,13 +65,16 @@ ETA rule: Delivery Appointment, else Expected Available Date, else Target Arriva
 
 **Open Orders Detail** CSV: title block (customer, run time, search criteria), grid on row 8, `Day Total` rows at the end (skipped). Columns: **P.O. Number**, **Item** (Sub-Zero's item number — the alternate model), **Item Description** (the model as ePASS knows it: `DW2451`, `CL4850UFD/O`, `ID-24R`; or an accessory description like `KIT,PNL,ASSY,24,4,PH`), **Request Date** (→ col D), **Estimated Available Date** (ETA), **Open Qty**, **Promise Qty**, **Ship Qty**, **Comments**. **Shipping Instruction** says `Delivered` on every line — it is the delivery method, never read as a status.
 
-Model matching tries Item Description first (so `CL4850UFD/O` also matches an ePASS code written `CL4850UFDO`), then the Sub-Zero item number — that is how accessory lines whose description is not a model still match when ePASS carries them by item number. Sub-Zero delivers to Wilson on **Thursdays**, so two date rules apply (Andrew 10/20):
+Model matching tries Item Description first (so `CL4850UFD/O` also matches an ePASS code written `CL4850UFDO`), then the Sub-Zero item number — that is how accessory lines whose description is not a model still match when ePASS carries them by item number. Sub-Zero delivers to Wilson on a **Thursday** truck picked on the Tuesday, so both dates go to the truck they make (Andrew 12/10; until then it was "+2 business days", 10/20):
 
-- **Request Date → +2 business days.** Their Request Date is the day the warehouse picks; the truck arrives two business days later (Tuesday pick → Thursday truck; a Monday pick in a holiday week → Wednesday; Thursday → Monday). ePASS gets the truck day.
-- **Estimated Available Date → +2 business days** as well — it is the day their warehouse has it; ePASS gets the day it lands at Wilson (10/21).
+- **Request Date → its truck.** Their Request Date is a warehouse pick date; ePASS gets the first truck picked on or after it (Tue 12/15 → Thu 12/17; Fri 12/11 → Thu 12/17; Thu 12/17 → the next truck).
+- **Estimated Available Date → its truck** the same way — it is the day their warehouse has it; ePASS gets the day it lands at Wilson (10/21).
+- **Holiday trucks** (Sub-Zero's own schedule, kept on the Ordering Report under box 3) replace that week's Thursday truck: this year, ships Mon 12/21 → delivers Tue 12/22, and ships Mon 12/28 → delivers Tue 12/29. See `szwc-delivery-check.md`.
 - **Month-only estimates → third Thursday.** Far-out lines carry a month-only estimate (`02/2027`, 171 of 683 lines in the sample); the third Thursday of that month is used.
 
 Every adjustment is spelled out in the line's notes.
+
+The Ordering Report reads the same Sub-Zero export for its **Sub-Zero delivery check** (12/10), using this parser and the same truck-day rule. See `szwc-delivery-check.md`.
 
 ### Generic rules added along the way
 

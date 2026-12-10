@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wilson AC & Appliance - Service Dashboard</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="internal-shell.css" />
+  <style>
+    /* Service Dashboard (Andrew 12/10): open service orders by type, and the month's finished orders with
+       billed and collected by type. Reads /api/service-dashboard. See docs/service/service-dashboard.md.
+       Colour: brand colour only from the shell's --primary variables; every neutral is var(--name, light) so the
+       dark scheme can supply its own. */
+    :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc; }
+    html[data-theme="dark"] { --soft-2: #1e293b; --hair: #273246; --bar-bg: #273246; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--primary-tint) 0%, var(--bg) 100%); color: var(--text); font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 24px; }
+    select { font-family: inherit; }
+    [hidden] { display: none !important; }
+    .wrap { max-width: 1240px; margin: 0 auto; }
+    .surface { background: var(--surface, #fff); border-radius: 18px; padding: 22px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); margin-bottom: 16px; }
+    h2 { margin: 0 0 16px; font-size: 22px; }
+    h3 { margin: 0; font-size: 16px; }
+    .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
+    .asof { color: var(--muted); font-size: 13px; }
+    select { border: 1.5px solid var(--border); border-radius: 10px; padding: 7px 10px; font-size: 14px; background: var(--surface, #fff); color: var(--text); min-height: 38px; }
+    select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+    .big { font-size: 40px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+    .big-label { color: var(--muted); font-size: 13px; font-weight: 600; margin-top: 6px; }
+    .tiles { display: grid; grid-template-columns: minmax(150px, 0.8fr) repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .tile { border: 1.5px solid var(--border); border-radius: 14px; padding: 14px 16px; }
+    .tile.total { background: var(--primary-tint); border-color: transparent; }
+    .tile .n { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .tile .p { font-size: 15px; font-weight: 700; color: var(--muted); margin-left: 6px; }
+    .tile .t { font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+    .meter { height: 6px; border-radius: 999px; background: var(--bar-bg, #eef2f7); margin-top: 10px; overflow: hidden; }
+    .meter span { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
+    @media (max-width: 900px) { .tiles { grid-template-columns: 1fr 1fr; } .tile.total { grid-column: 1 / -1; } body { padding: 14px; } }
+
+    .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 10px; border-bottom: 2px solid var(--border); white-space: nowrap; }
+    td { padding: 11px 10px; border-bottom: 1px solid var(--hair, #eef1f5); }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    tfoot td { font-weight: 800; border-bottom: none; border-top: 2px solid var(--border); }
+    @media (max-width: 520px) {
+      .surface { padding: 16px; }
+      table { font-size: 13px; }
+      th, td { padding-left: 6px; padding-right: 6px; }
+      th:first-child, td:first-child { padding-left: 0; }
+      th:last-child, td:last-child { padding-right: 0; }
+    }
+    .empty { text-align: center; color: var(--muted); padding: 26px 10px; font-size: 14px; }
+    .error { padding: 10px 14px; border-radius: 10px; font-size: 13.5px; background: #fee2e2; color: #991b1b; }
+  </style>
+</head>
+<body data-shell-label="Service Dashboard" data-shell-icon="service">
+  <div class="wrap">
+    <div id="internal-shell-header"></div>
+
+    <div class="surface">
+      <div class="head">
+        <h3>Open service orders</h3>
+        <span class="asof" id="openAsOf"></span>
+      </div>
+      <div id="openHost"><div class="empty">Loading…</div></div>
+    </div>
+
+    <div class="surface">
+      <div class="head">
+        <h3 id="finTitle">Finished this month</h3>
+        <select id="month" aria-label="Month"></select>
+      </div>
+      <div id="finHost"><div class="empty">Loading…</div></div>
+    </div>
+  </div>
+
+  <script src="internal-shell.js"></script>
+  <script>
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+    const money = (n) => n == null ? "—" : "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const whole = (n) => Number(n || 0).toLocaleString("en-US");
+    const LABEL = { "COD": "COD", "Manufacturer Warranty": "Manufacturer warranty", "WACA Warranty": "WACA warranty" };
+    const monthName = (m) => { const [y, mo] = m.split("-").map(Number); return new Date(y, mo - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }); };
+    let loadedMonths = false;
+
+    function asOf(iso) {
+      if (!iso) return "";
+      const d = new Date(iso); if (Number.isNaN(d.getTime())) return "";
+      const today = new Date().toDateString() === d.toDateString();
+      const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+      return `From ePASS, ${today ? time : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ", " + time}`;
+    }
+
+    function renderOpen(open) {
+      $("openAsOf").textContent = asOf(open.asOf);
+      if (!open.available) { $("openHost").innerHTML = `<div class="empty">No open service orders from ePASS yet.</div>`; return; }
+      $("openHost").innerHTML = `<div class="tiles">
+        <div class="tile total"><div class="big">${whole(open.total)}</div><div class="big-label">Open</div></div>
+        ${open.types.map((t) => `<div class="tile">
+          <div><span class="n">${whole(t.count)}</span><span class="p">${t.pct}%</span></div>
+          <div class="t">${esc(LABEL[t.type] || t.type)}</div>
+          <div class="meter" aria-hidden="true"><span style="width:${Math.min(100, t.pct)}%"></span></div>
+        </div>`).join("")}
+      </div>`;
+    }
+
+    function renderFinished(fin) {
+      const thisMonth = $("month").options[0]?.value;
+      $("finTitle").textContent = fin.month === thisMonth ? "Finished this month" : `Finished in ${monthName(fin.month)}`;
+      if (!fin.total) { $("finHost").innerHTML = `<div class="empty">No finished service orders in ${esc(monthName(fin.month))}.</div>`; return; }
+      $("finHost").innerHTML = `<div class="scroll"><table>
+        <thead><tr><th>Type</th><th class="num">Orders</th><th class="num">Billed</th><th class="num">Collected</th></tr></thead>
+        <tbody>${fin.types.map((t) => `<tr><td>${esc(LABEL[t.type] || t.type)}</td><td class="num">${whole(t.count)}</td><td class="num">${money(t.billed)}</td><td class="num">${money(t.collected)}</td></tr>`).join("")}</tbody>
+        <tfoot><tr><td>Total</td><td class="num">${whole(fin.total)}</td><td class="num">${money(fin.billed)}</td><td class="num">${money(fin.collected)}</td></tr></tfoot>
+      </table></div>`;
+    }
+
+    async function load(month) {
+      $("finHost").innerHTML = `<div class="empty">Loading…</div>`;
+      try {
+        const r = await fetch(`/api/service-dashboard${month ? `?month=${encodeURIComponent(month)}` : ""}`, { credentials: "same-origin" });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "The service numbers could not be loaded.");
+        if (!loadedMonths) {
+          $("month").innerHTML = j.months.map((m) => `<option value="${esc(m)}">${esc(monthName(m))}</option>`).join("");
+          loadedMonths = true;
+        }
+        $("month").value = j.finished.month;
+        renderOpen(j.open);
+        renderFinished(j.finished);
+      } catch (err) {
+        const box = `<div class="error">${esc(err.message)}</div>`;
+        $("finHost").innerHTML = box;
+        if (!loadedMonths) $("openHost").innerHTML = box;
+      }
+    }
+
+    $("month").addEventListener("change", () => load($("month").value));
+    load("");
+  })();
+  </script>
+</body>
+</html>

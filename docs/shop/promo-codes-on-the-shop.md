@@ -20,6 +20,8 @@ A switched-on code shows only **while it is live**: active, inside its start and
 
 With no code showing, none of this is drawn: no band, no line, no gap, and the cart is as it was.
 
+**Excluded brands (12/9).** While a brand ticked *Excluded from promo codes* (Online Shop Orders → Brands on the website) has something on the shop, the band's last line ends "Excludes GE." The cart offers a code only on what it would take off with that brand left out, and counts what is missing toward a better tier the same way. See [brand-grid.md](brand-grid.md).
+
 Product pages don't show codes (Andrew's choice, 11/23).
 
 ## The wording comes from the numbers
@@ -31,7 +33,7 @@ The **headline** is the one free-text piece: Promo codes, "Headline over the cod
 ## Rules that did not change
 
 - One code per order. The cart's Apply and Switch buttons go through the same server check as a typed code (`POST /api/shop/promo-check`), and the order is checked again at checkout: minimum, dates, redemption limit, once per customer.
-- The ePASS misc code, NetSuite item, limits and notes never leave Agility. `GET /api/shop/offers` sends only the code, what it does, its minimum and its end date.
+- The ePASS misc code, NetSuite item, limits and notes never leave Agility. `GET /api/shop/offers` sends only the code, what it does, its minimum and its end date (and, since 12/9, `excludes`: the names of excluded brands on the shop).
 - The ZIP box says nothing about fees or codes (11/23), so a free-delivery code and the ZIP answer can't contradict each other.
 
 ## Where it lives

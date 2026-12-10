@@ -54,7 +54,7 @@ The rows come from the shop inventory snapshot — the ePASS feed's on-hand seri
 | Received | date the unit was received, `yyyy-mm-dd` |
 | Status | `available`, or why it is held (only with `?all=1`) |
 
-**By default only units a customer could actually buy are included**: not written to an invoice, not reserved for someone in ePASS (the "Reserve Exclusive" display/open-box flag does not count as reserved), not already sold or held on the online shop, and not a brand on the *Brands not sold online* list in Shop Orders (Sub-Zero, Wolf, Cove, Gaggenau — those never appear on an outside site either).
+**By default only units a customer could actually buy are included**: not written to an invoice, not reserved for someone in ePASS (the "Reserve Exclusive" display/open-box flag does not count as reserved), not already sold or held on the online shop, and not a brand held back on *Brands on the website* in Shop Orders, the grid that took the place of *Brands not sold online* on 12/9: a brand on **Show nothing** or **Show only open box** (Sub-Zero, Wolf, Cove, Gaggenau) is left out of this feed, open-box units included. See [brand-grid.md](brand-grid.md).
 
 `?all=1` includes every on-hand unit and fills Status with `written to <invoice>`, `reserved`, `online sold` / `online held`, or `not sold online`.
 

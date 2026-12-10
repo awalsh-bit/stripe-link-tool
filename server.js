@@ -11,7 +11,7 @@ import { loadAboutWilson, renderAboutPage } from "./lib/shop-about-page.js";
 import { extractShopMenuTree, resolveShopView, shopViewMeta, renderShopHtml, shopSitemapPaths, landingLd, ldJson } from "./lib/shop-seo.js";
 import { loadTerms, renderTermsPage } from "./lib/shop-terms-page.js";
 import { parseDeliveryZipPaste, deliveryAreaFor, cleanZip as cleanShopZip, listShopDeliveryZips, importShopDeliveryZips, setShopDeliveryZipFees, removeShopDeliveryZips } from "./lib/shop-delivery-zips.js";
-import { createShopBrandNamer, unifyBrandSpellings, loadBrandTable } from "./lib/shop-brand-names.js";
+import { createShopBrandNamer, unifyBrandSpellings, loadBrandTable, brandIndex } from "./lib/shop-brand-names.js";
 import {
   readLinks,
   writeLinks,
@@ -31,6 +31,9 @@ import {
   writeEventRsvps
 } from "./lib/data.js";
 import { getPostgresPool } from "./lib/data-postgres.js";
+import { buildServiceDashboard } from "./lib/service-dashboard.js";
+import { buildSzwcDeliveryCheck, orderNeedDates as szwcOrderNeedDates, readSzwcFile, addOrderingReportFacts as addSzwcOrderingFacts, listHolidayTrucks as listSzwcHolidayTrucks, saveHolidayTruck as saveSzwcHolidayTruck, removeHolidayTruck as removeSzwcHolidayTruck } from "./lib/szwc-delivery-check.js";
+import { achVerifyDetails, claimAchVerifyNotice, releaseAchVerifyNotice, buildAchVerifyEmail } from "./lib/ach-verify-notice.js";
 import {
   stripe,
   createStripeIdempotencyKey,
@@ -197,11 +200,13 @@ import {
   addShopAllowedZips,
   removeShopAllowedZip,
   setShopAllowedZipLabel,
-  setShopBlockedBrandLabel,
   seedShopBlockedBrands,
   listShopBlockedBrands,
-  addShopBlockedBrands,
   removeShopBlockedBrand,
+  startShopBrandSteps,
+  setShopBrandRule,
+  SHOP_BRAND_STEPS,
+  SHOP_BRAND_STEP_DEFAULT,
   listShopL1MapBrands,
   addShopL1MapBrand,
   removeShopL1MapBrand,
@@ -1064,6 +1069,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/service-estimates.html",
   "/closed-estimates.html",
   "/service-order-health.html",
+  "/service-dashboard.html", // Service Dashboard (12/10): open tickets by type, the month's billed and collected
   "/terms-signatures.html",
   "/flag-closures.html",
   "/target-builder.html",
@@ -1213,6 +1219,7 @@ const JOB_CODE_PRESETS = {
       "/service-estimates.html",
       "/closed-estimates.html",
       "/service-order-health.html",
+      "/service-dashboard.html",
       "/shopper-profiles.html",
       "/intent-lookup.html",
       "/link-detail-lookup.html",
@@ -1343,6 +1350,7 @@ const PAGE_LABELS = {
   "/closed-estimates.html": "Closed Service Estimates",
   "/terms-signatures.html": "Terms & Conditions Signatures",
   "/service-order-health.html": "Service Order Health",
+  "/service-dashboard.html": "Service Dashboard",
   "/flag-closures.html": "Notification Closure Report",
   "/target-builder.html": "Target Builder",
   "/shop-orders.html": "Online Shop Orders",
@@ -1476,6 +1484,7 @@ const PAGE_CATEGORIES = [
       "/service-estimates.html",
       "/closed-estimates.html",
       "/service-order-health.html",
+      "/service-dashboard.html",
       "/shopper-profiles.html",
       "/ticket-audit.html",
       "/intent-lookup.html",
@@ -7417,7 +7426,7 @@ app.get("/api/promo/inventory", requirePromoBuilder, async (req, res) => {
       .sort((a, b) => a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model));
     const catLabels = Object.fromEntries(((await readClearanceWorkbook().catch(() => null))?._meta?.categories || []).map((c) => [c.key, c.label]));
     res.setHeader("Cache-Control", "no-store");
-    return res.json({ models, categories: catLabels, snapshot: ctx.snapshot ? { uploadedAt: ctx.snapshot.uploadedAt, sourceFile: ctx.snapshot.sourceFile, units: ctx.units.length } : null, taxRate: SHOP_TAX_RATE, blockedBrands: shopBlockedBrandEntries });
+    return res.json({ models, categories: catLabels, snapshot: ctx.snapshot ? { uploadedAt: ctx.snapshot.uploadedAt, sourceFile: ctx.snapshot.sourceFile, units: ctx.units.length } : null, taxRate: SHOP_TAX_RATE, blockedBrands: shopHeldBackBrandEntries() });
   } catch (err) {
     console.error("Promo inventory failed:", err.message);
     return res.status(500).json({ error: "Unable to load inventory." });
@@ -8329,24 +8338,93 @@ function shopMapRuleMatch(mapPolicy, brand, category) {
 // may carry "blockedBrands": [...] to replace this list without a deploy.
 const SHOP_BLOCKED_BRANDS_DEFAULT = ["SZ", "SUBZERO", "SUB-ZERO", "WOLF", "WG", "WOLF GOURMET", "COVE", "GAGGE", "GAGGENAU"];
 const brandKey = (v) => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
-// The list lives in the database now (Shop Orders -> Brands not sold online),
+// The list lives in the database now (Shop Orders -> Brands on the website),
 // seeded once from the default above (or data/shop-map-policy.json's
 // blockedBrands). Read from memory; refreshed on every change and every 5 min.
-let shopBlockedBrandEntries = [...SHOP_BLOCKED_BRANDS_DEFAULT];
+//
+// 12/9 (Andrew): "We need a multi-step don't show these on the website grid by
+// brand", because "Gaggenau and SZWC are approved for clearly labeled open box
+// sales online". Each row now carries a step, and whether the brand is left out
+// of promo codes:
+//   none      Show nothing                       (what the whole list meant until now)
+//   open_box  Show only open box                 (units ePASS marks OPEN, which the shop labels Open Box)
+//   map       Any price in cart, MAP on landing  (the shop's ordinary rules; a brand with no row)
+//   any       Any price on landing               (the price is on the card whatever the MAP)
+// Until the database has been read, everything on the old list shows nothing.
+let shopBrandRuleRows = SHOP_BLOCKED_BRANDS_DEFAULT.map((entry) => ({ entry, step: "none", noPromo: false }));
+// The rows Andrew chose to start on "show only open box" (12/9): Sub-Zero, Wolf, Cove and Gaggenau, under the
+// names and ePASS codes they were listed by. Wolf Gourmet (WG) was not named and stays on "show nothing".
+const SHOP_OPEN_BOX_START = ["SZ", "SUBZERO", "SUB-ZERO", "WOLF", "COVE", "GAGGE", "GAGGENAU"];
 async function refreshShopBlockedBrands() {
   try {
     let seed = SHOP_BLOCKED_BRANDS_DEFAULT;
     try { const { mapPolicy } = await loadShopData(); if (Array.isArray(mapPolicy?.blockedBrands) && mapPolicy.blockedBrands.length) seed = mapPolicy.blockedBrands; } catch {}
     await seedShopBlockedBrands(seed, "no e-commerce");
-    shopBlockedBrandEntries = (await listShopBlockedBrands()).map((r) => r.entry);
-  } catch (err) { console.error("Blocked brand list refresh failed:", err.message); }
+    const started = await startShopBrandSteps(SHOP_OPEN_BOX_START, "open_box");
+    if (started.length) console.log(`Brands on the website: ${started.join(", ")} carried over to "show only open box".`);
+    const rows = await listShopBlockedBrands();
+    const sig = (list) => JSON.stringify(list.map((r) => [brandKey(r.entry), r.step, !!r.noPromo]).sort());
+    const changed = sig(rows) !== sig(shopBrandRuleRows);
+    shopBrandRuleRows = rows;
+    if (changed) { invalidateShopCatalog(); invalidateShopOffers(); } // a catalog built on the rows as they were must not outlive them
+  } catch (err) { console.error("Brand rules refresh failed:", err.message); }
 }
 setTimeout(refreshShopBlockedBrands, 6 * 1000).unref?.();
 setInterval(refreshShopBlockedBrands, 5 * 60 * 1000).unref?.();
+const SHOP_BRAND_STEP_RANK = { none: 0, open_box: 1, map: 2, any: 3 };
+// One brand's rule, from every name it goes by: its shop name, an older name, its ePASS code.
+//   - A row under exactly one of those names decides. Two such rows that disagree: the stricter step, and no
+//     promo codes if either says so.
+//   - With no such row, a row of 4+ letters that one of the names starts with decides, but only a row that holds
+//     the brand back (show nothing / open box only). So WOLF still covers a longer name nobody has set, and a
+//     pricing step never spreads to a brand that merely starts the same way.
+//   - With neither: the shop's ordinary rules, promo codes allowed.
+function shopBrandRules() {
+  const rows = shopBrandRuleRows.map((r) => ({ key: brandKey(r.entry), step: SHOP_BRAND_STEP_RANK[r.step] != null ? r.step : "none", noPromo: r.noPromo === true })).filter((r) => r.key);
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const holding = rows.filter((r) => r.key.length >= 4 && SHOP_BRAND_STEP_RANK[r.step] <= SHOP_BRAND_STEP_RANK.open_box);
+  const strictest = (list) => list.reduce((a, b) => ({ step: SHOP_BRAND_STEP_RANK[b.step] < SHOP_BRAND_STEP_RANK[a.step] ? b.step : a.step, noPromo: a.noPromo || b.noPromo }), { step: "any", noPromo: false });
+  return (...names) => {
+    const keys = [...new Set(names.map(brandKey).filter(Boolean))];
+    const exact = keys.map((k) => byKey.get(k)).filter(Boolean);
+    if (exact.length) return { ...strictest(exact), from: "row" };
+    const near = holding.filter((r) => keys.some((k) => k.startsWith(r.key)));
+    if (near.length) return { ...strictest(near), from: "start" };
+    return { step: SHOP_BRAND_STEP_DEFAULT, noPromo: false, from: "" };
+  };
+}
+// "Is this brand's new product kept off the website?" - what "blocked" has always meant here, and still does: true
+// for "show nothing" and for "show only open box". The open-box units themselves are let through by shopUnitMayShow.
 function shopBrandBlocker() {
-  const keys = new Set(shopBlockedBrandEntries.map(brandKey).filter(Boolean));
-  const long = [...keys].filter((b) => b.length >= 4);
-  return (...names) => names.some((n) => { const k = brandKey(n); return k && (keys.has(k) || long.some((b) => k.startsWith(b))); });
+  const ruleFor = shopBrandRules();
+  return (...names) => { const step = ruleFor(...names).step; return step === "none" || step === "open_box"; };
+}
+// May a unit of a brand on this step be on the website at all? "Open box" is a unit ePASS marks OPEN: the one the
+// shop labels Open Box. A floor model (DISPLAY, labelled Floor Model) and a sealed closeout are not.
+const shopUnitMayShow = (step, serialType) => (step === "none" ? false : step === "open_box" ? String(serialType || "").trim().toUpperCase() === "OPEN" : true);
+// The entries that hold a brand's new product back, for the pages that still ask for "the blocked list".
+const shopHeldBackBrandEntries = () => shopBrandRuleRows.filter((r) => r.step === "none" || r.step === "open_box").map((r) => r.entry);
+// The grid on Shop Orders: one row for every brand the shop has a name for (data/shop-brand-names.json), with the
+// rule the shop is following for it right now, worked out by the same function the shop uses. A row on file that
+// belongs to no brand on the list (a name typed by hand) is listed after them.
+function shopBrandGrid() {
+  const idx = brandIndex(loadBrandTable());
+  const names = new Map(); // brand -> every other name it goes by (ePASS codes, ePASS descriptions)
+  const add = (brand, other) => { if (!brand) return; if (!names.has(brand)) names.set(brand, new Set()); if (other) names.get(brand).add(other); };
+  for (const brand of idx.byName.values()) add(brand);
+  for (const [code, brand] of idx.byCode) add(brand, code);
+  for (const [desc, brand] of idx.byDesc) add(brand, desc);
+  const ruleFor = shopBrandRules();
+  const taken = new Set();
+  const brands = [...names.entries()].map(([brand, others]) => {
+    const keys = [...new Set([brand, ...others].map(brandKey).filter(Boolean))];
+    keys.forEach((k) => taken.add(k));
+    const rule = ruleFor(brand, ...others);
+    return { brand, step: rule.step, noPromo: rule.noPromo, keys };
+  }).sort((a, b) => a.brand.localeCompare(b.brand, "en", { sensitivity: "base" }));
+  const others = shopBrandRuleRows.filter((r) => !taken.has(brandKey(r.entry))).map((r) => ({ brand: r.entry, step: SHOP_BRAND_STEP_RANK[r.step] != null ? r.step : "none", noPromo: r.noPromo === true, other: true }))
+    .sort((a, b) => a.brand.localeCompare(b.brand, "en", { sensitivity: "base" }));
+  return { brands, others };
 }
 
 // Brands whose ePASS L1 price counts as MAP (Andrew 11/18: ePASS holds only
@@ -8529,7 +8607,7 @@ const SHOP_STOCK_LOW_MAX = 3; // 1–3 units = Low Stock, 4+ = In Stock
 //   brandNames            — brand CODE → name, learned from the clearance list
 //   clearanceUnitKeys     — model|serial keys the clearance list already prices
 function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = ({ brand }) => brand, images, mapPolicy, mapFloor, mapRegular = {}, statusById, clearanceUnitKeys, mapExemptFor = () => "", pageKeys = new Set(), accessoryKeys = new Set(), l1MapBrand = () => false }) {
-  const brandBlocked = shopBrandBlocker();
+  const brandRule = shopBrandRules();
   const byModel = new Map();
   const heldByModel = new Map(); // ALL units spoken for / reserved, per model (for the stock table)
   for (const u of snapshot?.serialUnits || []) {
@@ -8583,7 +8661,8 @@ function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = 
     // One name per brand (11/18): NetSuite's spelling, by the model's own
     // record or its ePASS brand code; the name above when the table knows neither.
     const brand = nameBrand({ model: g.model, brandCode: g.brandCode, brand: brandWas }) || brandWas;
-    const blocked = brandBlocked(brand, brandWas, g.brandCode); // by the new name, the old one and the code: renaming never unblocks a brand
+    const rule = brandRule(brand, brandWas, g.brandCode); // by the new name, the old one and the code: renaming never unblocks a brand
+    const blocked = !shopUnitMayShow(rule.step, "ALL"); // these are sealed units: a brand on "show nothing" or "show only open box" (12/9) shows none of them
     const listed = !g.accessoryOnly && !blocked && !cfg.hidden && available.length > 0 && (available.length > 1 || cfg.showSingle);
     // A product the brand layer names is sellable from the setup prompt whenever
     // a sealed unit is free and priced, even when the grid wouldn't list it
@@ -8599,12 +8678,13 @@ function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = 
     const floor = g.map > 0 ? g.map : l1Floor > 0 ? l1Floor : mapFloor[g.key];
     const mapFrom = g.map > 0 ? "epass" : l1Floor > 0 ? "l1" : Number(floor) > 0 ? "feed" : "";
     const mapExempt = mapExemptFor(g.model);
-    const mapPublic = Boolean(price) && (Boolean(mapExempt) || Boolean(Number.isFinite(Number(floor)) && Number(floor) > 0 && price >= Number(floor) - 0.005 && (g.map > 0 || l1Floor > 0 || shopMapRuleMatch(mapPolicy, brand, g.category))));
+    const anyPrice = rule.step === "any"; // the brand is set to "any price on landing" (12/9): the price is on the card whatever the MAP
+    const mapPublic = Boolean(price) && (Boolean(mapExempt) || anyPrice || Boolean(Number.isFinite(Number(floor)) && Number(floor) > 0 && price >= Number(floor) - 0.005 && (g.map > 0 || l1Floor > 0 || shopMapRuleMatch(mapPolicy, brand, g.category))));
     // The catalog page's row also says where the MAP came from (mapFrom) and
     // what the shop card shows (card): "price", "floor" (the MAP, with the
     // real price in the cart), "cart" ("Price in cart") or "call".
     models.push({ model: g.model, key: g.key, brand, brandCode: g.brandCode, description: g.description, product: g.prod, subclass: g.subclass, merchClass: g.merchClass, category: g.category,
-      netsuite: ns.source === "netsuite", merchCategory: ns.merchCategory || "", merchClass: ns.merchClass || "", merchSubclass: ns.merchSubclass || "", inStock: g.units.length, held: heldByModel.get(g.key) || 0, available: available.length, listPrice: g.list || null, listCode: g.listCode, map: g.map || l1Floor || null, mapCode: g.map > 0 ? g.mapCode : l1Floor > 0 ? "L1" : g.mapCode, mapFrom, l1Brand: usesL1, card: !price ? "call" : mapPublic ? "price" : Number.isFinite(Number(floor)) && price < Number(floor) ? "floor" : "cart", l1: g.l1 || null, price: price || null, settings: { price: cfg.price ?? null, showSingle: !!cfg.showSingle, hidden: !!cfg.hidden, note: cfg.note || "", badge: cfg.badge || "", badgeStyle: cfg.badgeStyle || "red", hideStockBadge: !!cfg.hideStockBadge, mapExempt: !!cfg.mapExempt }, mapExempt: mapExemptFor(g.model), listed, blocked, reason: blocked ? "brand doesn't allow online sale" : cfg.hidden ? "hidden" : g.accessoryOnly ? (accessorySell ? "accessory — sold from the setup prompt, not the grid" : !available.length ? "accessory — none available" : "accessory — no price") : !available.length ? "none available" + (heldByModel.get(g.key) ? ` (${heldByModel.get(g.key)} spoken for)` : "") : available.length === 1 && !cfg.showSingle ? "single unit (toggle to show)" : !price ? "no price — call for price" : "" });
+      netsuite: ns.source === "netsuite", merchCategory: ns.merchCategory || "", merchClass: ns.merchClass || "", merchSubclass: ns.merchSubclass || "", inStock: g.units.length, held: heldByModel.get(g.key) || 0, available: available.length, listPrice: g.list || null, listCode: g.listCode, map: g.map || l1Floor || null, mapCode: g.map > 0 ? g.mapCode : l1Floor > 0 ? "L1" : g.mapCode, mapFrom, l1Brand: usesL1, card: !price ? "call" : mapPublic ? "price" : Number.isFinite(Number(floor)) && price < Number(floor) ? "floor" : "cart", l1: g.l1 || null, price: price || null, settings: { price: cfg.price ?? null, showSingle: !!cfg.showSingle, hidden: !!cfg.hidden, note: cfg.note || "", badge: cfg.badge || "", badgeStyle: cfg.badgeStyle || "red", hideStockBadge: !!cfg.hideStockBadge, mapExempt: !!cfg.mapExempt }, mapExempt: mapExemptFor(g.model), listed, blocked, reason: blocked ? (rule.step === "open_box" ? "only open box is sold online" : "brand doesn't allow online sale") : cfg.hidden ? "hidden" : g.accessoryOnly ? (accessorySell ? "accessory — sold from the setup prompt, not the grid" : !available.length ? "accessory — none available" : "accessory — no price") : !available.length ? "none available" + (heldByModel.get(g.key) ? ` (${heldByModel.get(g.key)} spoken for)` : "") : available.length === 1 && !cfg.showSingle ? "single unit (toggle to show)" : !price ? "no price — call for price" : "" });
     if (!listed && !accessorySell) continue;
     for (const x of available) {
       items.push({
@@ -8615,6 +8695,7 @@ function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = 
         deal: shopDealGroupFor({ product: g.prod, subclass: g.subclass, category: g.category, price }), ...shopDealSlot({ product: g.prod, subclass: g.subclass, category: g.category, price }), mapPublic, mapExempt, mapFloor: Number.isFinite(Number(floor)) ? Number(floor) : null,
         mapRegular: Number(mapRegular[g.key]) > 0 ? Number(mapRegular[g.key]) : null, // the price without promotions (11/18) — see regularPriceToShow
         badge: cfg.badge || "", badgeStyle: cfg.badgeStyle || "red", hideStockBadge: !!cfg.hideStockBadge,
+        ...(anyPrice ? { anyPrice: true } : {}), ...(rule.noPromo ? { noPromo: true } : {}), // the brand's row on the grid (12/9)
         ...(accessorySell ? { gridHidden: true } : {})
       });
     }
@@ -8800,7 +8881,7 @@ async function computeShopCatalogFresh() {
   const serialWritten = snapshot?.serialWritten || {};
   const lookupKeyed = (map, composite, serial) => map[composite] ?? map[serial];
 
-  const brandBlocked = shopBrandBlocker();
+  const brandRule = shopBrandRules();
   // MAP exemption (Andrew 10/12): a discontinued model is no longer subject
   // to MAP, so its price shows on the card right away. Three signals, any one
   // is enough: the Store Catalog's per-model "MAP exempt" switch, NetSuite's
@@ -8832,7 +8913,8 @@ async function computeShopCatalogFresh() {
   for (const item of clearance.items || []) {
     if (statusById.has(item.id)) continue; // sold, held, or web-locked
     const itemBrand = nameBrand({ model: item.model, brandCode: item.brandCode, brand: item.brand }) || item.brand; // one name per brand (11/18)
-    if (brandBlocked(itemBrand, item.brand, item.brandCode)) continue; // brand doesn't allow online sale
+    const rule = brandRule(itemBrand, item.brand, item.brandCode);
+    if (rule.step === "none") continue; // brand doesn't allow online sale
     const serial = String(item.serial || "").trim().toUpperCase();
     const composite = normalizeModelKey(item.model) + "|" + serial;
     if (snapshotKeys && !snapshotKeys.has(composite) && !snapshotKeys.has(serial)) continue; // no longer in ePASS
@@ -8842,6 +8924,9 @@ async function computeShopCatalogFresh() {
     const price = override ? Number(override.price) : Number(item.price || 0);
     if (!Number.isFinite(price) || price <= 0) continue;
     const serialType = lookupKeyed(serialTypes, composite, serial) || "";
+    // "Show only open box" (12/9): of such a brand, only a unit ePASS marks OPEN is on the website - the one the
+    // shop labels Open Box. Its floor models and closeouts are not.
+    if (!shopUnitMayShow(rule.step, serialType)) continue;
     // Public (no-profile) price: whitelisted brand+category AND a MAP/UMRP
     // floor exists for the model AND our price is at or above it. No floor
     // entry → stays behind the gate; a penny below the floor → gate.
@@ -8864,7 +8949,8 @@ async function computeShopCatalogFresh() {
     // their price shows on the card. DISPLAY units are not — floor models
     // keep the in-cart reveal so the showroom isn't sold off a chip at a time.
     const mapExempt = mapExemptFor(item.model) || (String(serialType).toUpperCase() === "OPEN" ? "open" : "");
-    const mapPublic = Boolean(mapExempt) || Boolean(
+    const anyPrice = rule.step === "any"; // the brand is set to "any price on landing" (12/9)
+    const mapPublic = Boolean(mapExempt) || anyPrice || Boolean(
       (brandFloor > 0 || shopMapRuleMatch(mapPolicy, item.brand, item.category)) &&
       Number.isFinite(Number(floor)) &&
       price >= Number(floor) - 0.005
@@ -8896,6 +8982,8 @@ async function computeShopCatalogFresh() {
       mapFloor: itemMapFloor,
       mapFrom: floorFrom, mapCode: floorFrom === "epass" ? String(modelLevels?.mapCode || "") : "",
       mapRegular: Number(mapRegular[normalizeModelKey(item.model)]) > 0 ? Number(mapRegular[normalizeModelKey(item.model)]) : null,
+      ...(anyPrice ? { anyPrice: true } : {}), ...(rule.noPromo ? { noPromo: true } : {}), // the brand's row on the grid (12/9)
+      ...(rule.step === "open_box" ? { openBoxOnly: true } : {}), // for the search-engine pages: this brand's pages say Open Box (lib/shop-seo.js)
       source: "clearance"
     });
   }
@@ -9034,6 +9122,37 @@ const SHOP_UNCRATE_LINE = { id: "uncrate-set-in-place", name: "Uncrate, set in p
 //            [{ key, model, shown, brand, description, qty, price }]. With any of them the order has no day:
 //            a consultant schedules one delivery (or says when to pick up) once everything has arrived.
 //   preview  a day not picked yet is not an error; the cart is priced and delivery comes back `needsDate`.
+// What a promo code may touch in a cart that holds a brand left out of promo codes (12/9), or null when the cart
+// holds none - then nothing below changes anything. A code takes nothing off such a brand's appliances or their
+// installation, they do not count toward the code's minimum, and a delivery code needs another appliance in the
+// cart. `items`, `special` and `addons` are as priceShopCart returns them (and as an order keeps them).
+function shopPromoScope({ items = [], special = [], addons = [] } = {}) {
+  const all = Array.isArray(items) ? items : [], sp = Array.isArray(special) ? special : [], ad = Array.isArray(addons) ? addons : [];
+  const offItems = all.filter((i) => i?.noPromo), offSpecial = sp.filter((x) => x?.noPromo);
+  if (!offItems.length && !offSpecial.length) return null;
+  const offIds = new Set(offItems.map((i) => String(i.id))), offKeys = new Set(offSpecial.map((x) => String(x.key)));
+  const okItems = all.filter((i) => !i?.noPromo), okSpecial = sp.filter((x) => !x?.noPromo);
+  return {
+    items: okItems, special: okSpecial,
+    addons: ad.filter((a) => !(a?.forItemId != null && offIds.has(String(a.forItemId))) && !(a?.forSpecial != null && offKeys.has(String(a.forSpecial)))),
+    any: okItems.length + okSpecial.length > 0,
+    itemsTotal: Math.round((okItems.reduce((s, i) => s + i.price, 0) + okSpecial.reduce((s, x) => s + x.price * x.qty, 0)) * 100) / 100,
+    brands: [...new Set([...offItems, ...offSpecial].map((x) => String(x.brand || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  };
+}
+// The three amounts a code is figured from, for a priced cart (priced without the code).
+function shopPromoBase(priced, scope = shopPromoScope(priced)) {
+  return scope
+    ? { itemsTotal: scope.itemsTotal, deliveryPrice: scope.any ? priced.totals.delivery : 0, installTotal: installTotalOf(scope.addons) }
+    : { itemsTotal: priced.totals.items, deliveryPrice: priced.totals.delivery, installTotal: installTotalOf(priced.addons) };
+}
+// The lines a code's discount is split over for the office (promoOrderRecord): never a line of a brand left out.
+function shopPromoRecordParts({ items = [], special = [], addons = [] } = {}, discount = 0) {
+  const scope = shopPromoScope({ items, special, addons });
+  return { items: [...(scope ? scope.items : items || []), ...shopSpecialAsItems(scope ? scope.special : special)], addons: scope ? scope.addons : addons, discount };
+}
+const shopBrandList = (brands) => (brands.length <= 1 ? brands.join("") : `${brands.slice(0, -1).join(", ")} or ${brands[brands.length - 1]}`);
+
 function priceShopCart(catalog, cart, fulfillment, promo = null, extra = null) {
   const itemById = new Map(catalog.items.map((i) => [i.id, i]));
   const addonMap = shopAddonById(catalog.addons);
@@ -9124,14 +9243,19 @@ function priceShopCart(catalog, cart, fulfillment, promo = null, extra = null) {
   // fee). A retailer's own discount reduces the taxable sales price in
   // Texas, so tax is figured on the discounted base - for installation only
   // the share that came off taxable (freestanding) install lines.
-  const installTotal = installTotalOf(addons);
-  const discount = promo ? promoDiscount(promo, { itemsTotal, deliveryPrice: delivery.price, installTotal }) : 0;
+  // A brand left out of promo codes (12/9): the code is figured on what is left (shopPromoScope). With no such
+  // brand in the cart `scope` is null and every number below is what it always was.
+  const scope = promo ? shopPromoScope({ items, special, addons }) : null;
+  const installTotal = installTotalOf(scope ? scope.addons : addons);
+  const discount = promo ? promoDiscount(promo, { itemsTotal: scope ? scope.itemsTotal : itemsTotal, deliveryPrice: scope && !scope.any ? 0 : delivery.price, installTotal }) : 0;
+  // the brands to name beside the code ("excludes ..."): only when leaving them out changed what the code takes off
+  const excludes = scope && promoDiscount(promo, { itemsTotal, deliveryPrice: delivery.price, installTotal: installTotalOf(addons) }) !== discount ? scope.brands : null;
   const target = promo ? promoTarget(promo.kind) : "";
   const discountOnDelivery = target === "delivery" ? discount : 0;
   const discountOnInstall = target === "install" ? discount : 0;
   const discountOnItems = discount - discountOnDelivery - discountOnInstall;
   const discountOnTaxableInstall = discountOnInstall > 0
-    ? promoDiscountLines(promo, { addons, discount: discountOnInstall }).reduce((s, l) => s + (l.taxable ? l.amount : 0), 0) : 0;
+    ? promoDiscountLines(promo, { addons: scope ? scope.addons : addons, discount: discountOnInstall }).reduce((s, l) => s + (l.taxable ? l.amount : 0), 0) : 0;
 
   // Tax: items, parts, and delivery always; install labor only when the
   // addon is flagged taxable (freestanding product — built-ins are exempt).
@@ -9146,12 +9270,12 @@ function priceShopCart(catalog, cart, fulfillment, promo = null, extra = null) {
     special,
     addons,
     delivery,
-    promo: promo ? { ...publicPromo(promo), id: promo.id, discount } : null,
+    promo: promo ? { ...publicPromo(promo), id: promo.id, discount, ...(excludes ? { excludes } : {}) } : null,
     totals: {
       items: Math.round(itemsTotal * 100) / 100,
       addons: Math.round(addonsTotal * 100) / 100,
       delivery: delivery.price,
-      ...(promo ? { discount, promo: { code: promo.code, description: promo.description, kind: promo.kind, value: promo.value } } : {}),
+      ...(promo ? { discount, promo: { code: promo.code, description: promo.description, kind: promo.kind, value: promo.value, ...(excludes ? { excludes } : {}) } } : {}),
       fulfillment: method,
       deliveryDate: delivery.date || null,
       ...(delivery.manualSchedule ? { deliverySchedule: delivery.together ? "together" : "call" } : {}),
@@ -9172,12 +9296,16 @@ async function resolveShopPromo({ code, priced, shopper }) {
   const promo = await findShopPromoByCode(clean);
   if (!promo) return { error: "That promo code isn't valid." };
   const shopperUses = shopper ? await countShopperPromoRedemptions({ promoId: promo.id, shopperId: shopper.id }) : 0;
-  const reason = promoBlockReason(promo, {
-    subtotal: priced.totals.items,
-    shopperUses,
-    pickup: priced.totals.fulfillment === "pickup",
-    installTotal: installTotalOf(priced.addons)
-  });
+  const scope = shopPromoScope(priced);
+  const base = shopPromoBase(priced, scope), whole = scope ? shopPromoBase(priced, null) : base;
+  const blockedBy = (b) => promoBlockReason(promo, { subtotal: b.itemsTotal, shopperUses, pickup: priced.totals.fulfillment === "pickup", installTotal: b.installTotal });
+  const reason = blockedBy(base);
+  if (scope) {
+    // A brand left out of promo codes (12/9). When the code would have worked on the whole cart and does not, or
+    // has nothing left to take anything off, the reason is that brand: say so by name.
+    const lost = reason ? !blockedBy(whole) : !(promoDiscount(promo, base) > 0) && promoDiscount(promo, whole) > 0;
+    if (lost) return { error: `That code doesn't apply to ${shopBrandList(scope.brands)}.` };
+  }
   if (reason) return { error: reason };
   return { promo };
 }
@@ -9206,7 +9334,7 @@ app.post("/api/shop/promo-check", rateLimit("shop-promo-check", 30, 15 * 60 * 10
     if (priced.unavailable) return res.status(409).json({ error: "An item in your cart is no longer available. Refresh to see what's still in stock." });
     const promoRes = await resolveShopPromo({ code, priced, shopper });
     if (promoRes.error) return res.status(400).json({ error: promoRes.error });
-    const discount = promoDiscount(promoRes.promo, { itemsTotal: priced.totals.items, deliveryPrice: priced.totals.delivery, installTotal: installTotalOf(priced.addons) });
+    const discount = promoDiscount(promoRes.promo, shopPromoBase(priced)); // on what the code may touch (12/9)
     return res.json({ ok: true, promo: publicPromo(promoRes.promo), discount });
   } catch (err) {
     console.error("Promo check failed:", err.message);
@@ -9226,7 +9354,14 @@ const invalidateShopOffers = () => { shopOffersCache = { at: 0, value: null }; }
 async function shopOffersNow() {
   if (shopOffersCache.value && Date.now() - shopOffersCache.at < 30 * 1000) return shopOffersCache.value;
   const [offers, display] = await Promise.all([listFeaturedShopPromos(), getShopPromoDisplay()]);
-  const value = { headline: display.headline || PROMO_DISPLAY_DEFAULT_HEADLINE, offers };
+  // Brands left out of promo codes that have something on the shop right now (12/9), so the band can say
+  // "Excludes ...". If the catalog cannot be read the codes still show, without the line.
+  let excludes = [];
+  if (offers.length) {
+    try { const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS }); excludes = [...new Set((catalog.items || []).filter((i) => i.noPromo && !i.gridHidden).map((i) => String(i.brand || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
+    catch (err) { console.warn("Shop offers: brands left out of promo codes unreadable -", err.message); }
+  }
+  const value = { headline: display.headline || PROMO_DISPLAY_DEFAULT_HEADLINE, offers, ...(excludes.length ? { excludes } : {}) };
   shopOffersCache = { at: Date.now(), value };
   return value;
 }
@@ -9687,6 +9822,7 @@ async function shopDescribeModels(models, catalog) {
   const addonsFile = shopData?.addons || {};
   const addonIndex = buildAddonIndex(addonsFile);
   const blocked = shopBrandBlocker();
+  const brandRule = shopBrandRules();
   const byKey = shopUnitsByModel(catalog);
   return models.map((asked) => {
     // The model number swap (Andrew 11/12, the Inventory Lookup rule): a
@@ -9733,6 +9869,7 @@ async function shopDescribeModels(models, catalog) {
       category: first?.category || "",
       image: first?.image || "",
       inquireOnly: blocked(brand, first?.brandCode, r?.supplier, known.vendor),
+      noPromo: brandRule(brand, first?.brandCode, r?.supplier, known.vendor).noPromo, // the brand is left out of promo codes (12/9); for the checkout, not sent to the website
       inStock: (hit?.newUnits || 0) > 0,
       available: hit?.newUnits || 0,
       units: hit?.items || []
@@ -10219,7 +10356,7 @@ async function shopResolveCheckout({ lines, zip = "", catalog, prefer = [] }) {
     }
     units.forEach((u) => cart.itemIds.push(u.id));
     if (rest.kind === "special") {
-      special.push({ key, model: itemModel, shown, brand: d.brand || "", description: d.description || "", qty: short, price: rest.price });
+      special.push({ key, model: itemModel, shown, brand: d.brand || "", description: d.description || "", qty: short, price: rest.price, ...(d.noPromo ? { noPromo: true } : {}) });
       for (const [id, qty] of Object.entries(restShare)) cart.addons.push({ id, qty, specialKey: key });
     } else if (rest.kind === "quote") {
       quote.push({ model: itemModel, qty: short, notes: SHOP_CHECKOUT_QUOTE_NOTES[rest.reason] || "",
@@ -10351,7 +10488,7 @@ app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
       pickup: { name: SHOP_PICKUP_OFFER.name, price: 0 },
       uncrate: { name: SHOP_UNCRATE_LINE.name, description: SHOP_UNCRATE_LINE.description },
       totals: priced ? priced.totals : null,
-      promo: priced?.promo ? { code: priced.promo.code, description: priced.promo.description || "", discount: priced.promo.discount } : null,
+      promo: priced?.promo ? { code: priced.promo.code, description: priced.promo.description || "", discount: priced.promo.discount, ...(priced.promo.excludes?.length ? { excludes: priced.promo.excludes } : {}) } : null,
       ...(promoError ? { promoError } : {}),
       shopper: shopper ? { ...shopperProfilePayload(shopper), hasAddress: shopperHasDeliveryAddress(shopper) } : null
     });
@@ -10790,6 +10927,7 @@ app.get("/api/shop/catalog", async (req, res) => {
         description: i.description,
         condition: i.condition,
         ...(i.closeout ? { closeout: true } : {}), // a sealed unit at its own price: the card says "Closeout" (12/1)
+        ...(i.noPromo ? { noPromo: true } : {}), // the brand is left out of promo codes (12/9): the cart figures a code without it
         serialType: i.serialType || "",
         image: i.image,
         photoActual: !!i.photoActual,
@@ -12302,7 +12440,7 @@ app.get("/api/shop/stock-models", requirePagePermission("/shop-orders.html", "/s
       // under the floor ("below": the card shows the floor and the real price is in the cart) or with no floor on
       // file at all ("nofloor": the card says Price in cart). Nothing to watch once the model is end of line.
       mapFloor: i.mapFloor ?? null, mapFrom: i.mapFrom || "", mapCode: i.mapCode || "",
-      ...(i.closeout && !i.mapExempt ? (Number.isFinite(i.mapFloor) ? (i.price < i.mapFloor - 0.005 ? { watch: "below", under: Math.round((i.mapFloor - i.price) * 100) / 100 } : {}) : { watch: "nofloor" }) : {}),
+      ...(i.closeout && !i.mapExempt && !i.anyPrice ? (Number.isFinite(i.mapFloor) ? (i.price < i.mapFloor - 0.005 ? { watch: "below", under: Math.round((i.mapFloor - i.price) * 100) / 100 } : {}) : { watch: "nofloor" }) : {}),
       image: i.image || "", photoActual: !!i.photoActual, photoTakenAt: i.photoTakenAt || "",
       // where the picture comes from: "unit" (this serial's own photo), "actual" / "supplier" (set for the model), "" (catalog thumbnail)
       photoSource: i.photoSource || "", catalogImage: i.catalogImage || "", modelKey: normalizeModelKey(i.model), photoCount: (i.images || []).length,
@@ -12317,7 +12455,7 @@ app.get("/api/shop/stock-models", requirePagePermission("/shop-orders.html", "/s
     const onStore = new Set(outlet.map((u) => u.id));
     const statuses = await listClearanceStatuses().catch(() => []);
     const statusById = new Map(statuses.map((st) => [st.itemId, st]));
-    const blocked = shopBrandBlocker();
+    const brandRule = shopBrandRules();
     const me = String(req.authUser?.kind === "db" ? req.authUser.email : "").toLowerCase();
     const outletOff = [];
     for (const i of liveList?._meta?.live ? liveList.items : []) {
@@ -12329,13 +12467,13 @@ app.get("/api/shop/stock-models", requirePagePermission("/shop-orders.html", "/s
         id: i.id, model: i.model, serial: i.serial, serialType: i.serialType || "", brand: i.brand, description: i.description, categoryLabel: catLabels[i.category] || i.category,
         why, rule: i.rule, ruleLabel: i.ruleLabel || "", days: i.days ?? null, received: i.received || "", location: i.location || "", bin: i.bin || "",
         list: i.list ?? null, tagPrice: i.tagPrice ?? null, price: i.price ?? null,
-        notOnline: blocked(i.brand, i.brandCode), // a brand that is never sold online still wants a price for the floor
+        notOnline: !shopUnitMayShow(brandRule(i.brand, i.brandCode).step, i.serialType), // a unit the website will not show (its brand's step, 12/9) still wants a price for the floor
         ...(st ? { mark: { status: st.status, byName: st.byName || st.byEmail || "", salesOrder: st.salesOrder || "", heldUntil: st.heldUntil || "", at: st.at || "", canRelease: st.status !== "web" && Boolean(exec || (me && st.byEmail === me)) } } : {}), // a web-order lock is released by its order, never from here
         ...(exec ? { cost: i.cost ?? null } : {})
       });
     }
     return res.json({ models, outlet, outletOff, exec, modelPhotos: catalog.modelPhotos || {}, modelPhotoMax: MODEL_PHOTO_MAX, brands: distinct((m) => m.brand), merchClasses: distinct((m) => m.merchClass), merchCategories: distinct((m) => m.merchCategory),
-      netsuiteModels: models.filter((m) => m.netsuite).length, snapshot: catalog.snapshot, paused: catalog.paused, lowMax: SHOP_STOCK_LOW_MAX, blockedBrands: shopBlockedBrandEntries,
+      netsuiteModels: models.filter((m) => m.netsuite).length, snapshot: catalog.snapshot, paused: catalog.paused, lowMax: SHOP_STOCK_LOW_MAX, blockedBrands: shopHeldBackBrandEntries(),
       mapExempt: catalog.mapExemptStats || null, l1MapBrands: catalog.l1MapBrands || [] });
   } catch (err) {
     console.error("Stock models failed:", err.message);
@@ -14973,7 +15111,7 @@ app.post("/api/shop/submit-order", rateLimit("shop-submit-order", 20, 60 * 60 * 
       delivery: priced.delivery,
       // The ePASS misc code / NetSuite item / per-line split ride on the
       // stored order only; the shopper's response below gets priced.totals.
-      totals: { ...(priced.promo ? { ...priced.totals, promo: { ...priced.totals.promo, ...promoOrderRecord(promoRes.promo, { items: [...priced.items, ...shopSpecialAsItems(priced.special)], addons: priced.addons, discount: priced.promo.discount }) } } : priced.totals), ...(co ? { origin: "checkout" } : {}) },
+      totals: { ...(priced.promo ? { ...priced.totals, promo: { ...priced.totals.promo, ...promoOrderRecord(promoRes.promo, shopPromoRecordParts(priced, priced.promo.discount)) } } : priced.totals), ...(co ? { origin: "checkout" } : {}) },
       lockConflicts: [],
       stripeCustomerId: String(setupIntent.customer || ""),
       setupIntentId,
@@ -15092,7 +15230,7 @@ app.get("/api/shop-orders", requirePagePermission("/shop-orders.html"), async (r
       for (const o of orders) {
         const pr = o.totals?.promo;
         const now = pr?.code && !pr.epassMiscCode ? byCode.get(pr.code) : null;
-        if (now?.epassMiscCode) o.totals.promo = { ...pr, ...promoOrderRecord({ ...now, kind: pr.kind || now.kind }, { items: [...(o.items || []), ...shopSpecialAsItems(o.special)], addons: o.addons, discount: o.totals.discount }), fromCode: true };
+        if (now?.epassMiscCode) o.totals.promo = { ...pr, ...promoOrderRecord({ ...now, kind: pr.kind || now.kind }, shopPromoRecordParts(o, o.totals.discount)), fromCode: true };
       }
     }
     const snapshotAgeHours = snapshot?.uploadedAt
@@ -15675,35 +15813,48 @@ app.post("/api/shop/delivery-zips/remove", requirePagePermission("/shop-orders.h
   } catch (err) { return res.status(400).json({ error: err.message || "Unable to remove those ZIPs." }); }
 });
 
-// Brands never sold online (Shop Orders -> Brands not sold online).
-app.get("/api/shop/blocked-brands", requirePagePermission("/shop-orders.html"), async (req, res) => {
-  try { return res.json({ brands: await listShopBlockedBrands() }); }
-  catch (err) { return res.status(500).json({ error: err.message || "Unable to load the blocked brands." }); }
+// Brands on the website (Shop Orders): the grid, one row per brand (12/9). It took the place of "Brands not sold
+// online"; /api/shop/blocked-brands is gone with it.
+const shopBrandGridOut = () => ({ steps: SHOP_BRAND_STEPS, standard: SHOP_BRAND_STEP_DEFAULT, ...shopBrandGrid() });
+app.get("/api/shop/brand-grid", requirePagePermission("/shop-orders.html"), async (req, res) => {
+  try { await refreshShopBlockedBrands(); return res.json(shopBrandGridOut()); }
+  catch (err) { return res.status(500).json({ error: err.message || "Unable to load the brands." }); }
 });
-app.post("/api/shop/blocked-brands", requirePagePermission("/shop-orders.html"), async (req, res) => {
+// { brand, step, noPromo }: one row of the grid as it should now stand. { brand, add: true }: a name that is not on
+// the grid yet, added on the usual rules so nothing changes until a step is picked for it.
+app.post("/api/shop/brand-grid", requirePagePermission("/shop-orders.html"), async (req, res) => {
   try {
-    const added = await addShopBlockedBrands({ entries: req.body?.entries, label: req.body?.label || "", by: req.authUser?.email || "" });
-    invalidateShopCatalog();
+    const typed = String(req.body?.brand || "").replace(/\s+/g, " ").trim().slice(0, 40);
+    const adding = req.body?.add === true;
+    const step = adding ? SHOP_BRAND_STEP_DEFAULT : String(req.body?.step || "");
+    if (!SHOP_BRAND_STEPS.includes(step)) return res.status(400).json({ error: "Pick one of the steps." });
+    if (brandKey(typed).length < 2) return res.status(400).json({ error: "Enter a brand name." });
+    await refreshShopBlockedBrands(); // the rows as they stand, so "was" is right and rows set on another server are not undone
+    const grid = shopBrandGrid();
+    const row = grid.brands.find((x) => x.keys.includes(brandKey(typed))) || null; // a brand on the list, under any name it goes by
+    const was = row ? { step: row.step, noPromo: row.noPromo } : grid.others.find((x) => brandKey(x.brand) === brandKey(typed)) || null;
+    if (adding && (row || was)) return res.status(400).json({ error: `${row ? row.brand : was.brand} is already on the grid.` });
+    const noPromo = !adding && req.body?.noPromo === true;
+    await setShopBrandRule({ entry: row ? row.brand : typed, alsoKeys: row ? row.keys : [], step, noPromo, by: req.authUser?.email || "" });
+    invalidateShopCatalog(); invalidateShopOffers();
     await refreshShopBlockedBrands();
-    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "shop_blocked_brands_added", targetUserId: null, detail: { added, label: String(req.body?.label || "").slice(0, 60) } }).catch(() => {});
-    return res.json({ ok: true, added, brands: await listShopBlockedBrands() });
-  } catch (err) { return res.status(400).json({ error: err.message || "Unable to add that brand." }); }
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "shop_brand_rule_set", targetUserId: null,
+      detail: { brand: row ? row.brand : typed, step, noPromo, ...(was ? { was: { step: was.step, noPromo: !!was.noPromo } } : {}) } }).catch(() => {});
+    return res.json({ ok: true, ...shopBrandGridOut() });
+  } catch (err) { return res.status(400).json({ error: err.message || "Unable to save that brand." }); }
 });
-app.patch("/api/shop/blocked-brands/:entry", requirePagePermission("/shop-orders.html"), async (req, res) => {
+// Only a row that belongs to no brand on the list (a name typed by hand) can be taken off; a brand on the list
+// goes back to the ordinary rules by picking that step.
+app.delete("/api/shop/brand-grid/:entry", requirePagePermission("/shop-orders.html"), async (req, res) => {
   try {
-    await setShopBlockedBrandLabel({ entry: req.params.entry, label: req.body?.label || "" });
-    invalidateShopCatalog();
-    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "shop_blocked_brand_relabeled", targetUserId: null, detail: { entry: String(req.params.entry).slice(0, 40), label: String(req.body?.label || "").slice(0, 60) } }).catch(() => {});
-    return res.json({ ok: true, brands: await listShopBlockedBrands() });
-  } catch (err) { return res.status(400).json({ error: err.message || "Unable to update that brand." }); }
-});
-app.delete("/api/shop/blocked-brands/:entry", requirePagePermission("/shop-orders.html"), async (req, res) => {
-  try {
-    const removed = await removeShopBlockedBrand(req.params.entry);
-    invalidateShopCatalog();
     await refreshShopBlockedBrands();
-    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "shop_blocked_brand_removed", targetUserId: null, detail: { entry: String(req.params.entry).slice(0, 40), removed } }).catch(() => {});
-    return res.json({ ok: true, removed, brands: await listShopBlockedBrands() });
+    const hit = shopBrandGrid().others.find((x) => brandKey(x.brand) === brandKey(req.params.entry));
+    if (!hit) return res.status(400).json({ error: "That brand is on the list: pick a step for it." });
+    const removed = await removeShopBlockedBrand(hit.brand);
+    invalidateShopCatalog(); invalidateShopOffers();
+    await refreshShopBlockedBrands();
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "shop_brand_rule_removed", targetUserId: null, detail: { brand: String(hit.brand).slice(0, 40), was: { step: hit.step, noPromo: !!hit.noPromo }, removed } }).catch(() => {});
+    return res.json({ ok: true, removed, ...shopBrandGridOut() });
   } catch (err) { return res.status(400).json({ error: err.message || "Unable to remove that brand." }); }
 });
 
@@ -23527,7 +23678,7 @@ app.post("/api/po-eta-import/match", requirePoEta, poEtaFile, async (req, res) =
     const sheet = parsed.sheets[sheetIndex];
     const mapping = poEtaMappingFrom(req.body?.mapping);
     for (const f of PO_ETA_FIELDS) if (mapping[f] != null && (mapping[f] < 0 || mapping[f] >= sheet.headers.length)) mapping[f] = null;
-    const rows = extractPoEtaRows(sheet, mapping, vendor.key);
+    const rows = extractPoEtaRows(sheet, mapping, vendor.key, vendor.key === "szwc" ? { szwcHolidays: await listSzwcHolidayTrucks().catch(() => []) } : {});
     const open = await poEtaOpenLines();
     const result = matchPoEtaRows({ rows, openLines: open.lines, vendorKey: vendor.key, today: poEtaToday() });
     const recent = await recentPoEtaExports({ days: 21 }).catch(() => new Map());
@@ -23623,6 +23774,50 @@ app.post("/api/written-models/upload", requireWrittenModels, (req, res) => {
       return res.status(400).json({ error: uploadErr.message || "Unable to read that report." });
     }
   });
+});
+// Sub-Zero delivery check (12/10, Ordering Report): the Commerce Cloud
+// Delivery Date Details export -> dates more than 7 days from the truck, and
+// lines stock on hand could cover, with the report's own sell / STD / margin.
+// Nothing is kept. See docs/purchasing/szwc-delivery-check.md.
+app.post("/api/written-models/szwc-check", requireWrittenModels, (req, res) => {
+  wmUpload.single("file")(req, res, async (err) => {
+    if (err) return res.status(400).json({ error: err.code === "LIMIT_FILE_SIZE" ? "That file is larger than 25 MB." : "Upload failed — please try again." });
+    try {
+      if (!req.file?.buffer?.length) return res.status(400).json({ error: "Attach the Sub-Zero Delivery Date Details export (.csv)." });
+      const [finance, holidays] = await Promise.all([financeRows(), listSzwcHolidayTrucks().catch(() => [])]);
+      const read = readSzwcFile(req.file.buffer, req.file.originalname || "", finance.poOpen || [], holidays);
+      const [needDates, inventory] = await Promise.all([szwcOrderNeedDates(), getInventoryIndex().catch(() => null)]);
+      const check = buildSzwcDeliveryCheck({ rows: read.matched.rows, needDates, inventory, szOrders: read.szOrders, holidays, today: new Date().toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE }) });
+      await addSzwcOrderingFacts(check);
+      wmAudit(req, "szwc_delivery_check", { filename: read.filename, lines: read.lineCount, moves: check.moves.length, cancels: check.cancels.length });
+      return res.json({ ok: true, filename: read.filename, lines: read.lineCount, matched: read.matched.summary, ...check });
+    } catch (checkErr) {
+      console.error("Sub-Zero delivery check failed:", checkErr.message);
+      return res.status(400).json({ error: checkErr.message || "Unable to read that file." });
+    }
+  });
+});
+// Sub-Zero holiday trucks (12/10): order cutoff, ship day, delivery day. They
+// replace that week's Thursday truck for the Ordering Report check and the
+// dates the PO ETA Import Builder writes to ePASS. Edited by executives.
+app.get("/api/szwc/holiday-trucks", requirePagePermission("/written-models.html", "/po-eta-import.html"), async (req, res) => {
+  try { return res.json({ trucks: await listSzwcHolidayTrucks() }); }
+  catch (err) { console.error("Sub-Zero holiday trucks failed:", err.message); return res.status(500).json({ error: "The holiday trucks could not be loaded." }); }
+});
+app.post("/api/szwc/holiday-trucks", requireWrittenModels, requireExecutiveApi, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const trucks = await saveSzwcHolidayTruck({ cutoff: String(b.cutoff || ""), ship: String(b.ship || ""), delivery: String(b.delivery || ""), by: wmBy(req) });
+    wmAudit(req, "szwc_holiday_truck_saved", { cutoff: String(b.cutoff || ""), ship: String(b.ship || ""), delivery: String(b.delivery || "") });
+    return res.json({ trucks });
+  } catch (err) { return res.status(400).json({ error: err.message || "That holiday truck could not be saved." }); }
+});
+app.post("/api/szwc/holiday-trucks/remove", requireWrittenModels, requireExecutiveApi, async (req, res) => {
+  try {
+    const trucks = await removeSzwcHolidayTruck(String(req.body?.delivery || ""));
+    wmAudit(req, "szwc_holiday_truck_removed", { delivery: String(req.body?.delivery || "") });
+    return res.json({ trucks });
+  } catch (err) { return res.status(400).json({ error: err.message || "That holiday truck could not be removed." }); }
 });
 app.post("/api/written-models/items", requireWrittenModels, (req, res) => {
   wmUpload.single("file")(req, res, async (err) => {
@@ -24173,6 +24368,18 @@ app.get("/api/aging-inventory", requirePagePermission("/aging-inventory.html"), 
   } catch (err) {
     console.error("Aging inventory failed:", err.message);
     return res.status(500).json({ error: "Unable to build the aging report." });
+  }
+});
+
+// Service Dashboard (12/10, Client Care): open SV/WTY tickets by type, and the
+// month's finished tickets with billed and collected by type. Reads the ePASS
+// feed only. See docs/service/service-dashboard.md.
+app.get("/api/service-dashboard", requirePagePermission("/service-dashboard.html"), async (req, res) => {
+  try {
+    return res.json({ ok: true, ...(await buildServiceDashboard({ month: String(req.query.month || "") })) });
+  } catch (err) {
+    console.error("Service dashboard failed:", err?.message || err);
+    return res.status(500).json({ error: "The service numbers could not be loaded. Try again in a minute." });
   }
 });
 
@@ -30212,6 +30419,7 @@ app.post("/api/payment-links/:id/sync-from-stripe", requirePagePermission("/dash
           }
         } else if (paymentIntent && isAchPendingIntent(paymentIntent, record)) {
           applyAchPendingState(record, achCandidate, paymentIntent);
+          await maybeSendAchVerifyEmail(record, paymentIntent);
           record.deactivatedAt = "";
           record.deactivationReason = "";
           if (beforeStatus !== "ach_pending") changes.push(`status: ${beforeStatus} -> ach_pending (${paymentIntent.status})`);
@@ -30628,6 +30836,7 @@ async function processCheckoutSessionWebhookEvent(event) {
       await addPodiumPaymentNote(record);
     } else if (isAchPendingIntent(paymentIntent, record)) {
       applyAchPendingState(record, session, paymentIntent);
+      await maybeSendAchVerifyEmail(record, paymentIntent);
     }
   }
 
@@ -30778,6 +30987,35 @@ function applyAchPendingState(record, session, paymentIntent) {
   record.paymentStatusDetail = paymentIntent?.status || "processing";
   record.paymentIntentId = paymentIntent?.id || session?.payment_intent || record.paymentIntentId || "";
   record.checkoutSessionId = session?.id || record.checkoutSessionId || "";
+}
+
+// ACH Verify Hold (12/10): one email to the salesperson who made the link,
+// with what to tell the customer and their verification link. Never throws:
+// a webhook or a Sync carries on whatever happens here. See
+// docs/sales/ach-verify-hold-email.md.
+async function maybeSendAchVerifyEmail(record, paymentIntent) {
+  try {
+    const details = achVerifyDetails(paymentIntent);
+    const recipient = String(record?.creatorEmail || "").trim();
+    if (!details || !recipient || !paymentIntent?.id) return;
+    if (!RESEND_API_KEY || !RESEND_FROM_EMAIL) return;
+    if (!(await claimAchVerifyNotice({ paymentIntentId: paymentIntent.id, linkId: record.id, recipient }))) return;
+    const { subject, text, html } = buildAchVerifyEmail(record, details);
+    try {
+      const response = await fetch(`${EVENT_EMAIL_API_BASE}/emails`, {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ from: RESEND_FROM_EMAIL, to: [recipient], subject, text, html })
+      });
+      if (!response.ok) throw new Error(`Email API error: ${response.status} ${(await response.text()).slice(0, 200)}`);
+      console.log(`[ach verify] emailed the salesperson for ${record.id}`);
+    } catch (sendError) {
+      await releaseAchVerifyNotice(paymentIntent.id).catch(() => {});
+      throw sendError;
+    }
+  } catch (err) {
+    console.error(`[ach verify] email not sent for ${record?.id || "-"}: ${err?.message || err}`);
+  }
 }
 
 async function maybeSendLinkPaidNotification(record) {

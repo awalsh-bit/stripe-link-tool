@@ -21,6 +21,19 @@ Promo codes are managed on **Online Shop Orders → Promo codes**. A shopper typ
 - **Sales tax** is figured on the discounted amount. Delivery is taxed, so a delivery discount lowers the tax. Built-in installation is tax-exempt, so only the share of an installation discount that came off freestanding (taxable) install lines lowers the tax.
 - **Older "Free delivery" codes** keep working as before. New codes use 100% off delivery instead.
 
+## Brands excluded from promo codes (12/9)
+
+Andrew, 12/9: "add a checkbox for brand is excluded from promo codes". The box is on **Online Shop Orders → Brands on the website**, one per brand.
+
+- A code takes nothing off a ticked brand's appliances, or off their installation.
+- Those appliances don't count toward the code's minimum.
+- A delivery code needs another appliance in the cart.
+- A code that does nothing because of the brand is refused by name: "That code doesn't apply to GE."
+- When a code works on the rest of the cart, the cart and the checkout say "excludes GE".
+- On the order card the discount is split only over the lines the code applied to.
+
+A cart with no ticked brand is priced as before. The whole rule is in [brand-grid.md](brand-grid.md).
+
 ## The ePASS misc code
 
 Every promo code names the **ePASS misc code** the office keys on the ticket for its discount, for example `DISCOUNT 4`, `JENINFLUENCER20` or `SZ-WOLF-REMODEL`.

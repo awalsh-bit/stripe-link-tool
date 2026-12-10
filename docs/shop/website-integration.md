@@ -49,7 +49,7 @@ How to read each model:
 | `mapPrice` | The RetailDeck floor for the model whenever there is one, in stock or not — for a "list price" line or a strike-through. It never replaces the rules above: an in-stock model that is "see price in cart" still has `price: null`. Always `null` for inquire-only brands. |
 | `mapAsOf` (top level) | When the floor table was last refreshed from RetailDeck (nightly). |
 | `itemModel`, `displayModel` (**added 11/12**) | The model number swap — see below. `model` is always exactly what the site sent. |
-| `inquireOnly: true` | Sub-Zero, Wolf, Cove, Gaggenau (the Shop Orders "brands not sold online" list). No cart button; route to a specialist. |
+| `inquireOnly: true` | A brand whose new product is quoted in person: Sub-Zero, Wolf, Cove, Gaggenau (a brand on *Show nothing* or *Show only open box* on Shop Orders' **Brands on the website** grid, which took the place of "brands not sold online" on 12/9). No cart button for the new item; route to a specialist. Since 12/9 such a model can still carry an open-box unit in `outlet`: see *Open box on a brand quoted in person*, below. |
 | `paused: true` (top level) | Online ordering is briefly paused; prices come back null. Show stock, hide buy buttons, point to the phone. |
 | `expressEligible` | Qualifies for the same-day install program. |
 | `servicesKey`, `brandServicesKey`, `panelReady`, `merchClass`, `merchSubclass` | Which installation services and install accessories go with this model — see 2b and 2c. Treat the two keys as opaque strings. |
@@ -79,6 +79,25 @@ Every model in the answer now also says, in one place, what the checkout will do
 `buyOnline` is true when a card can be taken online for it: `in_stock` and `special_order`, unless the ZIP given is outside both delivery areas. `checkoutUrl` is there exactly when `buyOnline` is.
 
 **`outlet`** is the open-box offer, separate from the new item, or `null`. It has its own price. To sell it, send the line to the checkout with `outlet: true` (section 2a). Showing it is optional: a site that shows new items only can ignore it.
+
+**Open box on a brand quoted in person (12/9).** Sub-Zero, Wolf, Cove and Gaggenau are approved for clearly labelled open-box sales online, and Wilson has set them to *Show only open box*. For one of their models with an open-box unit in the building, the lookup now answers:
+
+```json
+{ "model": "CL3650UFDSP", "brand": "Sub-Zero", "inquireOnly": true,
+  "inStock": false, "available": 0, "price": null, "mapPrice": null, "addUrl": null,
+  "note": "Quoted in person — ask for a specialist.",
+  "offer":  { "kind": "quote", "reason": "specialist", "price": null, "buyOnline": false },
+  "outlet": { "units": 1, "price": 8999, "priceInCart": false, "belowMap": false, "buyOnline": true },
+  "flags": ["not_sold_online", "open_box"], "checkoutUrl": null }
+```
+
+- **Everything about the new item is as it was:** `inquireOnly: true`, no price, no `addUrl`, no `checkoutUrl`, `offer.kind: "quote"`. A website that does nothing shows these models exactly as before.
+- **`outlet` is the one thing that can be sold.** To sell it, send the line to the checkout with `outlet: true` (section 2a) and label it **Open Box** wherever it shows: the label is the condition of the approval. A plain line of the same model still leaves as a specialist quote.
+- **Only units ePASS marks open-box.** Floor models and new-in-box closeouts of these brands are never in `outlet` or anywhere else in these calls.
+- **The flags list (1c)** carries such a model with `"flags": ["open_box"]` and `outletPrice`. The in-stock list (1b) does not carry it: it has no sealed stock sold online.
+- A brand on *Show nothing* (Wolf Gourmet today) keeps `outlet: null`.
+
+Wilson can move a brand between steps at any time, so follow the fields, not a list of brand names.
 
 **`closeout`** (added 12/1) is `null`, or `{ "units": 2, "price": 1999, "priceInCart": false, "belowMap": false, "buyOnline": true }` when some of the model's sealed units are **closeouts**: new, sealed units Wilson has given their own lower price. Call them "Closeout", which is the word the Express shop and the checkout use. They are not a separate offer the way open-box is:
 
@@ -483,7 +502,7 @@ The response tells the site what Agility knows about each line (brand, descripti
 
 ## What the website should not do
 
-Hold or display a price for longer than a minute, compute a price itself, or show a buy button for anything with `inquireOnly` or `paused`. The shop re-prices at checkout regardless, so the worst case is a stale number on a card, not a wrong charge.
+Hold or display a price for longer than a minute, compute a price itself, or show a buy button for anything with `inquireOnly` or `paused`. The one exception (12/9): an open-box unit in `outlet` with `buyOnline: true` may have its own button on an `inquireOnly` model, labelled Open Box and sent as an `outlet: true` line. The shop re-prices at checkout regardless, so the worst case is a stale number on a card, not a wrong charge.
 
 ## Appendix — the add-on defaults, written out
 

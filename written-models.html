@@ -105,6 +105,29 @@
     .epass-map label span .hint { display: block; font-weight: 400; }
     .epass-map select { padding: 5px 8px; font-size: 12.5px; border-radius: 8px; border: 1px solid var(--border); font-family: inherit; background: #fff; min-width: 0; }
     .empty { padding: 30px; text-align: center; color: var(--muted); }
+    /* Sub-Zero delivery check (12/10): shown once at the top of the Sub-Zero block, in the board's own rows. */
+    .szwc-check { border-bottom: 2px solid var(--border); }
+    .szwc-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; font-size: 13px; color: var(--muted); }
+    .szwc-bar b { color: var(--text); }
+    .szwc-bar .x { margin-left: auto; background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 0 4px; line-height: 1; }
+    table.wm tr.szwc-h td { text-align: left; font-size: 13px; padding: 9px 10px; border-top: 2px solid var(--border); }
+    table.wm tr.szwc-h.move td { background: rgba(245, 158, 11, 0.12); }
+    table.wm tr.szwc-h.cancel td { background: rgba(239, 68, 68, 0.09); }
+    table.wm tr.szwc-h td .n { display: inline-block; min-width: 22px; padding: 1px 8px; margin-left: 6px; border-radius: 999px; font-size: 12px; text-align: center; color: #fff; }
+    table.wm tr.szwc-h.move td .n { background: #d97706; }
+    table.wm tr.szwc-h.cancel td .n { background: #dc2626; }
+    table.wm tr.szwc-h td .hint { display: inline; margin-left: 8px; }
+    table.wm td .ask { display: block; font-weight: 700; color: var(--text); font-size: 13px; margin-top: 2px; white-space: normal; }
+    .szwc-hol { margin-top: 8px; font-size: 13px; }
+    .szwc-hol summary { cursor: pointer; color: var(--primary); font-weight: 700; }
+    .szwc-hol .hol { display: flex; gap: 10px; align-items: center; padding: 3px 0; }
+    .szwc-hol .hol button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; text-decoration: underline; padding: 0; }
+    .szwc-hol .hol-f { display: inline-flex; flex-direction: column; gap: 2px; font-size: 11.5px; color: var(--muted); }
+    .szwc-hol input[type="date"] { padding: 4px 6px; border: 1px solid var(--border); border-radius: 8px; font-family: inherit; font-size: 12.5px; }
+    .badge.move { background: #fef3c7; color: #92400e; }
+    .badge.cancel { background: #fee2e2; color: #991b1b; }
+    html[data-theme="dark"] .badge.move { background: #3b2a08; color: #fcd34d; }
+    html[data-theme="dark"] .badge.cancel { background: #3b1414; color: #fca5a5; }
     table.wm tr.line.ret td { background: #fef2f2; }
     table.wm tr.line.ret td.l strong { color: #991b1b; }
     .badge.ret { background: #fecaca; color: #991b1b; }
@@ -243,6 +266,24 @@
             <span class="fname" id="nameItems"></span>
             <button type="button" id="btnItems" disabled>Upload items</button>
           </div>
+        </div>
+        <div class="upload">
+          <span class="lbl">3 · Sub-Zero delivery dates (.csv)</span>
+          <div class="src">Commerce Cloud's Delivery Date Details. Shows at the top of the Sub-Zero block.</div>
+          <div class="row">
+            <span class="file"><button type="button" class="secondary">Choose CSV…</button><input type="file" id="fileSzwc" accept=".csv,.xls,.xlsx" /></span>
+            <span class="fname" id="nameSzwc"></span>
+            <button type="button" id="btnSzwc" disabled>Check dates</button>
+          </div>
+          <details class="szwc-hol" id="szwcHol"><summary>Holiday trucks</summary>
+            <div id="szwcHolList" class="src"></div>
+            <div class="row" id="szwcHolAdd" style="display:none">
+              <label class="hol-f">Order in by <input type="date" id="holCut" /></label>
+              <label class="hol-f">Ships <input type="date" id="holShip" /></label>
+              <label class="hol-f">Delivers <input type="date" id="holDel" /></label>
+              <button type="button" class="secondary" id="holAddBtn">Add</button>
+            </div>
+          </details>
         </div>
       </div>
     </section>
@@ -439,6 +480,97 @@
       wireUpload("fileReport", "nameReport", "btnReport", "/api/written-models/upload", "report");
       wireUpload("fileItems", "nameItems", "btnItems", "/api/written-models/items", "items");
 
+      // ---- Sub-Zero delivery check (12/10): dates to move with Sub-Zero and lines stock could cover. ----
+      // Shown once, at the top of the Sub-Zero block, in the board's own row format. Not kept: a reload clears it.
+      // See docs/purchasing/szwc-delivery-check.md.
+      state.szwc = null;
+      $("fileSzwc").addEventListener("change", () => { const f = $("fileSzwc").files[0]; $("nameSzwc").textContent = f ? f.name : ""; $("btnSzwc").disabled = !f; });
+      $("btnSzwc").addEventListener("click", async () => {
+        const f = $("fileSzwc").files[0]; if (!f) return;
+        const btn = $("btnSzwc"); btn.disabled = true; btn.textContent = "Checking…";
+        try {
+          const form = new FormData(); form.append("file", f);
+          state.szwc = await api("/api/written-models/szwc-check", { method: "POST", body: form });
+          const mv = state.szwc.moves.length, cx = state.szwc.cancels.length;
+          setStatus(mv || cx ? `Sub-Zero: ${mv} to move, ${cx} to cancel.` : "Sub-Zero: no dates to move and nothing to cancel.", "ok");
+          $("fileSzwc").value = ""; $("nameSzwc").textContent = "";
+          state.closed.forEach((k) => { if (isSzName(k)) state.closed.delete(k); });
+          render();
+          document.querySelector(".szwc-check")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        } catch (err) { setStatus(err.message, "error"); }
+        finally { btn.textContent = "Check dates"; btn.disabled = !$("fileSzwc").files[0]; }
+      });
+      async function loadHolidays() {
+        try {
+          const { trucks } = await api("/api/szwc/holiday-trucks");
+          const canEdit = !!state.board?.canEdit;
+          $("szwcHolList").innerHTML = trucks.length ? trucks.map((t) => `<div class="hol">${t.cutoff ? `Order in by ${esc(dayW(t.cutoff))} · ` : ""}ships ${esc(dayW(t.ship))} · delivers <b>${esc(dayW(t.delivery))}</b>${canEdit ? `<button type="button" data-hol-del="${esc(t.delivery)}">Remove</button>` : ""}</div>`).join("") : "None.";
+          $("szwcHolAdd").style.display = canEdit ? "" : "none";
+          $("szwcHolList").querySelectorAll("[data-hol-del]").forEach((b) => b.addEventListener("click", async () => {
+            try { await api("/api/szwc/holiday-trucks/remove", { method: "POST", body: JSON.stringify({ delivery: b.dataset.holDel }) }); await loadHolidays(); }
+            catch (err) { setStatus(err.message, "error"); }
+          }));
+        } catch (err) { $("szwcHolList").textContent = err.message; }
+      }
+      $("holAddBtn").addEventListener("click", async () => {
+        try {
+          await api("/api/szwc/holiday-trucks", { method: "POST", body: JSON.stringify({ cutoff: $("holCut").value, ship: $("holShip").value, delivery: $("holDel").value }) });
+          $("holCut").value = ""; $("holShip").value = ""; $("holDel").value = "";
+          await loadHolidays();
+        } catch (err) { setStatus(err.message, "error"); }
+      });
+      $("szwcHol").addEventListener("toggle", () => { if ($("szwcHol").open) loadHolidays(); });
+      const isSzName = (name) => /sub-?\s?zero/i.test(String(name || ""));
+      const dayW = (iso) => /^\d{4}-\d{2}-\d{2}/.test(iso || "") ? new Date(iso.slice(0, 10) + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "2-digit", day: "2-digit", timeZone: "UTC" }).replace(",", "") : "—";
+      function szwcRowsHtml(list, kind) {
+        // Grouped by sales order like the board; lines bought for stock sit under "Stock".
+        const byOrder = new Map();
+        for (const r of list) {
+          const so = kind === "move" ? r.salesOrder : (r.salesOrders?.[0] || "");
+          const k = so || "(stock)";
+          if (!byOrder.has(k)) byOrder.set(k, { so, rows: [] });
+          byOrder.get(k).rows.push(r);
+        }
+        let html = "";
+        for (const { so, rows } of byOrder.values()) {
+          const l0 = rows.find((r) => r.line)?.line || null;
+          const qtyOf = (r) => kind === "cancel" ? (r.qty || 1) : (r.line?.qty || 1);
+          const sell = rows.reduce((a, r) => a + (r.line?.sellPrice != null ? r.line.sellPrice * qtyOf(r) : 0), 0);
+          const cost = rows.reduce((a, r) => a + ((r.line ? r.line.stdCost : r.stdCost) != null ? (r.line ? r.line.stdCost : r.stdCost) * qtyOf(r) : 0), 0);
+          const anySell = rows.some((r) => r.line?.sellPrice != null);
+          const mm = anySell && sell > 0 ? (sell - cost) / sell : null;
+          const del = l0?.delDate || rows[0].needed || "";
+          const customer = l0?.customerName || rows[0].customer || "";
+          html += `<tr class="model order"><td class="l">${so ? `<strong class="copy-model" data-copy="${esc(so)}" title="Click to copy the sales order number">${esc(so)}</strong> ${esc(customer)}` : `<strong>Stock</strong>`}</td>
+            <td class="l"><span class="hint">${l0 ? `${esc(l0.sp || "")}${l0.status ? " · " + esc(l0.status) : ""}${l0.deposit ? ` · ${l0.deposit.pct}% paid · ${esc(l0.deposit.terms)}` : ""}${l0.reference ? " · " + esc(l0.reference) : ""}<br>` : ""}${rows.length} item${rows.length === 1 ? "" : "s"}${l0?.invoiceDate ? ` · written ${day(l0.invoiceDate)}` : ""}</span></td>
+            <td>${so ? day(del) : "—"}${(l0?.pickup || rows[0].needKind === "pickup") ? ` <span class="hint" title="Customer pickup">pickup</span>` : ""}</td>
+            <td>${anySell ? money(sell) : "—"}</td><td>${cost ? money(cost) : "—"}</td><td class="${mcls(mm)}">${pct(mm)}</td><td></td></tr>`;
+          for (const r of rows) {
+            const l = r.line; const std = l ? l.stdCost : r.stdCost;
+            const what = kind === "move"
+              ? `<span class="hint">PO ${esc(r.po)}${r.szOrder ? ` · Sub-Zero ${esc(r.szOrder)}` : ""} · truck ${esc(dayW(r.lands))}${l && l.qty !== 1 ? ` · qty ${esc(l.qty)}` : ""}</span><span class="ask">Ask Sub-Zero for the ${esc(dayW(r.truck))} truck · ${r.askKind === "cutoff" ? "order in by" : "request date"} ${esc(dayW(r.askDate))}${r.askPassed ? " · already past" : ""}</span>`
+              : `<span class="hint">PO ${esc(r.po)}${r.szOrder ? ` · Sub-Zero ${esc(r.szOrder)}` : ""} · truck ${esc(dayW(r.lands))}${r.lineQty > r.qty ? ` · ${esc(r.qty)} of ${esc(r.lineQty)}` : r.qty !== 1 ? ` · qty ${esc(r.qty)}` : ""}</span><span class="ask">${[r.free ? `${r.free} available` : "", r.likely ? `${r.likely} likely available` : ""].filter(Boolean).map(esc).join(", ")} on hand${(r.likelyFor || []).length ? ` <span class="hint" style="display:inline">(${r.likelyFor.map((u) => `${esc(u.order)}${u.date ? " " + esc(day(u.date)) : ""}`).join(", ")})</span>` : ""}</span>`;
+            const badge = kind === "move" ? `<span class="badge move">${r.direction === "sooner" ? "Sooner" : "Move"}</span>` : `<span class="badge cancel">Cancel?</span>`;
+            html += `<tr class="line"><td class="l"><strong class="copy-model" data-copy="${esc(r.model)}" title="Click to copy the model number">${esc(r.model)}</strong>${r.item?.brand ? `<span class="brand">${esc(r.item.brand)}</span>` : ""}<span class="desc">${esc(r.item?.description || "")}</span></td>
+              <td class="l">${what}</td>
+              <td>${kind === "move" ? day(r.needed) : day(l?.delDate || r.needed)}</td>
+              <td>${money2(l?.sellPrice)}</td><td>${money2(std)}</td><td class="${mcls(l?.marginRate)}">${pct(l?.marginRate)}${l?.marginDollars != null ? `<span class="hint">${money2(l.marginDollars)}/unit</span>` : ""}</td>
+              <td>${badge}</td></tr>`;
+          }
+        }
+        return html;
+      }
+      function szwcHtml() {
+        const c = state.szwc; if (!c) return "";
+        const head = `<thead><tr><th class="l">Sales order · item</th><th class="l">Details</th><th>Delivery</th><th>Sell</th><th>STD cost</th><th>Margin</th><th style="min-width:92px"></th></tr></thead>`;
+        const none = !c.moves.length && !c.cancels.length;
+        return `<div class="szwc-check"><div class="szwc-bar">Sub-Zero delivery dates · <b>${esc(c.filename || "")}</b> · ${esc(c.lines)} lines<button type="button" class="x" id="szwcClose" title="Close">×</button></div>
+          ${none ? `<div class="empty" style="padding:14px">No dates to move and nothing to cancel.</div>` : `<table class="wm">${head}<tbody>
+          ${c.moves.length ? `<tr class="szwc-h move"><td colspan="7"><b>Move these dates with Sub-Zero</b><span class="n">${c.moves.length}</span><span class="hint">more than ${esc(c.moveAfterDays)} days between the truck and the ePASS date</span></td></tr>${szwcRowsHtml(c.moves, "move")}` : ""}
+          ${c.cancels.length ? `<tr class="szwc-h cancel"><td colspan="7"><b>Cancel these lines?</b><span class="n">${c.cancels.length}</span><span class="hint">stock on hand could cover them</span></td></tr>${szwcRowsHtml(c.cancels, "cancel")}` : ""}
+          </tbody></table>`}</div>`;
+      }
+
       // ---- board ----
       async function load() {
         try {
@@ -460,7 +592,12 @@
         $("monthChips").querySelectorAll(".chip").forEach((c) => c.addEventListener("click", async () => { state.month = c.dataset.m; state.through = c.dataset.t; await load(); }));
 
         const sel = $("supplierSel"); const cur = state.supplier;
-        sel.innerHTML = `<option value="">All suppliers</option>` + (b.suppliers || []).map((g) => `<option value="${esc(g.supplier)}"${cur === g.supplier ? " selected" : ""}>${esc(g.supplier)} (${g.units})</option>`).join("");
+        // The list is A to Z by name (Andrew 12/9). It was biggest first, so suppliers moved as their counts did.
+        // NetSuite's vendor number in front is not part of the name: "0015 Almo Corporation" files under A.
+        // Unassigned stays last. The blocks down the page keep the server's order, biggest first.
+        const supName = (v) => String(v || "").trim().replace(/^\d{3,}\s+/, "");
+        const aToZ = [...(b.suppliers || [])].sort((x, y) => (x.supplier === "Unassigned") - (y.supplier === "Unassigned") || supName(x.supplier).localeCompare(supName(y.supplier), "en", { sensitivity: "base", numeric: true }) || String(x.supplier).localeCompare(String(y.supplier)));
+        sel.innerHTML = `<option value="">All suppliers</option>` + aToZ.map((g) => `<option value="${esc(g.supplier)}"${cur === g.supplier ? " selected" : ""}>${esc(g.supplier)} (${g.units})</option>`).join("");
 
         const q = state.q.trim().toLowerCase();
         const groups = (b.suppliers || []).filter((g) => !state.supplier || g.supplier === state.supplier).map((g) => ({ ...g, models: g.models.map((m) => ({ ...m, lines: m.lines.filter((l) => (state.showDone || !l.handled || l.handled.kind === "later" || l.handled.kind === "rejected" || l.handled.kind === "reverted") && (!state.hideCod || !isUnpaidCod(l)) && (!q || [m.model, m.item?.description, m.item?.brand, l.customerName, l.invoice, l.sp, l.billTo].join(" ").toLowerCase().includes(q))) })).filter((m) => m.lines.length) })).filter((g) => g.models.length);
@@ -487,6 +624,8 @@
         if (!src.report) { $("board").innerHTML = `<div class="empty">Upload the Written Models Report to build the board.</div>`; $("mapBox").style.display = "none"; return; }
         if (!groups.length) { $("board").innerHTML = `<div class="empty">Nothing written for this filter.</div>`; }
         else $("board").innerHTML = groups.map(supplierHtml).join("");
+        if (state.szwc && !groups.some((g) => isSzName(g.supplier))) $("board").insertAdjacentHTML("afterbegin", `<div class="sup"><div class="sup-h"><h3>Sub-Zero</h3></div><div class="sup-b scroll">${szwcHtml()}</div></div>`);
+        $("szwcClose")?.addEventListener("click", (ev) => { ev.stopPropagation(); state.szwc = null; render(); });
         $("board").querySelectorAll(".sup-h").forEach((h) => h.addEventListener("click", (ev) => { if (ev.target.closest("input,button,a")) return; const s = h.closest(".sup"); s.classList.toggle("closed"); const k = s.dataset.sup; if (s.classList.contains("closed")) state.closed.add(k); else state.closed.delete(k); }));
         $("board").querySelectorAll("[data-pos]").forEach((btn) => btn.addEventListener("click", () => openPosition(btn.dataset.pos, btn.dataset.line)));
         $("board").querySelectorAll(".copy-model").forEach((el) => el.addEventListener("click", () => copyText(el.dataset.copy, el)));
@@ -550,7 +689,7 @@
           <div class="sup-h"><h3>${esc(g.supplier)}</h3>
             <div class="meta"><span><b>${orders.length}</b> orders</span><span><b>${units}</b> written</span><span><b>${proposed}</b> to order</span><span>sell <b>${money(sell)}</b></span><span>STD <b>${money(cost)}</b></span><span>margin <b class="${mcls(sell > 0 ? (sell - cost) / sell : null)}">${pct(sell > 0 ? (sell - cost) / sell : null)}</b></span><span>first delivery <b>${day(earliest)}</b></span></div>
             <span class="caret">⌄</span></div>
-          <div class="sup-b scroll"><table class="wm">
+          <div class="sup-b scroll">${state.szwc && isSzName(g.supplier) ? szwcHtml() : ""}<table class="wm">
             <thead><tr><th class="l">Sales order · item</th><th class="l">Details</th><th>Delivery</th><th>Sell</th><th>STD cost</th><th>Margin</th><th title="Ordered · order later · send back to the salesperson" style="min-width:92px"></th></tr></thead>
             <tbody>${orders.map(orderHtml).join("")}</tbody></table></div></div>`;
       }

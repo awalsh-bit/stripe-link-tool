@@ -314,6 +314,7 @@
           { href: "service-office.html", title: "Service Office Queues" },
           { href: "warranty-terms.html", title: "Warranty Terms Reference" },
           { href: "service-field.html", title: "Tech Field Tool" },
+          { href: "service-dashboard.html", title: "Service Dashboard" },
           { href: "service-order-health.html", title: "Service Order Health" },
           { href: "service-estimates.html", title: "Service Estimate Approvals" },
           { href: "service-journey.html?view=settings", title: "Service Admin Settings" },
@@ -489,21 +490,14 @@
   }
 
   function buildFooterLinks(session) {
-    const candidates = [
-      { href: "dashboard.html", title: "Home" },
-      { href: "paid-order-detail.html", title: "Accounting" },
-      { href: "salesdashboard.html", title: "Sales Tools" },
-      { href: "event-rsvps.html", title: "Events & RSVPs" }
-    ];
-
-    const links = candidates
-      .filter((link) => canSeePage(session, link.href))
-      .map((link) => `<a class="internal-shell-footer-link" href="${withRoot(link.href)}">${link.title}</a>`);
-
-    if (session?.canManageUsers) {
-      links.push(`<a class="internal-shell-footer-link" href="${withRoot("user-admin.html")}">User Admin</a>`);
-      links.push(`<a class="internal-shell-footer-link" href="${withRoot("audit-log.html")}">Activity Audit</a>`);
-    }
+    // Only the links every page needs (Andrew 12/10): Home, the version, page feedback, sign out.
+    // Accounting, Sales Tools, Events & RSVPs, User Admin and Activity Audit are in the menu.
+    // Home is where signing in takes that person (login.html pickLandingPage): the dashboard for those
+    // who can open it, otherwise their first page. So everyone has one.
+    const granted = Array.isArray(session?.grantedPages) ? session.grantedPages : null;
+    const homeHref = canSeePage(session, "dashboard.html") ? "dashboard.html" : (granted && granted.length ? String(granted[0]).replace(/^[/]/, "") : "");
+    const links = [];
+    if (homeHref) links.push(`<a class="internal-shell-footer-link" href="${withRoot(homeHref)}">Home</a>`);
 
     // Version notes (12/7): the latest version number, which opens the full list. See "Version notes" below.
     if (session) links.push(`<a class="internal-shell-footer-link" href="#" role="button" data-open-version-notes>${session.versionNotes?.latest ? "Version " + escHtml(session.versionNotes.latest) : "Version notes"}</a>`);

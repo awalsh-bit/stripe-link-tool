@@ -63,8 +63,10 @@
     if (!loading) {
       loading = fetch("/api/shop/offers", { credentials: "same-origin" })
         .then((r) => (r.ok ? r.json() : { offers: [] }))
-        .then((d) => ({ headline: String(d.headline || "Limited-time offers"), offers: Array.isArray(d.offers) ? d.offers.filter((o) => o && o.code && o.kind) : [] }))
-        .catch(() => ({ headline: "", offers: [] }));
+        .then((d) => ({ headline: String(d.headline || "Limited-time offers"), offers: Array.isArray(d.offers) ? d.offers.filter((o) => o && o.code && o.kind) : [],
+          // brands the codes leave out that are on the shop now (12/9): the band says "Excludes ..."
+          excludes: Array.isArray(d.excludes) ? d.excludes.filter((x) => typeof x === "string" && x.trim()).slice(0, 12) : [] }))
+        .catch(() => ({ headline: "", offers: [], excludes: [] }));
     }
     return loading;
   }
@@ -130,9 +132,10 @@
   function mountBand(target, opts) {
     const host = el(target);
     if (!host) return Promise.resolve(false);
-    return load().then(({ headline, offers }) => {
+    return load().then(({ headline, offers, excludes }) => {
       if (!offers.length) { host.hidden = true; host.innerHTML = ""; return false; }
       style();
+      const left = excludes && excludes.length ? ` Excludes ${excludes.length > 1 ? excludes.slice(0, -1).join(", ") + " and " + excludes[excludes.length - 1] : excludes[0]}.` : "";
       const until = ends(offers);
       const shop = (opts && opts.shopHref) || "/shop.html";
       host.hidden = false;
@@ -149,7 +152,7 @@
             <span class="wo-code"><small>Code</small><b>${esc(o.code)}</b></span>
           </li>`).join("")}
         </ul>
-        <p class="wo-note">${offers.length > 1 ? "One code per order. Your cart offers the one it qualifies for." : "Your cart offers the code when it qualifies."} <a href="${esc(shop)}">Shop all models</a></p>
+        <p class="wo-note">${offers.length > 1 ? "One code per order. Your cart offers the one it qualifies for." : "Your cart offers the code when it qualifies."}${esc(left)} <a href="${esc(shop)}">Shop all models</a></p>
       </div>`;
       return true;
     });

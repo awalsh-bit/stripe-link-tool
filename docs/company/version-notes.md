@@ -8,6 +8,7 @@ The first time someone opens any Agility page after a change has gone live, a po
 
 - its **number**, such as 26.12.006: the year and month it went live, then its number that month;
 - a tag: **New**, **Improved** or **Fixed**;
+  (Andrew, 12/11: **New** is for a new page or a big new feature. A change to something that already exists is **Improved**, even when it adds a step.)
 - the day it went live, a title, and one or two short sentences;
 - a link to the page it is about.
 

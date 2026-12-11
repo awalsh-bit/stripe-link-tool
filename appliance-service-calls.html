@@ -211,6 +211,11 @@
     .badge-card-in { background: var(--primary); color: #fff; }
     .card-in-note { font-size: 12px; line-height: 1.4; margin-top: 4px; color: var(--primary-hover, #14532d); font-weight: 600; }
 
+    /* The same appliance was already on the queue when this request arrived (12/11). */
+    .badge-dup { background: #fde68a; color: #78350f; }
+    .dup-note { font-size: 12px; line-height: 1.4; margin-top: 4px; color: #92400e; font-weight: 600; }
+    html[data-theme="dark"] .dup-note { color: #fcd34d; }
+
     .badge-hvac { background: #e0f2fe; color: #075985; margin-left: 6px; }
     .badge-quote { background: #fef3c7; color: #92400e; margin-left: 6px; }
     /* Client self-scheduling (schedule.html step 2) */
@@ -664,6 +669,15 @@
       return Boolean(row.cardReturnedAt) && (row.queueStatus || "Call Status Pending") === "Call Status Pending";
     }
 
+    // When this request arrived, a request about the same appliance was still
+    // in process on the queue (12/11; lib/service-duplicate-check.js). The
+    // client was told and sent it anyway, or sent it from a page that did not ask.
+    function renderPossibleDuplicate(row) {
+      const d = row.possibleDuplicateOf;
+      if (!d || !d.id) return "";
+      return `<div><span class="badge badge-dup">Possible duplicate</span><div class="dup-note">Same appliance as the request received ${escapeHtml(formatDate(d.createdAt))}.</div></div>`;
+    }
+
     function isNewRow(row) {
       if (isCardReturned(row)) return true;
       if (row.queueStatus !== "Call Status Pending" || row.queueStatusNotes) return false;
@@ -998,6 +1012,7 @@ function attachPrefillActions() {
             <div class="status-stack">
               <div>${queueBadge(queueStatus)}</div>
               ${isCardReturned(row) ? `<div><span class="badge badge-card-in">Card received — back in queue</span><div class="card-in-note">Was Awaiting SetupIntent. Card saved ${formatDate(row.cardReturnedAt)} — ready to schedule.</div></div>` : ""}
+              ${renderPossibleDuplicate(row)}
               ${renderSelfSchedule(row)}
 
               <select class="status-select" data-status-id="${escapeHtml(row.id)}">

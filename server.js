@@ -32,6 +32,7 @@ import {
 } from "./lib/data.js";
 import { getPostgresPool } from "./lib/data-postgres.js";
 import { buildServiceDashboard, serviceDashboardTickets } from "./lib/service-dashboard.js";
+import { findLikelyDuplicate, receivedOnText } from "./lib/service-duplicate-check.js";
 import { buildSzwcDeliveryCheck, orderNeedDates as szwcOrderNeedDates, readSzwcFile, addOrderingReportFacts as addSzwcOrderingFacts, listHolidayTrucks as listSzwcHolidayTrucks, saveHolidayTruck as saveSzwcHolidayTruck, removeHolidayTruck as removeSzwcHolidayTruck } from "./lib/szwc-delivery-check.js";
 import { achVerifyDetails, claimAchVerifyNotice, releaseAchVerifyNotice, buildAchVerifyEmail } from "./lib/ach-verify-notice.js";
 import {
@@ -585,6 +586,13 @@ import {
   exceptionWindowOpen
 } from "./lib/commission-review-postgres.js";
 import { saveTermsSignature, listTermsSignatures, TERMS_VERSION } from "./lib/terms-signatures-postgres.js";
+import {
+  WaiverError, MERGE_FIELDS as WAIVER_MERGE_FIELDS, listTemplates as listWaiverTemplates, saveTemplate as saveWaiverTemplate,
+  setTemplateActive as setWaiverTemplateActive, createWaiver, listWaivers, getWaiver, getWaiverByToken, publicWaiverView,
+  signWaiver, voidWaiver, claimSenderNotice as claimWaiverSenderNotice, releaseSenderNotice as releaseWaiverSenderNotice,
+  markEmailed as markWaiverEmailed, buildWaiverPdf, linkEmail as waiverLinkEmail, signedCopyEmail as waiverSignedCopyEmail,
+  signedNoticeEmail as waiverSignedNoticeEmail, pdfFileName as waiverPdfFileName, cleanEmail as cleanWaiverEmail
+} from "./lib/waivers.js";
 import { recordRefundEvent, listRefundEvents, getRefundEvent } from "./lib/refund-events-postgres.js";
 import { getOrCreateReceiptToken, getReceiptTokenRecord } from "./lib/receipt-tokens-postgres.js";
 import { saveEstimateDocument, attachEstimateDocument, getEstimateDocumentByToken, estimateDocumentExists } from "./lib/estimate-docs-postgres.js";
@@ -808,6 +816,7 @@ const SERVICE_PUBLIC_PATHS = new Set([
   "/email-preferences", // a guest's own "stop event emails" page, from the link in an event email (11/18)
   "/terms.html",
   "/terms-sign.html",
+  "/waiver.html", // a client or builder reviewing and signing a waiver from its link (12/11)
   "/card-saved.html",
   "/schedule.html",
   "/estimate.html",
@@ -874,8 +883,11 @@ const SERVICE_PUBLIC_API_PREFIXES = [
   "/api/public/events",
   "/api/public/email-unsubscribe", // that page's button, and the mail apps' one-click unsubscribe (List-Unsubscribe-Post)
   "/api/terms/sign",
+  // Trailing slash matters: the internal waiver API is /api/waivers and /api/waiver-templates (12/11).
+  "/api/waiver/",
   "/api/service/setup-intent",
   "/api/service/submit-request",
+  "/api/service/duplicate-check", // "we already have this request" before a client sends it again (12/11)
   "/api/service/request-photo",
   "/api/service/setup-intent-result/",
   "/api/service/prefill/",
@@ -1080,6 +1092,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/dispatch.html",
   "/driver.html",
   "/install-damage.html",
+  "/waivers.html", // Waivers (12/11): leadership's waivers to clients and builders, a template builder, signed copies
   "/message-automations.html",
   "/aging-inventory.html",
   "/my-commissions.html",
@@ -1360,6 +1373,7 @@ const PAGE_LABELS = {
   "/dispatch.html": "Delivery Dispatch",
   "/driver.html": "Driver Run Sheet",
   "/install-damage.html": "Cosmetic Damage Form",
+  "/waivers.html": "Waivers",
   "/message-automations.html": "Text Automations",
   "/aging-inventory.html": "Aging Inventory",
   "/speedqueen-truckload.html": "Speed Queen Truckload Builder",
@@ -1500,7 +1514,7 @@ const PAGE_CATEGORIES = [
   {
     key: "installation",
     label: "Installation",
-    pages: ["/install-damage.html"]
+    pages: ["/install-damage.html", "/waivers.html"]
   },
   {
     key: "automations",
@@ -25192,6 +25206,160 @@ app.get("/api/terms-signatures", requirePagePermission("/terms-signatures.html")
   }
 });
 
+// ---------------------------------------------------------------------------
+// Waivers (Andrew 12/11). Leadership's waivers for clients and builders who
+// want work done that carries risk. waivers.html (Install Dispatch tabs):
+// templates (executives write them), make a waiver from one and copy or email
+// its link, look up and email signed copies. waiver.html is the public page
+// the link opens: acknowledge, then full name, signature and today's date.
+// Every email here is a staff click, except the note to the sender when a
+// waiver is signed. See lib/waivers.js and docs/dispatch/waivers.md.
+// ---------------------------------------------------------------------------
+const WAIVERS_PAGE = "/waivers.html";
+const waiverActor = (req) => String(req.authUser?.email || req.authUser?.username || "");
+const waiverLink = (req, w) => `${getServiceBaseUrl(req)}/waiver.html?t=${encodeURIComponent(w.token)}`;
+function waiverFail(res, err, fallback) {
+  const status = err instanceof WaiverError ? err.status : 500;
+  if (status >= 500) console.error(`Waivers: ${fallback}`, err?.message || err);
+  return res.status(status).json({ error: status >= 500 ? fallback : err.message });
+}
+async function sendWaiverEmail({ to, subject, text, html, replyTo, attachments }) {
+  if (!RESEND_API_KEY || !RESEND_FROM_EMAIL) throw new WaiverError("Email is not set up on this server.", 503);
+  const response = await fetch(`${EVENT_EMAIL_API_BASE}/emails`, {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: RESEND_FROM_EMAIL, to: [to], subject, text, html,
+      ...(replyTo ? { reply_to: replyTo } : {}),
+      ...(attachments ? { attachments } : {})
+    })
+  });
+  if (!response.ok) throw new Error(`Email API error: ${response.status} ${(await response.text()).slice(0, 200)}`);
+}
+// The note to whoever made the waiver. Never throws; sent once (claimed first).
+async function notifyWaiverSender(req, w) {
+  try {
+    if (!w?.createdByEmail || !RESEND_API_KEY || !RESEND_FROM_EMAIL) return;
+    if (!(await claimWaiverSenderNotice(w.id))) return;
+    const msg = waiverSignedNoticeEmail(w, `${buildDashboardBaseUrl(req)}/waivers.html?w=${encodeURIComponent(w.id)}`);
+    try {
+      await sendWaiverEmail({ to: w.createdByEmail, ...msg });
+    } catch (sendErr) {
+      await releaseWaiverSenderNotice(w.id).catch(() => {});
+      throw sendErr;
+    }
+  } catch (err) {
+    console.error(`[waivers] signed note not sent for ${w?.id || "-"}: ${err?.message || err}`);
+  }
+}
+const waiverRow = (req, w) => ({ ...w, link: w.status === "sent" ? waiverLink(req, w) : "" });
+
+app.get("/api/waiver-templates", requirePagePermission(WAIVERS_PAGE), async (req, res) => {
+  try {
+    const canEdit = isExecutiveUser(req.authUser);
+    return res.json({ ok: true, canEdit, fields: WAIVER_MERGE_FIELDS, templates: await listWaiverTemplates({ includeRetired: canEdit }) });
+  } catch (err) { return waiverFail(res, err, "The waivers could not be loaded."); }
+});
+app.post("/api/waiver-templates", requirePagePermission(WAIVERS_PAGE), requireExecutiveApi, async (req, res) => {
+  try {
+    const t = await saveWaiverTemplate({ id: req.body?.id || null, title: req.body?.title, body: req.body?.body, by: waiverActor(req) });
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "waiver_template_saved", targetUserId: null, detail: { templateId: t.id, title: t.title } }).catch(() => {});
+    return res.json({ ok: true, template: t });
+  } catch (err) { return waiverFail(res, err, "The template was not saved."); }
+});
+app.post("/api/waiver-templates/:id/active", requirePagePermission(WAIVERS_PAGE), requireExecutiveApi, async (req, res) => {
+  try {
+    const t = await setWaiverTemplateActive(req.params.id, req.body?.active === true, waiverActor(req));
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: t.active ? "waiver_template_restored" : "waiver_template_retired", targetUserId: null, detail: { templateId: t.id, title: t.title } }).catch(() => {});
+    return res.json({ ok: true, template: t });
+  } catch (err) { return waiverFail(res, err, "The template was not changed."); }
+});
+
+app.get("/api/waivers", requirePagePermission(WAIVERS_PAGE), async (req, res) => {
+  try {
+    const rows = await listWaivers({ search: req.query.search, status: req.query.status, limit: req.query.limit });
+    return res.json({ ok: true, waivers: rows.map((w) => waiverRow(req, w)) });
+  } catch (err) { return waiverFail(res, err, "The waivers could not be loaded."); }
+});
+app.post("/api/waivers", requirePagePermission(WAIVERS_PAGE), async (req, res) => {
+  try {
+    const b = req.body || {};
+    const w = await createWaiver({
+      templateId: b.templateId, recipientName: b.recipientName, recipientEmail: b.recipientEmail, recipientKind: b.recipientKind,
+      jobRef: b.jobRef, jobAddress: b.jobAddress, details: b.details,
+      byEmail: waiverActor(req), byName: String(req.authUser?.displayName || "")
+    });
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "waiver_created", targetUserId: null, detail: { waiverId: w.id, title: w.title, jobRef: w.jobRef } }).catch(() => {});
+    return res.json({ ok: true, waiver: waiverRow(req, w) });
+  } catch (err) { return waiverFail(res, err, "The waiver was not made."); }
+});
+app.post("/api/waivers/:id/void", requirePagePermission(WAIVERS_PAGE), async (req, res) => {
+  try {
+    const w = await voidWaiver(req.params.id, waiverActor(req));
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "waiver_withdrawn", targetUserId: null, detail: { waiverId: w.id, title: w.title } }).catch(() => {});
+    return res.json({ ok: true, waiver: waiverRow(req, w) });
+  } catch (err) { return waiverFail(res, err, "The waiver was not withdrawn."); }
+});
+// One email to the address typed in the confirm box, sent from this click only.
+app.post("/api/waivers/:id/email", requirePagePermission(WAIVERS_PAGE), rateLimit("waiver-email", 60, 60 * 60 * 1000), async (req, res) => {
+  try {
+    const to = cleanWaiverEmail(req.body?.to);
+    if (!to) throw new WaiverError("Enter an email address.");
+    const w = await getWaiver(req.params.id, { withSignature: true });
+    if (!w) throw new WaiverError("That waiver was not found.", 404);
+    let kind;
+    if (w.status === "signed") {
+      const pdf = await buildWaiverPdf(w);
+      await sendWaiverEmail({ to, ...waiverSignedCopyEmail(w), replyTo: userReplyTo(req), attachments: [{ filename: waiverPdfFileName(w), content: pdf.toString("base64") }] });
+      kind = "signed copy";
+    } else if (w.status === "sent") {
+      await sendWaiverEmail({ to, ...waiverLinkEmail(w, waiverLink(req, w)), replyTo: userReplyTo(req) });
+      kind = "link";
+    } else {
+      throw new WaiverError("This waiver was withdrawn.", 409);
+    }
+    await markWaiverEmailed(w.id, to, kind);
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "waiver_emailed", targetUserId: null, detail: { waiverId: w.id, to, kind } }).catch(() => {});
+    return res.json({ ok: true, to, kind });
+  } catch (err) { return waiverFail(res, err, "The email was not sent. Try again in a minute."); }
+});
+app.get("/api/waivers/:id/pdf", requirePagePermission(WAIVERS_PAGE), async (req, res) => {
+  try {
+    const w = await getWaiver(req.params.id, { withSignature: true });
+    if (!w) return res.status(404).send("Not found.");
+    const pdf = await buildWaiverPdf(w);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${waiverPdfFileName(w).replace(/"/g, "")}"`);
+    res.setHeader("Cache-Control", "no-store");
+    return res.send(pdf);
+  } catch (err) {
+    console.error("Waivers: PDF failed", err?.message || err);
+    return res.status(500).send("The copy could not be made.");
+  }
+});
+
+// Public: the page the link opens. Only the words, who it is for, and once
+// signed the name and date. Unknown links get the same answer as bad ones.
+app.get("/api/waiver/view", rateLimit("waiver-view", 120, 60 * 60 * 1000), async (req, res) => {
+  try {
+    const w = await getWaiverByToken(req.query.t);
+    if (!w) return res.status(404).json({ error: "This link is not valid. Call 512-894-0907 for help." });
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ ok: true, waiver: publicWaiverView(w) });
+  } catch (err) { return waiverFail(res, err, "This waiver could not be opened. Try again in a minute."); }
+});
+app.post("/api/waiver/sign", rateLimit("waiver-sign", 20, 60 * 60 * 1000), async (req, res) => {
+  try {
+    const w = await signWaiver({
+      token: req.body?.t, acknowledged: req.body?.acknowledged, name: req.body?.name, signature: req.body?.signature,
+      ip: req.ip, userAgent: String(req.headers["user-agent"] || "")
+    });
+    recordAudit({ ip: req.ip, actorUserId: null, action: "waiver_signed", targetUserId: null, detail: { waiverId: w.id, title: w.title, signedName: w.signedName } }).catch(() => {});
+    notifyWaiverSender(req, w);
+    return res.json({ ok: true, waiver: publicWaiverView(w) });
+  } catch (err) { return waiverFail(res, err, "Your signature was not saved. Try again in a minute."); }
+});
+
 // Customer photo upload for service requests (public form, optional).
 // Uploaded as the customer picks them, BEFORE submit; each upload returns
 // {id, token} and the submit call attaches them by echoing those pairs —
@@ -25219,6 +25387,27 @@ app.post("/api/service/request-photo", rateLimit("service-photo", 60, 60 * 60 * 
   } catch (err) {
     console.error("Service request photo upload failed:", err.message);
     return res.status(500).json({ error: "Unable to save the photo." });
+  }
+});
+
+// Duplicate check (Andrew 12/11): the public service forms ask this before
+// sending. When a request about the same appliance is already in process on
+// the queue (lib/service-duplicate-check.js has the rule), the client is told
+// so, with the day it arrived and how to add to it. Nothing else about the
+// earlier request is sent. Any failure answers "no", so the check can never
+// stand between a client and a request.
+app.post("/api/service/duplicate-check", rateLimit("service-duplicate-check", 30, 60 * 60 * 1000), async (req, res) => {
+  try {
+    const match = findLikelyDuplicate(await readServiceCards(), req.body?.serviceRequest || {});
+    if (!match) return res.json({ likelyDuplicate: false });
+    recordAudit({
+      ip: req.ip, actorUserId: null, action: "service_request_duplicate_warned", targetUserId: null,
+      detail: { serviceCardId: match.id || "" }
+    }).catch(() => {});
+    return res.json({ likelyDuplicate: true, receivedOn: receivedOnText(match.createdAt) });
+  } catch (err) {
+    console.error("Service duplicate check failed:", err.message);
+    return res.json({ likelyDuplicate: false });
   }
 });
 
@@ -25436,6 +25625,16 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
       }
     }
 
+    // A request about the same appliance still in process (12/11): the queue
+    // card says "Possible duplicate". Never stands in the way of the request.
+    let possibleDuplicateOf = null;
+    try {
+      const earlier = findLikelyDuplicate(serviceCards, { ...serviceRequest, requestType });
+      if (earlier) possibleDuplicateOf = { id: earlier.id, createdAt: earlier.createdAt || "" };
+    } catch (dupErr) {
+      console.error("Duplicate mark failed:", dupErr.message);
+    }
+
     serviceCards.unshift({
       id: `svc_${Date.now()}`,
       createdAt: new Date().toISOString(),
@@ -25443,6 +25642,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
       queueStatus: "Call Status Pending",
       queueStatusNotes: "",
       erpOrderNumber: "",
+      ...(possibleDuplicateOf ? { possibleDuplicateOf } : {}),
       setupIntentId: setupIntentId || "",
       setupIntentStatus: setupIntentId ? "submitted_not_completed" : "not_required",
       customerId: "",

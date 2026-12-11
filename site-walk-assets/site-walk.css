@@ -2190,3 +2190,12 @@ ol.sw-punch.sw-pl li .sw-pl-l1 { font-size: 12.5px; line-height: 1.32; }
 .sw-form-later { display: block; grid-column: 1 / -1; flex-basis: 100%; width: 100%; margin-top: 6px; font-size: 12px; line-height: 1.35; color: var(--info, #2f6fbd); }
 .sw-tag.q.later { background: var(--info-bg); color: var(--info); }
 .sw-form-print td.sw-later { color: var(--info, #2f6fbd); font-weight: 700; white-space: nowrap; }
+
+/* ---------- Agility's header and footer (12/11) ------------------------------
+   Andrew: "site walks also needs the standard Agility header and footer".
+   internal-shell.js draws them into .sw-shell-host. A person's colour scheme
+   restyles the header and footer; the walk itself keeps its own colours, so
+   the scheme's colour variables are reset under <main> (a reset variable
+   falls back to the value the walk's styles give it). */
+.sw-shell-host { padding-top: 0; padding-bottom: 0; }
+html[data-theme] main { --bg: initial; --text: initial; --surface: initial; --surface-2: initial; --muted: #64748b; }

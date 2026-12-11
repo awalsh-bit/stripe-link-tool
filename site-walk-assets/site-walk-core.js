@@ -8418,6 +8418,27 @@
       return { ok: true };
     });
   }
+  /* Archive or restore by the walk's id, from the office queue's list of
+     every walk (Andrew 12/11: "can you add an archive button for these
+     walks?"). The server keeps an archived walk and can put it back. A walk
+     this browser holds with changes not yet sent is not archived: the
+     changes would be lost from the queue with it. */
+  function archiveById(id) {
+    if (!hasGate()) return Promise.resolve({ ok: false, why: "Archiving needs the server." });
+    var held = walk(id);
+    if (held && held.syncRev && !nothingToSend(held)) {
+      return Promise.resolve({ ok: false, why: "This computer has changes to this walk that have not been sent yet. Let them send, then archive it." });
+    }
+    return gatePost(id, "archive", {}).then(function (b) {
+      if (!b.ok) return b;
+      if (held) { STATE.walks = STATE.walks.filter(function (x) { return x.id !== id; }); save(); }
+      return { ok: true };
+    });
+  }
+  function restoreById(id) {
+    if (!hasGate()) return Promise.resolve({ ok: false, why: "Restoring needs the server." });
+    return gatePost(id, "restore", {});
+  }
   /* Open an offered walk on this device. An offer that carries its document
      is taken as before; a summary is fetched by its id. Resolves
      { ok, walk, reason }. */
@@ -9354,7 +9375,7 @@
     nav: nav, goto: goto, state: function () { return load(); },
     apiUrl: apiUrl, ensureWalk: ensureWalk, adoptNewer: adoptNewer, liveMs: liveMs,
     whoAmI: whoAmI, sessionUser: sessionUser, signOff: signOff, markSent: markSent, hasGate: hasGate,
-    archiveWalk: archiveWalk, takeOffer: takeOffer, setServerRows: setServerRows, serverRows: serverRows, tidyHeld: tidyHeld,
+    archiveWalk: archiveWalk, archiveById: archiveById, restoreById: restoreById, takeOffer: takeOffer, setServerRows: setServerRows, serverRows: serverRows, tidyHeld: tidyHeld,
     setTransport: setTransport, trySync: trySync, syncState: syncState, onSync: onSync,
     markDirty: markDirty, renderSyncBanner: renderSyncBanner, syncClean: function () { syncMeta.since = 0; notifySync(); },
     uid: uid, today: today, isoNow: isoNow

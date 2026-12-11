@@ -9,13 +9,15 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="site-walk-assets/icon-192.png">
+<!-- Agility's header and footer (12/11); before the walk's own styles so those win inside the walk -->
+<link rel="stylesheet" href="internal-shell.css">
 <link rel="stylesheet" href="site-walk-assets/wilson.css">
 <link rel="stylesheet" href="site-walk-assets/site-walk.css">
 </head>
-<body data-mode="internal" data-page-title="Site Walk" class="tech-mode">
-<header id="site-header"></header>
+<body data-mode="internal" data-page-title="Site Walk" class="tech-mode" data-shell-label="Site Walks" data-shell-icon="service" data-shell-no-dark="true">
+<div class="page-shell sw-shell-host"><div id="internal-shell-header"></div></div>
 <main><div class="page-shell"><div class="tech-shell" id="sw-app"></div></div></main>
-<footer id="site-footer"></footer>
+<div class="page-shell sw-shell-host"><div id="internal-shell-footer"></div></div>
 <script>
 /* The portal serves three pages; keep every in-tool link pointing at them. */
 window.WILSON_SW_NAV = {
@@ -43,5 +45,6 @@ window.WILSON_SW_NAV = {
 <script src="site-walk-assets/site-walk-seed.js"></script>
 <script src="site-walk-assets/site-walk-field.js"></script>
 <script>(WILSON_SW.ready ? WILSON_SW.ready() : Promise.resolve()).then(function () { WILSON_SW_FIELD.mount(document.getElementById("sw-app")); });</script>
+<script src="internal-shell.js"></script>
 </body>
 </html>

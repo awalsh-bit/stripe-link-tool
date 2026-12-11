@@ -38,7 +38,16 @@
       pages: [
         { href: "capacity.html", title: "Capacity Engine" },
         { href: "route-board.html", title: "Install Route Board" },
+        { href: "waivers.html", title: "Waivers" }, // 12/11
         { title: "Field Tool Dashboard", soon: "Not built yet. What the installers send in from the Field Tool will land here for review." }
+      ]
+    },
+    {
+      // The site walk's own header had these two links (12/11).
+      name: "Site Walks", icon: "service",
+      pages: [
+        { href: "site-walk-office.html", title: "Site walks" },
+        { href: "site-walk.html", title: "Field tool" }
       ]
     }
   ];
@@ -81,10 +90,14 @@
 
   function applyTheme(theme) {
     const key = THEMES.some((t) => t.key === theme) ? theme : "green";
-    if (key === "green") {
+    // A page whose own screens have no dark version (the site walk, 12/11)
+    // sets data-shell-no-dark="true": there the dark scheme shows as green.
+    // The person's choice is kept as it is; only this page draws differently.
+    const shown = key === "dark" && body.dataset.shellNoDark === "true" ? "green" : key;
+    if (shown === "green") {
       delete document.documentElement.dataset.theme;
     } else {
-      document.documentElement.dataset.theme = key;
+      document.documentElement.dataset.theme = shown;
     }
     document.querySelectorAll(".internal-shell-theme-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.themePick === key);
@@ -389,7 +402,8 @@
       {
         title: "Installation",
         children: [
-          { href: "install-damage.html", title: "Cosmetic Damage Form" }
+          { href: "install-damage.html", title: "Cosmetic Damage Form" },
+          { href: "waivers.html", title: "Waivers" }
         ]
       },
       {

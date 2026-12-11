@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wilson AC & Appliance - Waivers</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="internal-shell.css" />
+  <style>
+    /* Waivers (Andrew 12/11): make a waiver from a template and copy or email its link; look up
+       waivers and email signed copies; executives write the templates. Reads /api/waivers and
+       /api/waiver-templates. See docs/dispatch/waivers.md.
+       Colour: brand colour from the shell's --primary variables; neutrals are var(--name, light) so the
+       dark scheme supplies its own. */
+    :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc; }
+    html[data-theme="dark"] { --hair: #273246; --row-hover: #16213a; --chip: #1e293b; --wait-bg: #3b2a08; --wait-ink: #fcd34d; --ok-bg: #14321d; --ok-ink: #86efac; --off-bg: #1e293b; --off-ink: #94a3b8; --paper: #0f172a; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--primary-tint) 0%, var(--bg) 100%); color: var(--text); font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 24px; }
+    input, select, textarea, button { font-family: inherit; }
+    .wrap { max-width: 1240px; margin: 0 auto; }
+    .surface { background: var(--surface, #fff); border-radius: 18px; padding: 22px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); margin-bottom: 16px; }
+    h3 { margin: 0 0 14px; font-size: 17px; }
+    .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
+    .head h3 { margin: 0; }
+    label.f { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 700; color: var(--muted); }
+    input[type="text"], input[type="email"], input[type="search"], select, textarea {
+      border: 1.5px solid var(--border); border-radius: 10px; padding: 9px 11px; font-size: 14px; background: var(--surface, #fff); color: var(--text); min-height: 40px; width: 100%;
+    }
+    textarea { min-height: 90px; resize: vertical; line-height: 1.5; }
+    input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; }
+    .span2 { grid-column: span 2; } .span3 { grid-column: 1 / -1; }
+    .seg { display: inline-flex; border: 1.5px solid var(--border); border-radius: 10px; overflow: hidden; min-height: 40px; }
+    .seg button { border: none; background: transparent; color: var(--text); padding: 0 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .seg button.on { background: var(--primary); color: #fff; }
+    .btn { border: none; border-radius: 10px; padding: 10px 16px; font-size: 14px; font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; min-height: 40px; }
+    .btn:disabled { opacity: .55; cursor: default; }
+    .btn.ghost { background: transparent; color: var(--primary); border: 1.5px solid var(--border); }
+    .btn.small { min-height: 32px; padding: 5px 11px; font-size: 13px; }
+    .btn.warn { background: transparent; color: #b42318; border: 1.5px solid var(--border); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+    .msg { font-size: 14px; color: var(--muted); }
+    .msg.err { color: #b42318; font-weight: 600; }
+    .preview { border: 1.5px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--paper, #fbfcfe); max-height: 340px; overflow: auto; }
+    .preview h4 { margin: 0 0 8px; font-size: 16px; }
+    .preview p { margin: 0 0 10px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+    .preview .blank { background: var(--wait-bg, #fef3c7); color: var(--wait-ink, #92400e); border-radius: 4px; padding: 0 3px; }
+    .made { border: 1.5px solid var(--primary); border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
+    .made .link { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; word-break: break-all; color: var(--muted); margin: 6px 0 0; }
+    .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 14px; }
+    .tools .grow { flex: 1 1 260px; }
+    .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 10px; border-bottom: 2px solid var(--border); white-space: nowrap; }
+    td { padding: 11px 10px; border-bottom: 1px solid var(--hair, #eef1f5); vertical-align: top; }
+    td .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+    tr.hl td { background: var(--row-hover, #f1f8f3); }
+    td.acts { white-space: nowrap; text-align: right; }
+    td.acts .btn { margin-left: 4px; }
+    .wstate { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .wstate.sent { background: var(--wait-bg, #fef3c7); color: var(--wait-ink, #92400e); }
+    .wstate.signed { background: var(--ok-bg, #dcfce7); color: var(--ok-ink, #166534); }
+    .wstate.voided { background: var(--off-bg, #f1f5f9); color: var(--off-ink, #64748b); }
+    .empty { color: var(--muted); font-size: 14px; padding: 16px 4px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+    .chip { border: 1.5px solid var(--border); background: var(--chip, #f8fafc); color: var(--text); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .tpl-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--hair, #eef1f5); }
+    .tpl-row .t { font-weight: 700; } .tpl-row.off .t { color: var(--muted); text-decoration: line-through; }
+    .editor { margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+    .editor textarea { min-height: 300px; font-size: 14px; }
+    dialog { border: none; border-radius: 16px; padding: 22px; width: min(460px, calc(100vw - 32px)); background: var(--surface, #fff); color: var(--text); box-shadow: 0 20px 50px rgba(15, 23, 42, .25); }
+    dialog::backdrop { background: rgba(15, 23, 42, .45); }
+    dialog h3 { margin: 0 0 6px; }
+    dialog p { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    @media (max-width: 900px) {
+      body { padding: 14px; }
+      .grid { grid-template-columns: 1fr; } .span2 { grid-column: auto; }
+      .editor { grid-template-columns: 1fr; }
+      /* the list as cards, so every button is on screen */
+      .scroll table, .scroll tbody, .scroll tr, .scroll td { display: block; width: 100%; }
+      .scroll thead { display: none; }
+      .scroll tr { border-bottom: 1px solid var(--hair, #eef1f5); padding: 10px 0; }
+      .scroll td { border: none; padding: 3px 0; }
+      td.acts { white-space: normal; text-align: left; padding-top: 6px; }
+      td.acts .btn { margin: 4px 6px 0 0; }
+    }
+  </style>
+</head>
+<body data-shell-label="Waivers" data-shell-icon="delivery">
+  <div class="wrap">
+    <div id="internal-shell-header"></div>
+
+    <section class="surface" id="sendCard">
+      <h3>Send a waiver</h3>
+      <div id="noTemplates" class="empty" hidden>No waivers to send yet. An executive adds them under Waiver templates.</div>
+      <form id="sendForm" novalidate>
+        <div class="grid">
+          <label class="f span2">Waiver<select id="tplPick"></select></label>
+          <div class="f" style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;color:var(--muted)">For
+            <div class="seg" id="kindSeg"><button type="button" data-kind="client" class="on">Client</button><button type="button" data-kind="builder">Builder</button></div>
+          </div>
+          <label class="f">Who is signing<input type="text" id="rName" maxlength="140" autocomplete="off" /></label>
+          <label class="f">Email<input type="email" id="rEmail" maxlength="200" autocomplete="off" /></label>
+          <label class="f">Job / order<input type="text" id="rJob" maxlength="80" autocomplete="off" /></label>
+          <label class="f span3">Job address<input type="text" id="rAddr" maxlength="240" autocomplete="off" /></label>
+          <label class="f span3" id="detailsWrap">Details<textarea id="rDetails" maxlength="4000"></textarea></label>
+        </div>
+        <div style="margin-top:14px">
+          <div class="msg" style="font-weight:700;margin-bottom:6px">What they'll sign</div>
+          <div class="preview" id="sendPreview"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" type="submit" id="makeBtn">Make waiver link</button>
+          <span class="msg" id="sendMsg" role="status"></span>
+        </div>
+      </form>
+      <div class="made" id="made" hidden>
+        <strong id="madeTitle"></strong>
+        <p class="link" id="madeLink"></p>
+        <div class="actions" style="margin-top:10px">
+          <button class="btn small" type="button" id="madeCopy">Copy link</button>
+          <button class="btn small ghost" type="button" id="madeEmail">Email it</button>
+          <button class="btn small ghost" type="button" id="madeAnother">Send another</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="surface">
+      <div class="head"><h3>Waivers</h3></div>
+      <div class="tools">
+        <label class="f grow">Find<input type="search" id="q" placeholder="Name, email, job or address" /></label>
+        <label class="f">Status<select id="statusPick"><option value="">All</option><option value="sent">Waiting</option><option value="signed">Signed</option><option value="voided">Withdrawn</option></select></label>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Sent</th><th>Waiver</th><th>For</th><th>Status</th><th></th></tr></thead>
+        <tbody id="list"></tbody>
+      </table></div>
+      <div class="empty" id="listEmpty" hidden>No waivers found.</div>
+    </section>
+
+    <section class="surface" id="tplCard" hidden>
+      <div class="head"><h3>Waiver templates</h3><button class="btn small" type="button" id="newTpl">New template</button></div>
+      <div id="tplList"></div>
+      <div class="editor" id="editor" hidden>
+        <div>
+          <label class="f">Title<input type="text" id="tTitle" maxlength="140" /></label>
+          <div style="margin-top:12px">
+            <div class="msg" style="font-size:12px;font-weight:700">Text</div>
+            <div class="chips" id="chips"></div>
+            <textarea id="tBody" maxlength="20000" aria-label="Waiver text"></textarea>
+          </div>
+          <div class="actions">
+            <button class="btn" type="button" id="saveTpl">Save template</button>
+            <button class="btn ghost" type="button" id="cancelTpl">Cancel</button>
+            <span class="msg" id="tplMsg" role="status"></span>
+          </div>
+        </div>
+        <div>
+          <div class="msg" style="font-weight:700;margin-bottom:6px">Preview</div>
+          <div class="preview" id="tplPreview" style="max-height:420px"></div>
+        </div>
+      </div>
+    </section>
+
+    <div id="internal-shell-footer"></div>
+  </div>
+
+  <dialog id="mailDlg">
+    <form method="dialog" id="mailForm">
+      <h3 id="mailTitle"></h3>
+      <p id="mailText"></p>
+      <label class="f">Email to<input type="email" id="mailTo" maxlength="200" required /></label>
+      <div class="actions">
+        <button class="btn" type="submit" id="mailSend" value="send">Send</button>
+        <button class="btn ghost" type="button" id="mailCancel">Cancel</button>
+        <span class="msg" id="mailMsg" role="status"></span>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="internal-shell.js"></script>
+  <script>
+  (function () {
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const shortDate = (iso) => iso ? new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", year: "numeric" }) : "";
+    const longDay = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ""); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }) : ""; };
+    const todayLong = () => new Date().toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "long", day: "numeric", year: "numeric" });
+    async function api(url, opts) {
+      const res = await fetch(url, { credentials: "same-origin", ...(opts || {}), headers: { "Content-Type": "application/json", ...((opts || {}).headers || {}) } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "That didn't work. Try again in a minute.");
+      return data;
+    }
+
+    let templates = [], fields = [], canEdit = false, kind = "client", highlight = new URLSearchParams(location.search).get("w") || "";
+
+    // ---- the words, filled in the same way the server fills them ----
+    function fill(text, v) {
+      const vals = { ...v, date: todayLong() };
+      return String(text || "").replace(/\{(name|job|address|details|date)\}/gi, (m, k) => (String(vals[k.toLowerCase()] || "").trim() || m));
+    }
+    function previewHtml(title, body) {
+      const mark = (s) => esc(s).replace(/\{(name|job|address|details|date)\}/gi, '<span class="blank">{$1}</span>');
+      const paras = String(body || "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+      return "<h4>" + mark(title || "") + "</h4>" + (paras.length ? paras.map((p) => "<p>" + mark(p) + "</p>").join("") : '<p class="msg">Nothing written yet.</p>');
+    }
+
+    // ---- send a waiver ----
+    const current = () => templates.find((t) => t.id === $("tplPick").value && t.active);
+    const values = () => ({ name: $("rName").value, job: $("rJob").value, address: $("rAddr").value, details: $("rDetails").value });
+    function paintSendPreview() {
+      const t = current();
+      $("detailsWrap").hidden = !(t && /\{details\}/i.test(t.title + t.body));
+      $("sendPreview").innerHTML = t ? previewHtml(fill(t.title, values()), fill(t.body, values())) : '<p class="msg">Pick a waiver.</p>';
+    }
+    function paintPicker() {
+      const active = templates.filter((t) => t.active);
+      const keep = $("tplPick").value;
+      $("tplPick").innerHTML = active.map((t) => '<option value="' + esc(t.id) + '">' + esc(t.title) + "</option>").join("");
+      if (active.some((t) => t.id === keep)) $("tplPick").value = keep;
+      $("noTemplates").hidden = active.length > 0;
+      $("sendForm").hidden = active.length === 0;
+      paintSendPreview();
+    }
+    ["tplPick", "rName", "rJob", "rAddr", "rDetails"].forEach((id) => $(id).addEventListener("input", paintSendPreview));
+    $("kindSeg").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-kind]"); if (!b) return;
+      kind = b.dataset.kind;
+      $("kindSeg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    });
+    let made = null;
+    $("sendForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = $("sendMsg"); msg.className = "msg"; msg.textContent = "";
+      if (!$("rName").value.trim()) { msg.className = "msg err"; msg.textContent = "Enter who is signing."; $("rName").focus(); return; }
+      $("makeBtn").disabled = true;
+      try {
+        const d = await api("/api/waivers", { method: "POST", body: JSON.stringify({
+          templateId: $("tplPick").value, recipientKind: kind, recipientName: $("rName").value, recipientEmail: $("rEmail").value,
+          jobRef: $("rJob").value, jobAddress: $("rAddr").value, details: $("rDetails").value }) });
+        made = d.waiver;
+        $("madeTitle").textContent = made.title + " for " + made.recipientName;
+        $("madeLink").textContent = made.link;
+        $("sendForm").hidden = true; $("made").hidden = false;
+        loadList();
+      } catch (err) { msg.className = "msg err"; msg.textContent = err.message; }
+      $("makeBtn").disabled = false;
+    });
+    async function copyLink(link, btn) {
+      try { await navigator.clipboard.writeText(link); } catch (e) {
+        const ta = document.createElement("textarea"); ta.value = link; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e2) {} ta.remove();
+      }
+      const was = btn.textContent; btn.textContent = "Copied"; setTimeout(() => { btn.textContent = was; }, 1500);
+    }
+    $("madeCopy").addEventListener("click", () => copyLink(made.link, $("madeCopy")));
+    $("madeEmail").addEventListener("click", () => openMail(made));
+    $("madeAnother").addEventListener("click", () => {
+      ["rName", "rEmail", "rJob", "rAddr", "rDetails"].forEach((id) => { $(id).value = ""; });
+      $("made").hidden = true; $("sendForm").hidden = false; paintSendPreview(); $("rName").focus();
+    });
+
+    // ---- the list ----
+    let rows = [];
+    function statusCell(w) {
+      if (w.status === "signed") return '<span class="wstate signed">Signed</span><div class="sub">' + esc(w.signedName) + ", " + esc(longDay(w.signedDate)) + "</div>";
+      if (w.status === "voided") return '<span class="wstate voided">Withdrawn</span>';
+      return '<span class="wstate sent">Waiting</span>' + (w.lastEmailedAt ? '<div class="sub">Emailed ' + esc(shortDate(w.lastEmailedAt)) + "</div>" : "");
+    }
+    function actsCell(w) {
+      const id = esc(w.id);
+      if (w.status === "signed") return '<a class="btn small ghost" href="/api/waivers/' + id + '/pdf" target="_blank" rel="noopener">View</a><button class="btn small" data-act="email" data-id="' + id + '">Email copy</button>';
+      if (w.status === "sent") return '<button class="btn small ghost" data-act="copy" data-id="' + id + '">Copy link</button><button class="btn small ghost" data-act="email" data-id="' + id + '">Email</button><button class="btn small warn" data-act="void" data-id="' + id + '">Withdraw</button>';
+      return "";
+    }
+    function paintList() {
+      $("list").innerHTML = rows.map((w) =>
+        '<tr data-id="' + esc(w.id) + '"' + (w.id === highlight ? ' class="hl"' : "") + ">" +
+        "<td>" + esc(shortDate(w.createdAt)) + '<div class="sub">' + esc(w.createdByName || w.createdByEmail) + "</div></td>" +
+        "<td>" + esc(w.title) + "</td>" +
+        "<td>" + esc(w.recipientName) + '<div class="sub">' + esc([w.recipientKind === "builder" ? "Builder" : "Client", w.jobRef, w.recipientEmail].filter(Boolean).join(" · ")) + "</div></td>" +
+        "<td>" + statusCell(w) + "</td>" +
+        '<td class="acts">' + actsCell(w) + "</td></tr>").join("");
+      $("listEmpty").hidden = rows.length > 0;
+      if (highlight) { const tr = document.querySelector('tr.hl'); if (tr) tr.scrollIntoView({ block: "center" }); highlight = ""; }
+    }
+    let listTimer = null, listSeq = 0;
+    async function loadList() {
+      const seq = ++listSeq;
+      try {
+        const d = await api("/api/waivers?search=" + encodeURIComponent($("q").value) + "&status=" + encodeURIComponent($("statusPick").value));
+        if (seq === listSeq) { rows = d.waivers || []; paintList(); }
+      } catch (err) { if (seq === listSeq) { $("list").innerHTML = ""; $("listEmpty").hidden = false; $("listEmpty").textContent = err.message; } }
+    }
+    $("q").addEventListener("input", () => { clearTimeout(listTimer); listTimer = setTimeout(loadList, 250); });
+    $("statusPick").addEventListener("change", loadList);
+    $("list").addEventListener("click", async (e) => {
+      const b = e.target.closest("button[data-act]"); if (!b) return;
+      const w = rows.find((x) => x.id === b.dataset.id); if (!w) return;
+      if (b.dataset.act === "copy") return copyLink(w.link, b);
+      if (b.dataset.act === "email") return openMail(w);
+      if (b.dataset.act === "void") {
+        if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to withdraw"; return; }
+        b.disabled = true;
+        try { await api("/api/waivers/" + encodeURIComponent(w.id) + "/void", { method: "POST", body: "{}" }); loadList(); }
+        catch (err) { b.disabled = false; b.textContent = "Withdraw"; b.dataset.armed = ""; alertMsg(err.message); }
+      }
+    });
+    function alertMsg(text) { $("sendMsg").className = "msg err"; $("sendMsg").textContent = text; }
+
+    // ---- email: link or signed copy, to the address in the box ----
+    let mailing = null;
+    function openMail(w) {
+      mailing = w;
+      const signed = w.status === "signed";
+      $("mailTitle").textContent = signed ? "Email the signed copy" : "Email the waiver link";
+      $("mailText").textContent = signed
+        ? w.title + ", signed by " + w.signedName + ". The signed copy goes as a PDF."
+        : w.title + " for " + w.recipientName + ". They get a button to review and sign.";
+      $("mailTo").value = w.recipientEmail || "";
+      $("mailMsg").className = "msg"; $("mailMsg").textContent = "";
+      $("mailSend").disabled = false;
+      $("mailDlg").showModal();
+      setTimeout(() => $("mailTo").focus(), 30);
+    }
+    $("mailCancel").addEventListener("click", () => $("mailDlg").close());
+    $("mailForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const to = $("mailTo").value.trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { $("mailMsg").className = "msg err"; $("mailMsg").textContent = "Enter an email address."; return; }
+      $("mailSend").disabled = true; $("mailMsg").className = "msg"; $("mailMsg").textContent = "Sending…";
+      try {
+        await api("/api/waivers/" + encodeURIComponent(mailing.id) + "/email", { method: "POST", body: JSON.stringify({ to }) });
+        $("mailMsg").textContent = "Sent to " + to + ".";
+        loadList();
+        setTimeout(() => $("mailDlg").close(), 900);
+      } catch (err) { $("mailSend").disabled = false; $("mailMsg").className = "msg err"; $("mailMsg").textContent = err.message; }
+    });
+
+    // ---- templates (executives) ----
+    let editing = null;
+    function paintTemplates() {
+      $("tplCard").hidden = !canEdit;
+      if (!canEdit) return;
+      $("tplList").innerHTML = templates.length ? templates.map((t) =>
+        '<div class="tpl-row' + (t.active ? "" : " off") + '"><div><div class="t">' + esc(t.title) + '</div><div class="msg" style="font-size:12.5px">' +
+        (t.active ? "" : "Retired · ") + "Changed " + esc(shortDate(t.updatedAt)) + (t.updatedBy ? " by " + esc(t.updatedBy) : "") + "</div></div>" +
+        '<div class="actions" style="margin:0">' + (t.active ? '<button class="btn small ghost" data-tedit="' + esc(t.id) + '">Edit</button><button class="btn small warn" data-tretire="' + esc(t.id) + '">Retire</button>'
+          : '<button class="btn small ghost" data-trestore="' + esc(t.id) + '">Restore</button>') + "</div></div>").join("")
+        : '<div class="empty">No templates yet.</div>';
+    }
+    function paintTplPreview() {
+      const sample = { name: "Pat Example", job: "S00012345", address: "100 Example Rd, Dripping Springs, TX", details: "" };
+      $("tplPreview").innerHTML = previewHtml(fill($("tTitle").value, sample), fill($("tBody").value, sample));
+    }
+    function openEditor(t) {
+      editing = t || null;
+      $("tTitle").value = t ? t.title : ""; $("tBody").value = t ? t.body : "";
+      $("tplMsg").textContent = ""; $("editor").hidden = false; paintTplPreview(); $("tTitle").focus();
+    }
+    $("newTpl").addEventListener("click", () => openEditor(null));
+    $("cancelTpl").addEventListener("click", () => { $("editor").hidden = true; editing = null; });
+    $("tTitle").addEventListener("input", paintTplPreview);
+    $("tBody").addEventListener("input", paintTplPreview);
+    $("chips").addEventListener("click", (e) => {
+      const c = e.target.closest("[data-field]"); if (!c) return;
+      const ta = $("tBody"), tag = "{" + c.dataset.field + "}";
+      const s = ta.selectionStart ?? ta.value.length, en = ta.selectionEnd ?? ta.value.length;
+      ta.value = ta.value.slice(0, s) + tag + ta.value.slice(en);
+      ta.focus(); ta.selectionStart = ta.selectionEnd = s + tag.length; paintTplPreview();
+    });
+    $("saveTpl").addEventListener("click", async () => {
+      $("saveTpl").disabled = true; $("tplMsg").className = "msg"; $("tplMsg").textContent = "";
+      try {
+        await api("/api/waiver-templates", { method: "POST", body: JSON.stringify({ id: editing ? editing.id : null, title: $("tTitle").value, body: $("tBody").value }) });
+        $("editor").hidden = true; editing = null; await loadTemplates();
+      } catch (err) { $("tplMsg").className = "msg err"; $("tplMsg").textContent = err.message; }
+      $("saveTpl").disabled = false;
+    });
+    $("tplList").addEventListener("click", async (e) => {
+      const ed = e.target.closest("[data-tedit]"), rt = e.target.closest("[data-tretire]"), rs = e.target.closest("[data-trestore]");
+      if (ed) return openEditor(templates.find((t) => t.id === ed.dataset.tedit));
+      const b = rt || rs; if (!b) return;
+      if (rt && b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to retire"; return; }
+      b.disabled = true;
+      try { await api("/api/waiver-templates/" + encodeURIComponent((rt || rs).dataset.tretire || (rt || rs).dataset.trestore) + "/active", { method: "POST", body: JSON.stringify({ active: !!rs }) }); await loadTemplates(); }
+      catch (err) { b.disabled = false; $("tplMsg").textContent = err.message; }
+    });
+
+    async function loadTemplates() {
+      try {
+        const d = await api("/api/waiver-templates");
+        templates = d.templates || []; fields = d.fields || []; canEdit = !!d.canEdit;
+        $("chips").innerHTML = fields.map((f) => '<button type="button" class="chip" data-field="' + esc(f.key) + '">' + esc(f.label) + "</button>").join("");
+        paintPicker(); paintTemplates();
+      } catch (err) { $("noTemplates").hidden = false; $("noTemplates").textContent = err.message; $("sendForm").hidden = true; }
+    }
+    loadTemplates();
+    loadList();
+  })();
+  </script>
+</body>
+</html>

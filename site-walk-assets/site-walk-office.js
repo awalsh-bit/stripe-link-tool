@@ -32,6 +32,7 @@
      portal. It renders only when the portal answers, so the single-file
      artifact build quietly shows nothing. */
   var serverWalks = null;        /* null = not asked / not available */
+  var archivedWalks = null, showArchived = false;   /* the archived list, asked for only when opened (12/11) */
   var signedOut = false;         /* the server answered 401: show the sign-in banner */
   var serverSig = "", renderPending = false;
   /* repaint now, unless somebody is in a field — then as soon as they leave it */
@@ -66,6 +67,13 @@
         SW.adoptNewer(serverWalks).then(function (n) { if (moved || n) softRender(); });
       })
       .catch(function () { });
+  }
+  function fetchArchivedWalks() {
+    var url = SW.apiUrl("walks", "/api/sitewalk/walks");
+    fetch(url + (url.indexOf("?") < 0 ? "?" : "&") + "archived=1", { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (body) { archivedWalks = body && body.ok ? (body.walks || []) : []; softRender(); })
+      .catch(function () { archivedWalks = []; softRender(); });
   }
   function signedOutBanner() {
     if (!signedOut) return "";
@@ -123,9 +131,9 @@
         "A walk lands here on its own as soon as the phone that holds it has signal.</p></div></div>";
     }
     h += '<table class="admin-table" style="margin-top:8px"><thead><tr>' +
-      "<th>Job</th><th>Walked by</th><th>Openings</th><th>Stage</th><th>Access</th><th>Last sync</th>" +
+      "<th>Job</th><th>Walked by</th><th>Openings</th><th>Stage</th><th>Access</th><th>Last sync</th><th></th>" +
       "</tr></thead><tbody>";
-    serverWalks.slice(0, 12).forEach(function (w) {
+    serverWalks.forEach(function (w) {
       var counts = w.WalkedCount + " of " + w.OpeningCount + " walked";
       var flags = [];
       if (w.ModifyCount) flags.push(w.ModifyCount + " modify");
@@ -139,9 +147,29 @@
         "<td>" + esc(counts) + (flags.length ? '<div style="font-size:11px;color:var(--warning)">' + esc(flags.join(" · ")) + "</div>" : "") + "</td>" +
         "<td>" + esc(w.StageCode || "") + (w.SignedOffAt ? '<div style="font-size:11px;color:var(--success)">signed off' + (w.SignedOffBy ? " · " + esc(w.SignedOffBy) : "") + "</div>" : "") + "</td>" +
         "<td>" + esc(access) + "</td>" +
-        "<td>" + esc(String(w.LastSyncedAt || "").slice(0, 16).replace("T", " ")) + "</td></tr>";
+        "<td>" + esc(String(w.LastSyncedAt || "").slice(0, 16).replace("T", " ")) + "</td>" +
+        '<td style="text-align:right"><button class="button small ghost" data-act="archiverow" data-id="' + esc(w.ClientWalkId) + '">Archive</button></td></tr>';
     });
-    return h + "</tbody></table></div></div>";
+    return h + "</tbody></table>" + archivedPanel() + "</div></div>";
+  }
+  /* Archived walks: out of this list and the phones' pick-up list, kept on
+     the server, and one tap from coming back. */
+  function archivedPanel() {
+    var h = '<div style="margin-top:12px"><button class="link-button" data-act="togglearchived">' +
+      (showArchived ? "Hide archived walks" : "Show archived walks") + "</button>";
+    if (!showArchived) return h + "</div>";
+    if (archivedWalks === null) return h + '<p style="margin:6px 0 0;color:var(--muted);font-size:13px">Loading…</p></div>';
+    if (!archivedWalks.length) return h + '<p style="margin:6px 0 0;color:var(--muted);font-size:13px">No archived walks.</p></div>';
+    h += '<table class="admin-table" style="margin-top:8px"><thead><tr><th>Archived walk</th><th>Openings</th><th>Stage</th><th>Last sync</th><th></th></tr></thead><tbody>';
+    archivedWalks.forEach(function (w) {
+      h += "<tr><td><strong>" + esc(w.ProjectName || w.JobNo || "—") + "</strong>" +
+        (w.JobNo ? '<div style="font-size:11px;color:var(--muted-2)">' + esc(w.JobNo) + "</div>" : "") + "</td>" +
+        "<td>" + esc(w.WalkedCount + " of " + w.OpeningCount + " walked") + "</td>" +
+        "<td>" + esc(w.StageCode || "") + "</td>" +
+        "<td>" + esc(String(w.LastSyncedAt || "").slice(0, 16).replace("T", " ")) + "</td>" +
+        '<td style="text-align:right"><button class="button small ghost" data-act="restorerow" data-id="' + esc(w.ClientWalkId) + '">Restore</button></td></tr>';
+    });
+    return h + "</tbody></table></div>";
   }
 
   /* Walks the field finished that nobody has reviewed and sent. This is the
@@ -636,6 +664,36 @@
       return;
     }
     if (act === "newwalk") { var nw = SW.addWalk(); go(SW.nav("office", nw.id)); return; }
+    if (act === "archiverow") {
+      if (t.dataset.armed !== "1") { t.dataset.armed = "1"; t.textContent = "Tap again to archive"; return; }
+      t.disabled = true;
+      var aid = t.getAttribute("data-id");
+      var aname = ((serverWalks || []).filter(function (x) { return x.ClientWalkId === aid; })[0] || {});
+      SW.archiveById(aid).then(function (res) {
+        if (!res.ok) { t.disabled = false; t.dataset.armed = ""; t.textContent = "Archive"; ui.toast("Not archived", res.why || "Try again."); return; }
+        serverWalks = (serverWalks || []).filter(function (x) { return x.ClientWalkId !== aid; });
+        serverSig = ""; if (showArchived) archivedWalks = null;
+        ui.toast("Archived", (aname.ProjectName || aname.JobNo || "The walk") + " is out of the lists. Show archived walks brings it back.");
+        fetchServerWalks(); if (showArchived) fetchArchivedWalks(); softRender();
+      });
+      return;
+    }
+    if (act === "restorerow") {
+      t.disabled = true;
+      var rid = t.getAttribute("data-id");
+      SW.restoreById(rid).then(function (res) {
+        if (!res.ok) { t.disabled = false; ui.toast("Not restored", res.why || "Try again."); return; }
+        archivedWalks = (archivedWalks || []).filter(function (x) { return x.ClientWalkId !== rid; });
+        serverSig = ""; ui.toast("Restored", "The walk is back in the list.");
+        fetchServerWalks(); softRender();
+      });
+      return;
+    }
+    if (act === "togglearchived") {
+      showArchived = !showArchived;
+      if (showArchived) { archivedWalks = null; fetchArchivedWalks(); }
+      softRender(); return;
+    }
     if (act === "specok" && w) {
       var sit = SW.item(w, t.getAttribute("data-id"));
       if (sit) { SW.setSpecDoubt(sit, ""); SW.touch(w); SW.scheduleSave(); render(); }

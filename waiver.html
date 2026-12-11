@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex,nofollow,noarchive" />
+  <title>Wilson AC &amp; Appliance - Waiver</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="public-shell.css" />
+  <style>
+    /* The page a waiver link opens (Andrew 12/11). Acknowledge, then full name,
+       signature and today's date (not changeable). Reads /api/waiver/view and
+       posts /api/waiver/sign. See docs/dispatch/waivers.md. */
+    :root {
+      --bg: #f7f8fc; --card: #ffffff; --text: #1f2937; --muted: #6b7280; --border: #dbe1ea;
+      --primary: #21692c; --primary-hover: #1a5222; --error-bg: #fef2f2; --error-text: #991b1b;
+      --success-text: #065f46; --shadow: 0 10px 35px rgba(0, 0, 0, 0.08); --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0; min-height: 100vh; padding: 32px 16px; color: var(--text);
+      font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: linear-gradient(180deg, #eaf4ec 0%, var(--bg) 100%);
+    }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    .hero { margin-bottom: 22px; }
+    .card { background: var(--card); border: 1px solid rgba(33, 105, 44, 0.12); box-shadow: var(--shadow); border-radius: var(--radius); padding: 28px; }
+    .company { text-align: center; color: var(--muted); font-size: 14px; line-height: 1.6; }
+    .company b { display: block; font-size: 19px; color: var(--text); }
+    h1 { text-align: center; font-size: 22px; margin: 20px 0 6px; line-height: 1.3; }
+    .for { text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 22px; }
+    .body { font-size: 15px; line-height: 1.7; }
+    .body p { margin: 0 0 14px; white-space: pre-wrap; }
+    .sign { margin-top: 26px; border-top: 2px solid var(--border); padding-top: 22px; }
+    .ack { display: flex; gap: 12px; align-items: flex-start; font-size: 15px; font-weight: 700; line-height: 1.5; cursor: pointer; padding: 14px; border: 1.5px solid var(--border); border-radius: 12px; }
+    .ack input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--primary); flex: none; }
+    .fields { margin-top: 20px; display: grid; gap: 18px; }
+    label.f { font-size: 14px; font-weight: 700; display: block; margin-bottom: 8px; }
+    .req { color: #b91c1c; }
+    input[type="text"] {
+      width: 100%; border: 1px solid var(--border); border-radius: 12px; padding: 13px 14px; font-size: 16px;
+      background: #fff; color: var(--text); font-family: inherit; outline: none;
+    }
+    input[type="text"]:focus { border-color: rgba(33, 105, 44, 0.75); box-shadow: 0 0 0 4px rgba(33, 105, 44, 0.12); }
+    input[readonly] { background: #f3f5f8; color: var(--text); }
+    .sig-frame { position: relative; border: 1.5px dashed rgba(33, 105, 44, 0.5); border-radius: 12px; background: #fff; touch-action: none; }
+    canvas { display: block; width: 100%; height: 190px; border-radius: 12px; cursor: crosshair; }
+    .sig-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #b8c1cd; font-size: 15px; pointer-events: none; }
+    .sig-line { position: absolute; left: 24px; right: 24px; bottom: 40px; border-bottom: 1px solid #e5e7eb; pointer-events: none; }
+    .sig-tools { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .clear { appearance: none; border: 1px solid var(--border); background: #fff; color: var(--muted); border-radius: 9px; padding: 7px 14px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+    button.submit { appearance: none; border: none; background: var(--primary); color: #fff; padding: 15px 26px; border-radius: 12px; font-size: 16px; font-weight: 700; cursor: pointer; font-family: inherit; width: 100%; margin-top: 4px; }
+    button.submit:hover { background: var(--primary-hover); }
+    button.submit:disabled { opacity: 0.55; cursor: not-allowed; }
+    .status { margin-top: 14px; padding: 14px 16px; border-radius: 12px; font-size: 14px; line-height: 1.5; background: var(--error-bg); color: var(--error-text); }
+    .done { text-align: center; padding: 18px 6px 4px; }
+    .done h2 { color: var(--success-text); font-size: 22px; margin: 0 0 8px; }
+    .done p { color: var(--muted); font-size: 15px; line-height: 1.6; margin: 0; }
+    .signed-block { margin-top: 26px; border-top: 2px solid var(--border); padding-top: 18px; font-size: 15px; line-height: 1.7; }
+    .note { text-align: center; color: var(--muted); font-size: 15px; line-height: 1.6; padding: 30px 6px; }
+    @media (max-width: 640px) { body { padding: 14px 8px; } .card { padding: 18px; } }
+  </style>
+</head>
+<body data-public-shell-label="Waiver">
+  <div class="wrap">
+    <div class="hero"><div id="public-shell-header"></div></div>
+    <div class="card">
+      <div class="company"><b>Wilson AC &amp; Appliance</b>4205 E Hwy 290, Dripping Springs, TX 78620<br>wilsonappliance.com &middot; 512-894-0907</div>
+
+      <div id="loading" class="note">Loading&hellip;</div>
+      <div id="problem" class="note" hidden></div>
+
+      <div id="waiver" hidden>
+        <h1 id="title"></h1>
+        <div class="for" id="forLine"></div>
+        <div class="body" id="body"></div>
+
+        <form id="signForm" class="sign" hidden novalidate>
+          <label class="ack"><input type="checkbox" id="ack" /> <span>I have read this waiver, I understand it, and I agree to it.</span></label>
+          <div class="fields" id="fields" hidden>
+            <div>
+              <label class="f" for="fullName">Full name <span class="req">*</span></label>
+              <input type="text" id="fullName" autocomplete="name" maxlength="140" placeholder="First and last name" />
+            </div>
+            <div>
+              <label class="f">Signature <span class="req">*</span></label>
+              <div class="sig-frame">
+                <canvas id="sigPad" aria-label="Signature box"></canvas>
+                <div class="sig-hint" id="sigHint">Sign here</div>
+                <div class="sig-line"></div>
+              </div>
+              <div class="sig-tools"><button type="button" class="clear" id="clearBtn">Clear</button><span>Sign with your finger or mouse</span></div>
+            </div>
+            <div>
+              <label class="f" for="signDate">Date</label>
+              <input type="text" id="signDate" readonly tabindex="-1" />
+            </div>
+            <button type="submit" class="submit" id="submitBtn" disabled>Sign waiver</button>
+          </div>
+          <div class="status" id="statusBox" role="alert" hidden></div>
+        </form>
+
+        <div class="done" id="doneBox" hidden>
+          <h2>Thank you</h2>
+          <p>Your signed waiver has been received. We'll take it from here.</p>
+        </div>
+        <div class="signed-block" id="signedBlock" hidden></div>
+      </div>
+    </div>
+  </div>
+  <script src="public-shell.js"></script>
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const token = new URLSearchParams(location.search).get("t") || "";
+      const longDate = (iso) => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+        if (!m) return "";
+        return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)).toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" });
+      };
+      function problem(text) { $("loading").hidden = true; $("waiver").hidden = true; $("problem").textContent = text; $("problem").hidden = false; }
+      function paint(w) {
+        $("loading").hidden = true;
+        $("title").textContent = w.title;
+        $("forLine").textContent = [w.recipientName && "Prepared for " + w.recipientName, w.jobRef && "Job " + w.jobRef, w.jobAddress].filter(Boolean).join(" · ");
+        const body = $("body"); body.innerHTML = "";
+        String(w.body || "").split(/\n\s*\n/).forEach((para) => { const p = document.createElement("p"); p.textContent = para.trim(); if (p.textContent) body.appendChild(p); });
+        $("waiver").hidden = false;
+        if (w.status === "signed") {
+          $("signForm").hidden = true;
+          const sb = $("signedBlock"); sb.textContent = "Signed by " + w.signedName + " on " + longDate(w.signedDate) + "."; sb.hidden = false;
+        } else if (w.status === "voided") {
+          $("signForm").hidden = true;
+          const sb = $("signedBlock"); sb.textContent = "This waiver has been withdrawn. Call 512-894-0907 with any questions."; sb.hidden = false;
+        } else {
+          $("signDate").value = longDate(w.today);
+          $("signForm").hidden = false;
+        }
+      }
+      if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) { problem("This link is not valid. Call 512-894-0907 for help."); return; }
+      fetch("/api/waiver/view?t=" + encodeURIComponent(token), { credentials: "same-origin" })
+        .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+        .then(({ ok, d }) => { if (!ok || !d.waiver) throw new Error(d.error || "This link is not valid. Call 512-894-0907 for help."); paint(d.waiver); })
+        .catch((e) => problem(e.message || "This waiver could not be opened. Try again in a minute."));
+
+      // The box opens the rest. Unchecking hides it again and nothing can be sent.
+      const ack = $("ack"), fields = $("fields"), nameInput = $("fullName"), submitBtn = $("submitBtn"), statusBox = $("statusBox");
+      ack.addEventListener("change", () => { fields.hidden = !ack.checked; if (ack.checked) { sizeCanvas(); nameInput.focus(); } update(); });
+
+      const canvas = $("sigPad"), hint = $("sigHint");
+      let ctx = null, drawing = false, hasInk = false;
+      function sizeCanvas() {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width) return;
+        const dpr = window.devicePixelRatio || 1;
+        const prev = hasInk ? canvas.toDataURL("image/png") : null;
+        canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(rect.height * dpr);
+        ctx = canvas.getContext("2d"); ctx.scale(dpr, dpr);
+        ctx.lineWidth = 2.4; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#1f2937";
+        if (prev) { const img = new Image(); img.onload = () => ctx.drawImage(img, 0, 0, rect.width, rect.height); img.src = prev; }
+      }
+      const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+      function update() { submitBtn.disabled = !(ack.checked && hasInk && /\S+\s+\S+/.test(nameInput.value.trim())); }
+      canvas.addEventListener("pointerdown", (e) => {
+        if (!ctx) sizeCanvas();
+        e.preventDefault(); canvas.setPointerCapture(e.pointerId); drawing = true;
+        const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 0.01, p.y + 0.01); ctx.stroke();
+        hasInk = true; hint.hidden = true; update();
+      });
+      canvas.addEventListener("pointermove", (e) => { if (!drawing) return; e.preventDefault(); const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+      const stop = () => { drawing = false; };
+      canvas.addEventListener("pointerup", stop); canvas.addEventListener("pointercancel", stop);
+      $("clearBtn").addEventListener("click", () => { const r = canvas.getBoundingClientRect(); if (ctx) ctx.clearRect(0, 0, r.width, r.height); hasInk = false; hint.hidden = false; update(); });
+      nameInput.addEventListener("input", update);
+      window.addEventListener("resize", () => { if (!fields.hidden) sizeCanvas(); });
+
+      $("signForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (submitBtn.disabled) return;
+        statusBox.hidden = true; submitBtn.disabled = true; submitBtn.textContent = "Saving…";
+        try {
+          const res = await fetch("/api/waiver/sign", {
+            method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+            body: JSON.stringify({ t: token, acknowledged: ack.checked, name: nameInput.value.trim(), signature: canvas.toDataURL("image/png") })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || "Your signature was not saved. Try again in a minute.");
+          $("signForm").hidden = true; $("doneBox").hidden = false;
+          const sb = $("signedBlock"); sb.textContent = "Signed by " + data.waiver.signedName + " on " + longDate(data.waiver.signedDate) + "."; sb.hidden = false;
+          $("doneBox").scrollIntoView({ block: "center", behavior: "smooth" });
+        } catch (err) {
+          statusBox.textContent = err.message; statusBox.hidden = false;
+          submitBtn.textContent = "Sign waiver"; update();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -189,6 +189,14 @@
 
     .secondary:hover { background: #d7ead9; }
 
+    /* "We already have this request" (12/11) */
+    .dup-notice { display: none; margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: #fff8e6; border: 1px solid #efd38b; color: #4a3800; font-size: 14px; line-height: 1.55; }
+    .dup-notice.show { display: block; }
+    .dup-notice h3 { margin: 0 0 6px; font-size: 16px; color: #3a2c00; }
+    .dup-notice p { margin: 0 0 8px; }
+    .dup-notice a { color: #1a5222; font-weight: 700; white-space: nowrap; }
+    .dup-notice .dup-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+
     .photo-strip { display: flex; gap: 8px; flex-wrap: wrap; }
     .photo-strip:empty { display: none; }
     .photo-thumb { position: relative; width: 84px; height: 84px; border-radius: 10px; overflow: hidden; border: 1px solid #d8e2da; background: #f2f6f2; }
@@ -570,6 +578,7 @@ I have read and agree to the <a href="terms.html" target="_blank" rel="noopener 
           <button id="beginBtn" type="button">Continue to secure card entry</button>
         </div>
 
+        <div id="dupNotice" class="dup-notice" role="alert"></div>
         <div id="status" class="status"></div>
         <p class="help-line">Trouble with this form? Call <a href="tel:512-894-0907">512-894-0907</a> and we'll take your request by phone.</p>
 
@@ -925,6 +934,64 @@ fillBillingStates();
           if (box.top < 0 || box.bottom > window.innerHeight) statusBox.scrollIntoView({ block: "center" });
         } catch (e) { /* older browser: leave the page where it is */ }
       }
+    }
+
+    // A likely repeat of a request already in process (Andrew 12/11). The
+    // server compares; this only shows its answer. No answer within 6 seconds,
+    // or any error, lets the request go ahead as before.
+    let duplicateCleared = "";
+    function duplicateKey(p) {
+      return JSON.stringify([p.requestType || "", p.customerPhone || "", p.customerEmail || "", p.serviceAddress || {},
+        (p.units || []).map((u) => [u.applianceType || "", u.model || "", u.serial || ""])]);
+    }
+    function hideDuplicateNotice() {
+      const box = document.getElementById("dupNotice");
+      box.classList.remove("show");
+      box.innerHTML = "";
+    }
+    function showDuplicateNotice(receivedOn, sendAnyway) {
+      const box = document.getElementById("dupNotice");
+      box.innerHTML = '<h3>We already have this request</h3>' +
+        '<p>A service request with these details reached us<span data-dup-date></span>, and our team is already working on it. There is no need to send it again.</p>' +
+        '<p>To add anything, call or text <a href="tel:5128940907">512-894-0907</a> or email <a href="mailto:service@wilsonappliance.com">service@wilsonappliance.com</a>.</p>' +
+        '<div class="dup-actions"><button type="button" data-dup-ok>Got it</button>' +
+        '<button type="button" class="secondary" data-dup-send>This is a different request. Send it</button></div>';
+      if (receivedOn) box.querySelector("[data-dup-date]").textContent = " on " + receivedOn;
+      box.querySelector("[data-dup-ok]").addEventListener("click", hideDuplicateNotice);
+      box.querySelector("[data-dup-send]").addEventListener("click", () => { hideDuplicateNotice(); sendAnyway(); });
+      box.classList.add("show");
+      try { box.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older browser */ }
+    }
+    async function passesDuplicateCheck(payload, sendAnyway) {
+      hideDuplicateNotice();
+      if (payload.existingServiceCardId) return true;          // a link we sent for a request already on file
+      const key = duplicateKey(payload);
+      if (key === duplicateCleared) return true;                // the client said this one is different
+      const ask = {
+        requestType: payload.requestType || "appliance",
+        customerPhone: payload.customerPhone || "",
+        customerEmail: payload.customerEmail || "",
+        serviceAddress: payload.serviceAddress || {},
+        units: (payload.units || []).map((u) => ({ applianceType: u.applianceType || "", model: u.model || "", serial: u.serial || "" }))
+      };
+      let found = null;
+      const stop = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = stop ? setTimeout(() => stop.abort(), 6000) : null;
+      try {
+        const res = await fetch("/api/service/duplicate-check", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ serviceRequest: ask }), ...(stop ? { signal: stop.signal } : {})
+        });
+        const data = await res.json();
+        if (res.ok && data && data.likelyDuplicate) found = data;
+      } catch (e) {
+        /* no answer: carry on */
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (!found) return true;
+      showDuplicateNotice(found.receivedOn || "", () => { duplicateCleared = key; sendAnyway(); });
+      return false;
     }
 
     function clearStatus() {
@@ -1680,6 +1747,12 @@ beginBtn.addEventListener("click", async () => {
     showStatus("error", "Please describe the second appliance type when selecting Other.");
     return;
   }
+
+  // Already on the queue? Say so before anything is sent or a card is asked for.
+  beginBtn.disabled = true;
+  const notADuplicate = await passesDuplicateCheck(payload, () => beginBtn.click());
+  beginBtn.disabled = false;
+  if (!notADuplicate) return;
 
   const purchasedRecently = payload.purchasedWithin12Months === "Yes";
 

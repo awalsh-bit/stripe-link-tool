@@ -124,3 +124,7 @@ equally possible on 11/18.
 - A real phone on the https address, and Cayden's dry run on it.
 - An iPhone. Every browser test here and in his suites runs in Chromium; iPhones use Safari's engine.
 - How long the larger download takes on a jobsite connection.
+
+## Changed by Agility (12/11)
+
+Walks are now kept in the phone's large store (IndexedDB) instead of the ~5 MB one, and the pages ask the browser to keep the data. What changed, how it was checked and what to tell Cayden: `STORAGE_ON_THE_PHONE.md`.

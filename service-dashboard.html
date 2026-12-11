@@ -8,24 +8,27 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="internal-shell.css" />
   <style>
-    /* Service Dashboard (Andrew 12/10): open service orders by type, and the month's finished orders with
-       billed and collected by type. Reads /api/service-dashboard. See docs/service/service-dashboard.md.
+    /* Service Dashboard (Andrew 12/10): open service orders by type; finished orders by type with billed,
+       collected and $0 tickets that still had a call run; the same by technician, each row opening that
+       tech's calls. Technician / month / year filters apply on Run. Reads /api/service-dashboard and
+       /api/service-dashboard/tickets. See docs/service/service-dashboard.md.
        Colour: brand colour only from the shell's --primary variables; every neutral is var(--name, light) so the
        dark scheme can supply its own. */
     :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc; }
-    html[data-theme="dark"] { --soft-2: #1e293b; --hair: #273246; --bar-bg: #273246; }
+    html[data-theme="dark"] { --soft-2: #1e293b; --hair: #273246; --bar-bg: #273246; --row-hover: #16213a; --open-bg: #111a2e; --zero-bg: #3b2a08; --zero-ink: #fcd34d; }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--primary-tint) 0%, var(--bg) 100%); color: var(--text); font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 24px; }
-    select { font-family: inherit; }
+    select, button { font-family: inherit; }
     [hidden] { display: none !important; }
     .wrap { max-width: 1240px; margin: 0 auto; }
     .surface { background: var(--surface, #fff); border-radius: 18px; padding: 22px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); margin-bottom: 16px; }
-    h2 { margin: 0 0 16px; font-size: 22px; }
     h3 { margin: 0; font-size: 16px; }
     .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
     .asof { color: var(--muted); font-size: 13px; }
     select { border: 1.5px solid var(--border); border-radius: 10px; padding: 7px 10px; font-size: 14px; background: var(--surface, #fff); color: var(--text); min-height: 38px; }
-    select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    select:focus-visible, button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .run { border: none; border-radius: 10px; padding: 9px 18px; font-size: 14px; font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; min-height: 38px; }
+    .run:disabled { opacity: .6; cursor: default; }
 
     .big { font-size: 40px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
     .big-label { color: var(--muted); font-size: 13px; font-weight: 600; margin-top: 6px; }
@@ -39,18 +42,39 @@
     .meter span { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
     @media (max-width: 900px) { .tiles { grid-template-columns: 1fr 1fr; } .tile.total { grid-column: 1 / -1; } body { padding: 14px; } }
 
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 16px; }
+    .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+    .period { color: var(--muted); font-size: 13px; font-weight: 600; }
+
     .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     table { width: 100%; border-collapse: collapse; font-size: 14px; }
     th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 10px; border-bottom: 2px solid var(--border); white-space: nowrap; }
     td { padding: 11px 10px; border-bottom: 1px solid var(--hair, #eef1f5); }
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     tfoot td { font-weight: 800; border-bottom: none; border-top: 2px solid var(--border); }
+    tr.tech { cursor: pointer; }
+    tr.tech:hover td { background: var(--row-hover, #f8fafc); }
+    tr.tech td:first-child { font-weight: 700; color: var(--primary); }
+    tr.tech .caret { display: inline-block; width: 14px; color: var(--muted); transition: transform .15s; }
+    tr.tech.open .caret { transform: rotate(90deg); }
+    tr.calls > td { padding: 0 0 12px 0; background: var(--open-bg, #fafbfd); }
+    tr.calls table { font-size: 13px; }
+    tr.calls th { padding: 8px 8px 6px; }
+    tr.calls td { padding: 8px; }
+    tr.calls td:first-child, tr.calls th:first-child { padding-left: 24px; }
+    .zero { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--zero-bg, #fef3c7); color: var(--zero-ink, #92400e); margin-left: 6px; }
+    .sub { color: var(--muted); font-size: 12px; }
     @media (max-width: 520px) {
       .surface { padding: 16px; }
       table { font-size: 13px; }
       th, td { padding-left: 6px; padding-right: 6px; }
+      th, th.num { white-space: normal; font-size: 10px; letter-spacing: 0; vertical-align: bottom; max-width: 64px; }
+      td { font-size: 12.5px; }
+      .surface { padding: 14px 12px; }
       th:first-child, td:first-child { padding-left: 0; }
       th:last-child, td:last-child { padding-right: 0; }
+      tr.calls td:first-child, tr.calls th:first-child { padding-left: 8px; }
+      .hide-sm { display: none; }
     }
     .empty { text-align: center; color: var(--muted); padding: 26px 10px; font-size: 14px; }
     .error { padding: 10px 14px; border-radius: 10px; font-size: 13.5px; background: #fee2e2; color: #991b1b; }
@@ -69,11 +93,25 @@
     </div>
 
     <div class="surface">
+      <div class="filters">
+        <label>Technician <select id="fTech"><option value="">All technicians</option></select></label>
+        <label>Month <select id="fMonth"></select></label>
+        <label>Year <select id="fYear"></select></label>
+        <button type="button" class="run" id="runBtn">Run</button>
+      </div>
       <div class="head">
-        <h3 id="finTitle">Finished this month</h3>
-        <select id="month" aria-label="Month"></select>
+        <h3>Finished</h3>
+        <span class="period" id="period"></span>
       </div>
       <div id="finHost"><div class="empty">Loading…</div></div>
+    </div>
+
+    <div class="surface">
+      <div class="head">
+        <h3>By technician</h3>
+        <span class="period" id="period2"></span>
+      </div>
+      <div id="techHost"><div class="empty">Loading…</div></div>
     </div>
   </div>
 
@@ -82,11 +120,16 @@
   (function () {
     const $ = (id) => document.getElementById(id);
     const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-    const money = (n) => n == null ? "—" : "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // Whole dollars on a phone so every column fits.
+    const narrow = window.matchMedia("(max-width: 520px)");
+    const money = (n) => { if (n == null) return "—"; const d = narrow.matches ? 0 : 2; return "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); };
     const whole = (n) => Number(n || 0).toLocaleString("en-US");
+    const day = (iso) => /^\d{4}-\d{2}-\d{2}/.test(iso || "") ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : "—";
     const LABEL = { "COD": "COD", "Manufacturer Warranty": "Manufacturer warranty", "WACA Warranty": "WACA warranty" };
-    const monthName = (m) => { const [y, mo] = m.split("-").map(Number); return new Date(y, mo - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }); };
-    let loadedMonths = false;
+    const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let applied = null;           // the filters the numbers on screen were run with
+    let optionsLoaded = false;
+    const openTechs = new Map();  // tech code -> its calls, while open
 
     function asOf(iso) {
       if (!iso) return "";
@@ -94,6 +137,10 @@
       const today = new Date().toDateString() === d.toDateString();
       const time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
       return `From ePASS, ${today ? time : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ", " + time}`;
+    }
+    function periodLabel(f, techName) {
+      const p = f.month && f.year ? `${MONTHS[Number(f.month) - 1]} ${f.year}` : f.year ? f.year : f.month ? `${MONTHS[Number(f.month) - 1]}, every year` : "Every year";
+      return techName ? `${p} · ${techName}` : p;
     }
 
     function renderOpen(open) {
@@ -109,39 +156,87 @@
       </div>`;
     }
 
+    function fillOptions(opt, f) {
+      $("fTech").innerHTML = `<option value="">All technicians</option>` + opt.techs.map((t) => `<option value="${esc(t.code)}">${esc(t.name)}</option>`).join("");
+      $("fMonth").innerHTML = `<option value="">All months</option>` + MONTHS.map((m, i) => `<option value="${String(i + 1).padStart(2, "0")}">${m}</option>`).join("");
+      $("fYear").innerHTML = `<option value="">All years</option>` + opt.years.map((y) => `<option value="${esc(y)}">${esc(y)}</option>`).join("");
+      $("fTech").value = f.tech; $("fMonth").value = f.month; $("fYear").value = f.year;
+      optionsLoaded = true;
+    }
+
     function renderFinished(fin) {
-      const thisMonth = $("month").options[0]?.value;
-      $("finTitle").textContent = fin.month === thisMonth ? "Finished this month" : `Finished in ${monthName(fin.month)}`;
-      if (!fin.total) { $("finHost").innerHTML = `<div class="empty">No finished service orders in ${esc(monthName(fin.month))}.</div>`; return; }
+      if (!fin.total) { $("finHost").innerHTML = `<div class="empty">No finished service orders.</div>`; return; }
       $("finHost").innerHTML = `<div class="scroll"><table>
-        <thead><tr><th>Type</th><th class="num">Orders</th><th class="num">Billed</th><th class="num">Collected</th></tr></thead>
-        <tbody>${fin.types.map((t) => `<tr><td>${esc(LABEL[t.type] || t.type)}</td><td class="num">${whole(t.count)}</td><td class="num">${money(t.billed)}</td><td class="num">${money(t.collected)}</td></tr>`).join("")}</tbody>
-        <tfoot><tr><td>Total</td><td class="num">${whole(fin.total)}</td><td class="num">${money(fin.billed)}</td><td class="num">${money(fin.collected)}</td></tr></tfoot>
+        <thead><tr><th>Type</th><th class="num">Orders</th><th class="num">$0 with a trip</th><th class="num">Billed</th><th class="num">Collected</th></tr></thead>
+        <tbody>${fin.types.map((t) => `<tr><td>${esc(LABEL[t.type] || t.type)}</td><td class="num">${whole(t.count)}</td><td class="num">${whole(t.zeroRun)}</td><td class="num">${money(t.billed)}</td><td class="num">${money(t.collected)}</td></tr>`).join("")}</tbody>
+        <tfoot><tr><td>Total</td><td class="num">${whole(fin.total)}</td><td class="num">${whole(fin.zeroRun)}</td><td class="num">${money(fin.billed)}</td><td class="num">${money(fin.collected)}</td></tr></tfoot>
       </table></div>`;
     }
 
-    async function load(month) {
-      $("finHost").innerHTML = `<div class="empty">Loading…</div>`;
-      try {
-        const r = await fetch(`/api/service-dashboard${month ? `?month=${encodeURIComponent(month)}` : ""}`, { credentials: "same-origin" });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || "The service numbers could not be loaded.");
-        if (!loadedMonths) {
-          $("month").innerHTML = j.months.map((m) => `<option value="${esc(m)}">${esc(monthName(m))}</option>`).join("");
-          loadedMonths = true;
-        }
-        $("month").value = j.finished.month;
-        renderOpen(j.open);
-        renderFinished(j.finished);
-      } catch (err) {
-        const box = `<div class="error">${esc(err.message)}</div>`;
-        $("finHost").innerHTML = box;
-        if (!loadedMonths) $("openHost").innerHTML = box;
-      }
+    function callsHtml(calls) {
+      if (!calls) return `<div class="empty" style="padding:12px">Loading…</div>`;
+      if (calls.error) return `<div class="error" style="margin:10px">${esc(calls.error)}</div>`;
+      if (!calls.length) return `<div class="empty" style="padding:12px">No calls.</div>`;
+      return `<div class="scroll"><table>
+        <thead><tr><th>Ticket</th><th>Finished</th><th class="hide-sm">Customer</th><th class="hide-sm">Type</th><th class="num">Trips</th><th class="num">Billed</th><th class="num">Collected</th></tr></thead>
+        <tbody>${calls.map((c) => `<tr><td>${esc(c.invoice)}${c.zero ? `<span class="zero">$0</span>` : ""}</td><td>${day(c.finishDate)}</td><td class="hide-sm">${esc(c.customer)}</td><td class="hide-sm">${esc(LABEL[c.type] || c.type)}</td><td class="num">${c.trips == null ? (c.ran ? "yes" : "—") : whole(c.trips)}</td><td class="num">${money(c.billed)}</td><td class="num">${money(c.collected)}</td></tr>`).join("")}</tbody>
+      </table></div>`;
     }
 
-    $("month").addEventListener("change", () => load($("month").value));
-    load("");
+    function renderTechs(fin) {
+      if (!fin.techs.length) { $("techHost").innerHTML = `<div class="empty">No finished service orders.</div>`; return; }
+      $("techHost").innerHTML = `<div class="scroll"><table>
+        <thead><tr><th>Technician</th><th class="num">Orders</th><th class="num">$0 with a trip</th><th class="num">Billed</th><th class="num">Collected</th></tr></thead>
+        <tbody>${fin.techs.map((t) => {
+          const isOpen = openTechs.has(t.tech);
+          return `<tr class="tech${isOpen ? " open" : ""}" data-tech="${esc(t.tech)}" tabindex="0" role="button" aria-expanded="${isOpen}"><td><span class="caret">›</span>${esc(t.name)}</td><td class="num">${whole(t.count)}</td><td class="num">${whole(t.zeroRun)}</td><td class="num">${money(t.billed)}</td><td class="num">${money(t.collected)}</td></tr>`
+            + (isOpen ? `<tr class="calls"><td colspan="5">${callsHtml(openTechs.get(t.tech))}</td></tr>` : "");
+        }).join("")}</tbody>
+      </table></div>`;
+      $("techHost").querySelectorAll("tr.tech").forEach((row) => {
+        const go = () => toggleTech(row.dataset.tech, fin);
+        row.addEventListener("click", go);
+        row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+      });
+    }
+
+    async function toggleTech(code, fin) {
+      if (openTechs.has(code)) { openTechs.delete(code); renderTechs(fin); return; }
+      openTechs.set(code, null); renderTechs(fin);
+      try {
+        const q = new URLSearchParams({ tech: code, month: applied.month, year: applied.year });
+        const r = await fetch(`/api/service-dashboard/tickets?${q}`, { credentials: "same-origin" });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "The calls could not be loaded.");
+        if (openTechs.has(code)) openTechs.set(code, j.tickets);
+      } catch (err) { if (openTechs.has(code)) openTechs.set(code, { error: err.message }); }
+      renderTechs(fin);
+    }
+
+    async function run(first) {
+      const btn = $("runBtn"); btn.disabled = true; btn.textContent = "Running…";
+      $("finHost").innerHTML = `<div class="empty">Loading…</div>`; $("techHost").innerHTML = `<div class="empty">Loading…</div>`;
+      try {
+        const q = first ? "" : `?${new URLSearchParams({ tech: $("fTech").value, month: $("fMonth").value, year: $("fYear").value })}`;
+        const r = await fetch(`/api/service-dashboard${q}`, { credentials: "same-origin" });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || "The service numbers could not be loaded.");
+        applied = j.filters; openTechs.clear();
+        if (!optionsLoaded) fillOptions(j.options, j.filters);
+        const techName = j.filters.tech ? (j.options.techs.find((t) => t.code === j.filters.tech)?.name || j.filters.tech) : "";
+        $("period").textContent = periodLabel(j.filters, techName); $("period2").textContent = $("period").textContent;
+        renderOpen(j.open);
+        renderFinished(j.finished);
+        renderTechs(j.finished);
+      } catch (err) {
+        const box = `<div class="error">${esc(err.message)}</div>`;
+        $("finHost").innerHTML = box; $("techHost").innerHTML = "";
+        if (!optionsLoaded) $("openHost").innerHTML = box;
+      } finally { btn.disabled = false; btn.textContent = "Run"; }
+    }
+
+    $("runBtn").addEventListener("click", () => run(false));
+    run(true);
   })();
   </script>
 </body>

@@ -54,7 +54,7 @@ window.WILSON_PDFJS = { lib: "site-walk-assets/vendor/pdf.min.js", worker: "site
   var q = new URLSearchParams(location.search);
   var id = q.get("walk");
   if (id) location.hash = "#/office/" + id;
-  WILSON_SW_OFFICE.mount(document.getElementById("sw-app"));
+  (WILSON_SW.ready ? WILSON_SW.ready() : Promise.resolve()).then(function () { WILSON_SW_OFFICE.mount(document.getElementById("sw-app")); });
 })();
 </script>
 </body>

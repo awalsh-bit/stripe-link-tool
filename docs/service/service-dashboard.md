@@ -2,48 +2,64 @@
 
 *Added 12/10. Andrew: "I also need a service department dashboard with KPIs. # of open service orders - # of warranty and # of COD orders with %. # of finished service orders for the month - $ of each type billed and $ actually collected for each type billed. start there, we'll do more later"*
 
+*Later 12/10: "For the service dashboard, I need a count of the number of zero dollar service tickets where there was a call run. I'd also like to pull the finished results by salesperson (labeled technician), month and the year independently for filtering and then a run button so it does auto update. I'd also like on the technician report to be able to tap or click on a tech and see the calls that they're getting credit for, inclusive of zero dollar tickets."*
+
 Page: `service-dashboard.html`, under Client Care. Its own grant ("Service Dashboard"); executives see it, nobody else gets it until it is granted.
 
 ## What it shows
 
-**Open service orders.** How many service tickets are open in ePASS, then how many of them are COD, manufacturer warranty and WACA warranty, each with its share of the total. The time of the last ePASS update is on the right.
+**Open service orders.** How many service tickets are open in ePASS, then how many of them are COD, manufacturer warranty and WACA warranty, each with its share of the total. The time of the last ePASS update is on the right. The filters below do not change it.
 
-**Finished this month.** For the month chosen (this month first, back 12 months), one row per type: how many tickets finished, what they billed, and what has been collected on them, with a total.
+**Filters.** Technician (or all), Month (or all months) and Year (or all years), each on its own. Nothing changes until **Run** is pressed. The page opens on this month of this year for every technician. December with all years gives every December; a year with all months gives the whole year.
+
+**Finished.** One row per type: tickets finished, **$0 with a trip**, billed and collected, with a total.
+
+**By technician.** The same per technician (the ticket's Salesperson 1, the one the service commission report credits; tickets with none are "No technician"). Tapping or clicking a technician opens their calls in the filters, $0 tickets included and marked **$0**: ticket, finished date, customer, type, trips, billed, collected. Tapping again closes it.
 
 ## How the numbers are made
 
-Nothing here is new data. The page reads what the ePASS feed already keeps.
+Nothing here is new data except the trip count. The page reads what the ePASS feed already keeps.
 
 - **Types** are the three the service commission report already uses (`serviceTypeForTicket` in `lib/salesperson-activity.js`): bill-to 5128940907 is **WACA warranty**; a bill-to that is a maker's code (not a phone number) is **manufacturer warranty**; anything else is **COD**. An open ticket typed WTY in ePASS counts as manufacturer warranty even if its bill-to has not been moved to the maker yet.
 - **Open** = `epass_open_service`: SV and WTY tickets that are not finished and not void. Tickets with status NOT POSTED are left out, because the finished-orders feed already counts them as finished.
-- **Finished** = `sales_order_detail` rows whose invoice starts SV and whose finish date falls in the month (the same rows the service commission report reads).
+- **Finished** = `sales_order_detail` rows whose invoice starts SV and whose finish date falls in the filters (the same rows the service commission report reads).
 - **Billed** = the ticket's invoice total, tax included.
 - **Collected** = billed, less what is still owed on the ticket, less anything written off. "Still owed" is the same per-ticket balance the service commission report uses to hold a commission (`invoicePaidStatus` in `lib/service-commissions-postgres.js`: A/R first, then the feed's own balance). Write-offs are payments whose type matches the commission report's "lost payment types" setting. When no A/R or balance data has arrived, Collected shows a dash rather than a guess.
+- **$0 with a trip** = billed $0.00 and at least one trip. **Trips** are counted by the finished-orders feed from ePASS's labor lines (`InvoiceLabor`): the number of different trip numbers on the ticket, a labor line with no trip number counting as one (`lib/epass-feed-finished.js`, kept as `detail.trips` on the ticket). The feed re-reads tickets finished since the 1st of last month, so November and December get trips on the next pull. An older ticket the feed has not re-read has no trip count; for those, "a trip" means labor cost was recorded on the ticket, and the Trips column shows "yes" or "—".
 
 ## Choices made that Andrew may want different
 
 - **Three types, not two.** Andrew asked for warranty and COD. Warranty is split into manufacturer and WACA because they are paid differently: a maker pays a manufacturer warranty claim, and WACA warranty is billed to Wilson itself, so its "collected" is a transfer, not money in.
 - **Billed includes tax**, so that it compares with what was collected (payments include tax).
 - **A month is by finish date.** A ticket finished in November and paid in December counts in November's "collected".
+- **The technician credited is Salesperson 1**, as in the service commission report, not every tech who ran a trip on the ticket.
+- **Collected for older periods.** Payments come from the last 13 months of ePASS payment history and the A/R snapshot; for periods before that, Collected leans on the ticket's own balance as the feed last saw it.
+- **On a phone**, money shows in whole dollars so every column fits.
 
 ## Where the code is
 
-- `lib/service-dashboard.js`: `buildServiceDashboard({ month })`, `openTicketType`, `monthBounds`, `currentMonth`.
-- `server.js`: `GET /api/service-dashboard?month=YYYY-MM` behind `requirePagePermission("/service-dashboard.html")`; the page is in `INTERNAL_PAGE_PATHS`, `PAGE_LABELS` and the Client Care lists.
+- `lib/service-dashboard.js`: `buildServiceDashboard({ year, month, tech })`, `serviceDashboardTickets({ year, month, tech })`, `readFilters`, `openTicketType`, `monthBounds`, `currentMonth`.
+- `lib/epass-feed-finished.js` (`finishedTicketsFromFeed`: `trips`) and `lib/sales-order-detail-postgres.js` (`detail.trips`).
+- `server.js`: `GET /api/service-dashboard?year=&month=&tech=` and `GET /api/service-dashboard/tickets?year=&month=&tech=` behind `requirePagePermission("/service-dashboard.html")`; the page is in `INTERNAL_PAGE_PATHS`, `PAGE_LABELS` and the Client Care lists.
 - `internal-shell.js`: the menu entry under Client Care.
 - `service-dashboard.html`: the page.
 
-## Tested (12/10, local only, made-up tickets)
+## Tested
 
-A local server and Postgres with invented tickets, A/R rows and payments.
+12/10, first version: a local server and Postgres with invented tickets, A/R rows and payments.
 
 - Open: five open tickets (2 COD, a WTY ticket billed to a maker, a WTY ticket still billed to the customer, one WACA) plus a NOT POSTED one. Result: 5 open, 2 / 2 / 1, 40% / 40% / 20%.
-- December: covered a COD ticket paid in full, a COD ticket with $50 still owed, a maker claim still open in A/R, a maker claim settled, a WACA ticket, a COD ticket written off, a November ticket and a sales invoice. Result: COD 3, $580 billed, $450 collected; manufacturer 2, $650 billed, $250 collected; WACA 1, $120 and $120. November showed only its own ticket; an empty month says so; a month in the future falls back to this month.
-- A user without the page is refused both the page and its data.
-- The same requests to the code before this change gave the same answers, apart from the new page now appearing in the menus and page lists.
-- Read in a browser as a service manager who is not an executive, on a desktop and a phone, in all four colour schemes.
+- December: covered a COD ticket paid in full, a COD ticket with $50 still owed, a maker claim still open in A/R, a maker claim settled, a WACA ticket, a COD ticket written off, a November ticket and a sales invoice. Result: COD 3, $580 billed, $450 collected; manufacturer 2, $650 billed, $250 collected; WACA 1, $120 and $120.
+- A user without the page is refused both the page and its data. Read in a browser as a service manager who is not an executive, on a desktop and a phone, in all four colour schemes.
+
+12/10, filters, $0 with a trip and the technician report (local, made-up tickets):
+
+- The feed: two trip numbers → 2 trips; no labor lines on the ticket → 0; a labor line with no trip number → 1; a pull with no labor lines → unknown. Saved on the ticket; a later pull without labor lines leaves it unknown.
+- 19 checks of the numbers: this month by default; a $0 ticket with a trip counted, one with no trip not, one with no trip count but labor cost counted; per type and per technician; a technician for a whole year; December across every year; one technician across everything; a technician's calls with the $0 ones marked; "No technician"; nonsense filters fall back to this month; calls need a technician; a technician with nothing in the period.
+- The routes, with the page, on a stand-in server running the route code exactly as written in `server.js` (the full server could not be started in that session): refused without the page; "Pick a technician." without one.
+- In a browser as a service manager who is not an executive, desktop and phone, all four colour schemes: changing a filter changes nothing until Run; Run applies all three; a technician opens to their calls. The first phone look had columns running off the side; fixed (whole dollars and wrapping headings) and checked at 390 px. At 360 px the technician table scrolls sideways a little.
 
 ## Not tested
 
-- Real ePASS data. How many open tickets carry a maker's bill-to, and how A/R records a maker's claim payment, have not been checked against the live feed. Compare the first real numbers with ePASS before relying on them.
-- The live start on Render.
+- Real ePASS data: how many $0 tickets carry labor lines, and whether a trip number is always filled in. Compare the first real numbers with ePASS before relying on them.
+- The full Agility server with these changes, and the live start on Render.

@@ -7709,6 +7709,188 @@
   var STATE = null;
   var listeners = [];
 
+  /* ---------- where walks are kept on this phone (Agility, 12/11) --------
+     Walks used to be kept in localStorage, which a browser caps at about
+     5 MB, and walks with photographs and install sheets filled it. They now
+     live in IndexedDB, the browser's large store, which is on the same
+     phone and takes as much room as the phone can spare. Nothing about
+     sending changes: walks are still saved here first and sent when there
+     is signal.
+
+     IndexedDB is written in the background, so a write is not finished
+     the moment save() returns. To keep the old promise that a tap is saved
+     before the page can close, each save is also written straight away to
+     localStorage under PENDKEY when it fits, and cleared once the large
+     store has it. At start, a pending copy is newer than the large store
+     and wins.
+
+     The first start after this change moves the walks across and frees
+     localStorage. A walk written under the old key later (a page still on
+     the old code, or a browser where the large store would not open) is
+     merged in walk by walk, the newer copy of each walk winning, so no
+     walk is lost either way.
+
+     The page asks the browser to keep this store (navigator.storage.persist).
+     Without that a browser may clear a website's data when the phone is
+     short of room; a site added to the Home Screen is the most likely to be
+     granted it. */
+  var PENDKEY = LSKEY + "-pending", PENDID = LSKEY + "-pending-id";
+  var WALK_DB = "wilson-site-walk-walks", WALK_STORE = "kv";
+  var storeMode = "pending";            /* "pending" until ready(); then "idb", or "ls" with no large store */
+  var heldJson = null;                  /* what ready() read, until load() takes it */
+  var keptState = null;                 /* true / false once the browser answers the persist request */
+  var walkDbp = null, readyP = null;
+  function walkDb() {
+    if (walkDbp) return walkDbp;
+    walkDbp = new Promise(function (res, rej) {
+      if (!window.indexedDB) { rej(new Error("no indexeddb")); return; }
+      var req;
+      try { req = window.indexedDB.open(WALK_DB, 1); } catch (e) { rej(e); return; }
+      req.onupgradeneeded = function () {
+        var d = req.result;
+        if (!d.objectStoreNames.contains(WALK_STORE)) d.createObjectStore(WALK_STORE);
+      };
+      req.onsuccess = function () { res(req.result); };
+      req.onerror = function () { rej(req.error); };
+      req.onblocked = function () { rej(new Error("blocked")); };
+    });
+    return walkDbp;
+  }
+  function idbGet(key) {
+    return walkDb().then(function (d) {
+      return new Promise(function (res, rej) {
+        var tx = d.transaction(WALK_STORE, "readonly");
+        var r = tx.objectStore(WALK_STORE).get(key);
+        r.onsuccess = function () { res(r.result == null ? null : r.result); };
+        r.onerror = function () { rej(r.error); };
+      });
+    });
+  }
+  function idbPut(key, val) {
+    return walkDb().then(function (d) {
+      return new Promise(function (res, rej) {
+        var tx = d.transaction(WALK_STORE, "readwrite");
+        tx.objectStore(WALK_STORE).put(val, key);
+        if (tx.commit) { try { tx.commit(); } catch (e) { } }
+        tx.oncomplete = function () { res(); };
+        tx.onerror = function () { rej(tx.error); };
+        tx.onabort = function () { rej(tx.error || new Error("aborted")); };
+      });
+    });
+  }
+  function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function lsDel(k) { try { window.localStorage.removeItem(k); } catch (e) { } }
+  function parseHeld(json) { try { var o = JSON.parse(json || "null"); return o && o.walks ? o : null; } catch (e) { return null; } }
+  /* Two copies of the store: keep every walk either one has, and for a walk
+     both have, the copy changed last. */
+  function mergeHeld(aJson, bJson) {
+    var a = parseHeld(aJson), b = parseHeld(bJson);
+    if (!a) return bJson;
+    if (!b) return aJson;
+    var byId = {}, order = [];
+    a.walks.concat(b.walks).forEach(function (w) {
+      if (!w || !w.id) return;
+      var have = byId[w.id];
+      if (!have) { byId[w.id] = w; order.push(w.id); return; }
+      if ((w.updatedAt || "") > (have.updatedAt || "")) byId[w.id] = w;
+    });
+    var out = (a.rev || 0) >= (b.rev || 0) ? a : b;
+    out.walks = order.map(function (id) { return byId[id]; });
+    var other = out === a ? b : a;
+    out.models = out.models && out.models.length ? out.models : (other.models || []);
+    out.dims = Object.assign({}, other.dims || {}, out.dims || {});
+    return JSON.stringify(out);
+  }
+  function askToKeep() {
+    try {
+      var s = navigator.storage;
+      if (!s || !s.persist) return;
+      (s.persisted ? s.persisted() : Promise.resolve(false)).then(function (p) {
+        return p ? true : s.persist();
+      }).then(function (p) { keptState = !!p; }, function () { keptState = false; });
+    } catch (e) { }
+  }
+  /* Read this phone's walks into memory. Every page waits for this before
+     it draws (the three pages call ready().then(mount)). */
+  function ready() {
+    if (readyP) return readyP;
+    askToKeep();
+    var read = idbGet(LSKEY).then(function (big) {
+      var pend = lsGet(PENDKEY), legacy = lsGet(LSKEY);
+      var held = pend != null ? pend : big;
+      if (legacy != null) held = held == null ? legacy : mergeHeld(held, legacy);
+      if (pend == null && legacy == null) return held;
+      return idbPut(LSKEY, held).then(function () {
+        lsDel(PENDKEY); lsDel(PENDID); lsDel(LSKEY);
+        return held;
+      });
+    });
+    /* A large store that does not answer must not leave the page blank. */
+    var late = new Promise(function (res, rej) { setTimeout(function () { rej(new Error("slow")); }, 6000); });
+    readyP = Promise.race([read, late]).then(function (held) {
+      heldJson = held; storeMode = "idb";
+    }, function () {
+      storeMode = "ls";               /* the old place, as before; merged in once the large store opens */
+    }).then(function () {
+      STATE = null;
+      return load();
+    });
+    return readyP;
+  }
+  var writeSeq = 0, writing = false, queuedJson = null;
+  function writePending(json) {
+    var id = String(++writeSeq) + "." + Math.random().toString(36).slice(2, 8);
+    try {
+      window.localStorage.setItem(PENDKEY, json);
+      window.localStorage.setItem(PENDID, id);
+      return id;
+    } catch (e) {
+      /* too big for the quick copy: an older one must not outlive this save */
+      lsDel(PENDKEY); lsDel(PENDID);
+      return null;
+    }
+  }
+  function writeBig(json) {
+    queuedJson = { json: json, id: writePending(json) };
+    if (!writing) drainWrites();
+  }
+  var savedWaiters = [];
+  function savedNow() { var w = savedWaiters; savedWaiters = []; w.forEach(function (f) { try { f(); } catch (e) { } }); }
+  /* Resolves once every save so far is in the large store (or has failed
+     and put up the out-of-room banner). goto() waits on it before leaving. */
+  function whenSaved() {
+    if (!writing && !queuedJson) return Promise.resolve();
+    return new Promise(function (res) { savedWaiters.push(res); });
+  }
+  function drainWrites() {
+    if (!queuedJson) { writing = false; savedNow(); return; }
+    writing = true;
+    var job = queuedJson; queuedJson = null;
+    idbPut(LSKEY, job.json).then(function () {
+      if (job.id && lsGet(PENDID) === job.id) { lsDel(PENDKEY); lsDel(PENDID); }
+      lastBytes = job.json.length;
+      if (storageFull) { storageFull = false; lastSaveError = ""; renderStorageBanner(); }
+      drainWrites();
+    }, function (err) {
+      /* Out of room even here: shed what the server already holds, as the
+         localStorage code did, and try again with the smaller copy. */
+      var shed = shedTravelCopies((STATE && STATE.walks[0] || {}).id);
+      while (!shed && shedOneSyncedWalk()) shed = 1;
+      if (shed) {
+        if (!queuedJson) queuedJson = { json: JSON.stringify(STATE), id: null };
+        drainWrites();
+        return;
+      }
+      storageFull = true;
+      lastSaveError = (err && err.name) || "QuotaExceededError";
+      lastBytes = job.json.length;
+      renderStorageBanner();
+      if (!queuedJson) queuedJson = job;      /* the next save tries again */
+      writing = false;
+      savedNow();
+    });
+  }
+
   function uid(p) { return (p || "x") + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7); }
   function today() { var d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
@@ -7870,8 +8052,13 @@
 
   function load() {
     if (STATE) return STATE;
+    /* Before ready() has read the phone's store, nothing is known. Hand back
+       an empty store that is not kept, so nothing can be saved over the
+       real one. */
+    if (storeMode === "pending") return { v: 1, walks: [], models: [], dims: {} };
     var raw = null;
-    try { raw = JSON.parse(window.localStorage.getItem(LSKEY) || "null"); } catch (e) { raw = null; }
+    if (storeMode === "idb") { raw = parseHeld(heldJson); heldJson = null; }
+    else { try { raw = JSON.parse(window.localStorage.getItem(LSKEY) || "null"); } catch (e) { raw = null; } }
     if (!raw || !raw.walks) raw = { v: 1, walks: [], models: [], dims: {} };
     raw.walks = (raw.walks || []).map(normWalk);
     raw.models = raw.models || [];
@@ -7884,8 +8071,10 @@
     if (emb && emb.walks && (emb.rev || 0) > (STATE.rev || 0)) {
       STATE = { v: 1, rev: emb.rev || 0, walks: emb.walks.map(normWalk),
                 models: emb.models || [], dims: emb.dims || {} };
-      try { window.localStorage.setItem(LSKEY, JSON.stringify(STATE)); } catch (e) { }
+      if (storeMode === "idb") writeBig(JSON.stringify(STATE));
+      else { try { window.localStorage.setItem(LSKEY, JSON.stringify(STATE)); } catch (e) { } }
     }
+    if (!lastBytes) { try { lastBytes = JSON.stringify(STATE).length; } catch (e) { } }
     /* A page that opens holding work nobody has sent must know it. */
     try { adoptUnsent(); } catch (e) { }
     /* Nothing is seeded automatically. A demo walk that looks like a live
@@ -7907,8 +8096,10 @@
      says the one thing that actually helps: send what you have now. */
   var storageFull = false, lastSaveError = "";
   function storageState() {
-    if (!lastBytes) { try { lastBytes = (window.localStorage.getItem(LSKEY) || "").length; } catch (e) { } }
-    return { full: storageFull, error: lastSaveError, bytes: lastBytes };
+    if (!lastBytes && storeMode === "ls") { try { lastBytes = (window.localStorage.getItem(LSKEY) || "").length; } catch (e) { } }
+    /* where: "idb" (the large store) or "ls" (the old ~5 MB one); kept: whether
+       the browser agreed to keep it (null until it answers) */
+    return { full: storageFull, error: lastSaveError, bytes: lastBytes, where: storeMode, kept: keptState };
   }
   var lastBytes = 0;
   /* The travel copies of the install sheets are what fill a browser:
@@ -7970,10 +8161,13 @@
     return n;
   }
   function save() {
+    if (storeMode === "pending" || !STATE) return;   /* nothing read yet: never write over the phone's store */
     var json;
     try { json = JSON.stringify(STATE); }
     catch (e) { json = null; }
-    if (json != null) {
+    if (json != null && storeMode === "idb") {
+      writeBig(json);
+    } else if (json != null) {
       try {
         window.localStorage.setItem(LSKEY, json);
         lastBytes = json.length;
@@ -8526,6 +8720,27 @@
        registers a second later, which is exactly the kind of small lie the
        banner exists to avoid. */
     setTimeout(function () { renderSyncBanner(); }, 1500);
+    ready();
+    /* A walk too big for the quick copy is only safe once IndexedDB has
+       finished writing it, and a browser may cut that write off when the
+       page is left. So a tap on a link to another page waits for the write
+       (never more than 3 seconds), and closing the tab mid-write asks first. */
+    if (typeof document !== "undefined") {
+      document.addEventListener("click", function (e) {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+        if (!a || a.target || a.hasAttribute("download")) return;
+        var href = a.getAttribute("href") || "";
+        if (!href || href.charAt(0) === "#" || /^(mailto|tel|sms|javascript):/i.test(href)) return;
+        if (a.origin && a.origin !== location.origin) return;
+        if (!dirty && !writing && !queuedJson) return;
+        e.preventDefault();
+        goto(a.href);
+      });
+    }
+    window.addEventListener("beforeunload", function (e) {
+      if (writing || queuedJson) { e.preventDefault(); e.returnValue = ""; }
+    });
   }
 
   /* ---------- Steel Cod import ------------------------------------------ */
@@ -9025,8 +9240,14 @@
     return "#";
   }
   function goto(href) {
-    if (href.charAt(0) === "#") location.hash = href;
-    else location.href = href;
+    if (href.charAt(0) === "#") { location.hash = href; return; }
+    /* Leaving the page: let the last save reach the phone's store first
+       (never more than 3 seconds). */
+    if (dirty) saveNow();
+    var went = false;
+    var go = function () { if (!went) { went = true; location.href = href; } };
+    whenSaved().then(go);
+    setTimeout(go, 3000);
   }
 
   /* ---------- exports ---------------------------------------------------- */
@@ -9126,7 +9347,7 @@
     itemsFromContents: itemsFromContents, modelParts: modelParts,
     putPhoto: putPhoto, photoUrl: photoUrl, removePhoto: removePhoto,
     warmSpecPages: warmSpecPages, specPagesLocal: specPagesLocal, hasPortal: hasPortal,
-    storageState: storageState, renderStorageBanner: renderStorageBanner,
+    storageState: storageState, renderStorageBanner: renderStorageBanner, ready: ready, whenSaved: whenSaved,
     drainPhotos: drainPhotos,
     pullWalks: pullWalks, offerState: offerState, acceptWalk: acceptWalk,
     hasUnsent: hasUnsent, unsentWalks: unsentWalks,

@@ -40,6 +40,6 @@ window.WILSON_SW_NAV = {
 <script src="site-walk-assets/site-walk-seed.js"></script>
 <script src="site-walk-assets/vendor/qrcode.js"></script>
 <script src="site-walk-assets/site-walk-report.js"></script>
-<script>WILSON_SW_REPORT.mount(document.getElementById("sw-app"));</script>
+<script>(WILSON_SW.ready ? WILSON_SW.ready() : Promise.resolve()).then(function () { WILSON_SW_REPORT.mount(document.getElementById("sw-app")); });</script>
 </body>
 </html>

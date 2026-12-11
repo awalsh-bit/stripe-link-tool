@@ -71,7 +71,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 - The ODBC connection is read-only: SELECT only. Anything on the ePASS server is done by Andrew himself. Agility never writes a date to ePASS. The cloud never reaches into the building; a script on site pushes outward.
 
 **Other people's work**
-- Service Journey is Cayden's and Jack's. Cayden's site walk files are installed unchanged: do not port or rewrite them, and do not run his module tests on Andrew's computer.
+- Service Journey is Cayden's and Jack's. The site walk is now Agility's to change (Andrew, 12/11: "now that they have been tested and integrated into agility, now they can be modified by us"). Change it the same careful way as anything else, write down in `docs/site-walk/` what changed, and tell Cayden, since he built it and may still send updates. Do not run his module tests on Andrew's computer.
 - A hand-off folder stays on Andrew's computer and off GitHub (`wilson_site_walk_agility_handoff/`, `guardian/`: both git-ignored). So does `ns-data/`, which is business data. Only the files built or copied out of it belong in the repo.
 - Andrew's own edits to `data/why-wilson.json` are never overwritten.
 

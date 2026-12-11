@@ -2889,7 +2889,7 @@
         var mb = (S.storageState().bytes / 1048576).toFixed(1);
         IMP.busy = "";
         IMP.error = "This browser is out of room — the walk was built but could NOT be saved on this device (it holds about " + mb +
-          " MB of walks and the browser allows roughly 5). Delete finished or test walks from the queue, then create this one again.";
+          " MB of walks" + (S.storageState().where === "ls" ? " and the browser allows roughly 5" : "") + "). Delete finished or test walks from the queue, then create this one again.";
         if (rerender) rerender();
         return;
       }

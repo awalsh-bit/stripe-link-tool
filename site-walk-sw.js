@@ -51,7 +51,7 @@
    that a dead connection is not a blank screen. */
 const NAV_WAIT_MS = 4000;
 
-const CACHE_VERSION = "wilson-site-walk-agility-0.9.90-36b215e49d";
+const CACHE_VERSION = "wilson-site-walk-agility-0.9.90-a1-6a442fec89";
 /* Only caches whose name starts with this are this worker's to delete. */
 const CACHE_PREFIX = "wilson-site-walk-agility-";
 

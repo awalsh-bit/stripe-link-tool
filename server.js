@@ -31,7 +31,7 @@ import {
   writeEventRsvps
 } from "./lib/data.js";
 import { getPostgresPool } from "./lib/data-postgres.js";
-import { buildServiceDashboard } from "./lib/service-dashboard.js";
+import { buildServiceDashboard, serviceDashboardTickets } from "./lib/service-dashboard.js";
 import { buildSzwcDeliveryCheck, orderNeedDates as szwcOrderNeedDates, readSzwcFile, addOrderingReportFacts as addSzwcOrderingFacts, listHolidayTrucks as listSzwcHolidayTrucks, saveHolidayTruck as saveSzwcHolidayTruck, removeHolidayTruck as removeSzwcHolidayTruck } from "./lib/szwc-delivery-check.js";
 import { achVerifyDetails, claimAchVerifyNotice, releaseAchVerifyNotice, buildAchVerifyEmail } from "./lib/ach-verify-notice.js";
 import {
@@ -24372,14 +24372,28 @@ app.get("/api/aging-inventory", requirePagePermission("/aging-inventory.html"), 
 });
 
 // Service Dashboard (12/10, Client Care): open SV/WTY tickets by type, and the
-// month's finished tickets with billed and collected by type. Reads the ePASS
-// feed only. See docs/service/service-dashboard.md.
+// finished tickets with billed and collected by type and by technician. Reads
+// the ePASS feed only. See docs/service/service-dashboard.md.
+// Filters (12/10): ?year=YYYY|"" &month=MM|"" &tech=CODE|"" - each on its own, "" for all; with
+// neither year nor month given, this month of this year. /tickets lists one technician's calls.
+const serviceDashboardQuery = (q) => {
+  const one = (v) => (Array.isArray(v) ? v[0] : v);
+  return { year: one(q.year) == null ? undefined : String(one(q.year)), month: one(q.month) == null ? undefined : String(one(q.month)), tech: String(one(q.tech) || "") };
+};
 app.get("/api/service-dashboard", requirePagePermission("/service-dashboard.html"), async (req, res) => {
   try {
-    return res.json({ ok: true, ...(await buildServiceDashboard({ month: String(req.query.month || "") })) });
+    return res.json({ ok: true, ...(await buildServiceDashboard(serviceDashboardQuery(req.query))) });
   } catch (err) {
     console.error("Service dashboard failed:", err?.message || err);
     return res.status(500).json({ error: "The service numbers could not be loaded. Try again in a minute." });
+  }
+});
+app.get("/api/service-dashboard/tickets", requirePagePermission("/service-dashboard.html"), async (req, res) => {
+  try {
+    return res.json({ ok: true, ...(await serviceDashboardTickets(serviceDashboardQuery(req.query))) });
+  } catch (err) {
+    console.error("Service dashboard calls failed:", err?.message || err);
+    return res.status(400).json({ error: err?.message === "Pick a technician." ? err.message : "The calls could not be loaded. Try again in a minute." });
   }
 });
 

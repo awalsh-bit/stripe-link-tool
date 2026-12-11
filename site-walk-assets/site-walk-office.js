@@ -183,10 +183,10 @@
        sheets fill localStorage (about 5 MB) after a few test builds, and
        a walk that cannot save is "gone" on the next screen (22 Oct) */
     var sst = SW.storageState();
-    if (sst.full || sst.bytes > 3 * 1048576) {
+    if (sst.full || (sst.where === "ls" && sst.bytes > 3 * 1048576)) {
       h += '<div class="callout ' + (sst.full ? "danger" : "warning") + '"><strong>' +
         (sst.full ? "This browser is out of room — the last change was not saved." : "This browser is nearly out of room.") + "</strong>" +
-        "It holds about " + (sst.bytes / 1048576).toFixed(1) + " MB of walks; the browser allows roughly 5. " +
+        "It holds about " + (sst.bytes / 1048576).toFixed(1) + " MB of walks" + (sst.where === "ls" ? "; the browser allows roughly 5" : "") + ". " +
         "Delete finished or test walks below (the shop server keeps what was sent) before creating another.</div>";
     }
 
@@ -273,7 +273,7 @@
       var sst = SW.storageState();
       return '<div class="card card-pad"><p style="margin:0 0 8px"><strong>That walk is not on this device.</strong></p>' +
         '<p style="margin:0 0 8px;color:var(--muted)">It was deleted, or it was created while this browser was out of room and never saved' +
-        (sst.full || sst.bytes > 3.5 * 1048576 ? " — this browser holds about " + (sst.bytes / 1048576).toFixed(1) + " MB of walks, and the limit is roughly 5. Delete finished or test walks from the queue and create it again." : ".") +
+        (sst.full || (sst.where === "ls" && sst.bytes > 3.5 * 1048576) ? " — this browser holds about " + (sst.bytes / 1048576).toFixed(1) + " MB of walks" + (sst.where === "ls" ? ", and the limit is roughly 5" : "") + ". Delete finished or test walks from the queue and create it again." : ".") +
         '</p><a href="' + SW.nav("office") + '">Back to the queue</a></div>';
     }
     var PKG = window.WILSON_SW_SPECPKG;

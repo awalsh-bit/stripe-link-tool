@@ -322,7 +322,7 @@ import { listServiceMapRows, isSeeded as serviceMapSeeded, isMiscId, overlayAddo
   listBrandMapRows, overlayBrandLayer, brandMapView, applyBrandMapOp, brandServicesKey, brandKeyOf,
   listAddonKinds, listServiceRequires, setAddonKind, setServiceRequires, finishAddons, applyAddonMapOp, addonMapView } from "./lib/shop-service-map.js";
 import { MERCH_SUBCLASSES, SUBCLASS_BY_EPASS_PROD, merchSubclassFor, merchClassFor, merchSubclassLabel, merchClassName, merchSubclassName, addonsBySubclass, buildAddonIndex, servicesKeyFor, panelReadyFor, isUnknownFinish } from "./lib/merch-classes.js";
-import { getInventoryIndex, searchInventory, inventoryModelDetail, invalidateInventoryIndex, UNIT_STATUS as INVENTORY_UNIT_STATUS, LIKELY_AVAILABLE_DAYS } from "./lib/inventory-lookup.js";
+import { getInventoryIndex, searchInventory, inventoryModelDetail, inventoryModelCosts, invalidateInventoryIndex, UNIT_STATUS as INVENTORY_UNIT_STATUS, LIKELY_AVAILABLE_DAYS } from "./lib/inventory-lookup.js";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, READINESS_ITEMS, getProjectSettings, saveProjectSettings, syncProjectsFromFeed, listProjects, getProject, getProjectByToken, updateProject, addProjectNote, saveProjectReadiness, setProjectGeo } from "./lib/projects-postgres.js";
 import { mapboxConfigured, mapboxPublicToken, geocodeAddress as mapboxGeocode, optimizeRoundTrip } from "./lib/mapbox.js";
 import { PARTY_MENU, PARTY_SURVEY_KEY, getPartySurveyMeta, setPartySurveyMeta, getPartySurveyResponse, savePartySurveyResponse, listPartySurveyResponses, tallyPartySurvey } from "./lib/party-survey-postgres.js";
@@ -16147,6 +16147,10 @@ function serialSnapshotFromFeed(rows, modelRows = [], priceRows = [], openInvoic
         epassAvailable,
         received: isoDate(pick(r, "DateReceived")),
         cost: Number(pick(r, "Cost")) || 0,
+        // Serial.StandardCost (Andrew 12/14): Inventory Lookup's manager mode
+        // shows each price level's margin at standard cost. Already in the
+        // pull's on-hand columns; kept here from the next pull on.
+        stdCost: Number(pick(r, "StandardCost")) || 0,
         // Clearance Hit List inputs (Andrew 10/8): ePASS's unit-specific price
         // and tag price (Serial.UniqueSellPrice / TagPrice - in the feed once
         // the pull script sends them), where the unit sits.
@@ -22250,10 +22254,16 @@ app.get("/api/po-health", requirePagePermission("/po-health.html", "/written-mod
 // ePASS on-hand feed; per-model drawer with plain-language unit status.
 // ---------------------------------------------------------------------------
 const requireInventoryLookup = requirePagePermission("/inventory-lookup.html");
+// Manager mode (Andrew 12/14): margins at standard cost, and a unit's own
+// cost dragged onto a price level. Cost stays off the sales floor's screens,
+// so only someone who already sees cost on the Ordering Report gets it
+// (executives always). The page asks for costs only when the mode is on.
+const INVENTORY_MARGIN_PAGE = "/written-models.html";
+const canSeeInventoryMargins = (user) => Boolean(user) && (isExecutiveUser(user) || canAccessPathForUser(user, INVENTORY_MARGIN_PAGE));
 app.get("/api/inventory-lookup/options", requireInventoryLookup, async (req, res) => {
   try {
     const index = await getInventoryIndex(req.query.refresh === "1");
-    return res.json({ tree: index.tree, totals: index.totals, snapshotAt: index.snapshotAt, snapshotSource: index.snapshotSource, builtAt: index.builtAt, statuses: INVENTORY_UNIT_STATUS, likelyDays: LIKELY_AVAILABLE_DAYS, hierarchyLoaded: index.hierarchyLoaded, netsuiteModels: index.netsuiteModels });
+    return res.json({ tree: index.tree, totals: index.totals, snapshotAt: index.snapshotAt, snapshotSource: index.snapshotSource, builtAt: index.builtAt, statuses: INVENTORY_UNIT_STATUS, likelyDays: LIKELY_AVAILABLE_DAYS, hierarchyLoaded: index.hierarchyLoaded, netsuiteModels: index.netsuiteModels, canSeeMargins: canSeeInventoryMargins(req.authUser) });
   } catch (err) { console.error("Inventory lookup options failed:", err.message); return res.status(500).json({ error: "Unable to load inventory right now." }); }
 });
 app.get("/api/inventory-lookup", requireInventoryLookup, async (req, res) => {
@@ -22261,6 +22271,16 @@ app.get("/api/inventory-lookup", requireInventoryLookup, async (req, res) => {
     const index = await getInventoryIndex(false);
     return res.json({ ...searchInventory(index, req.query), snapshotAt: index.snapshotAt, builtAt: index.builtAt });
   } catch (err) { console.error("Inventory lookup failed:", err.message); return res.status(500).json({ error: "Unable to search inventory right now." }); }
+});
+app.get("/api/inventory-lookup/model/:model/costs", requireInventoryLookup, async (req, res) => {
+  if (!canSeeInventoryMargins(req.authUser)) return res.status(403).json({ error: "Manager mode is for people who can open the Ordering Report. Ask an executive for that grant." });
+  try {
+    const index = await getInventoryIndex(false);
+    const costs = inventoryModelCosts(index, req.params.model);
+    if (!costs) return res.status(404).json({ error: "That model isn't in NetSuite or the ePASS feed." });
+    sjAudit(req, "inventory_lookup_costs_viewed", { model: costs.model, units: costs.units.length });
+    return res.json(costs);
+  } catch (err) { console.error("Inventory lookup costs failed:", err.message); return res.status(500).json({ error: "Unable to load costs right now." }); }
 });
 app.get("/api/inventory-lookup/model/:model", requireInventoryLookup, async (req, res) => {
   try {

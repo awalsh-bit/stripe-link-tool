@@ -947,33 +947,150 @@ function applyOrientation(ctx, orientation, width, height){
   }
 }
 
+/* Opening a photo (12/11, Andrew: "android users still have issues with
+   cosmetic damage form"). Three things went wrong on phones:
+   - Chrome and Safari already turn a photo upright using its EXIF tag, and
+     the old code turned it again, so a photo taken with the phone upright
+     came out sideways with part of it cut off.
+   - The whole photo was decoded at full size before being shrunk. A 50 or
+     200 megapixel phone photo can be more than a phone browser will decode.
+     Now the browser is asked for the shrunk picture directly.
+   - A photo picked from the gallery can arrive a moment before it is
+     readable (one stored in the cloud, or still being saved by the camera).
+     It is now read up to four times before giving up.
+   Whatever still fails says why, and the photo box goes back to empty so
+   the installer can take it again. */
+function photoProblem(code, extra){
+  const e = new Error(code); e.photoProblem = code; e.photoExtra = extra || ""; return e;
+}
+async function readPhotoBytes(file){
+  for(let i = 0; i < 4; i++){
+    try{
+      const buf = await file.arrayBuffer();
+      if(buf && buf.byteLength) return buf;
+    } catch(e){ /* not readable yet */ }
+    await new Promise((r)=>setTimeout(r, 300 * (i + 1)));
+  }
+  throw photoProblem("read");
+}
+function sniffPhotoType(buf){
+  const b = new Uint8Array(buf, 0, Math.min(buf.byteLength, 16));
+  if(b[0] === 0xFF && b[1] === 0xD8) return "image/jpeg";
+  if(b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return "image/png";
+  if(b[0] === 0x52 && b[1] === 0x49 && b[8] === 0x57 && b[9] === 0x45) return "image/webp";
+  if(b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return "image/gif";
+  const box = String.fromCharCode.apply(null, Array.from(b.slice(4, 12)));
+  if(box.slice(0, 4) === "ftyp"){
+    const brand = box.slice(4);
+    if(/^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(brand)) return "image/heic";
+    if(/^(avif|avis)$/.test(brand)) return "image/avif";
+  }
+  return "";
+}
+/* Width and height as stored in a JPEG or PNG, read from the header without
+   decoding the picture. null when it can't be told. */
+function storedPhotoSize(buf, type){
+  try{
+    const v = new DataView(buf);
+    if(type === "image/png") return { w: v.getUint32(16, false), h: v.getUint32(20, false) };
+    if(type !== "image/jpeg") return null;
+    let o = 2;
+    while(o + 9 < v.byteLength){
+      if(v.getUint8(o) !== 0xFF){ o++; continue; }
+      const m = v.getUint8(o + 1);
+      if(m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)){ o += 2; continue; }
+      if(m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC){
+        return { h: v.getUint16(o + 5, false), w: v.getUint16(o + 7, false) };
+      }
+      o += 2 + v.getUint16(o + 2, false);
+    }
+  } catch(e){ /* fall through */ }
+  return null;
+}
+function canvasToJpeg(canvas, quality){
+  return new Promise((resolve, reject)=>{
+    canvas.toBlob((b)=>{ b ? resolve(b) : reject(photoProblem("encode")); }, "image/jpeg", quality);
+  });
+}
 async function compressImage(file, maxDim=1600, quality=0.72){
-  const orientation = await readExifOrientation(file);
-  const objectUrl = URL.createObjectURL(file);
+  const buf = await readPhotoBytes(file);
+  const type = sniffPhotoType(buf) || file.type || "";
+  const source = new Blob([buf], { type: type || "application/octet-stream" });
+  const orientation = await readExifOrientation(source);
+  const stored = storedPhotoSize(buf, type);
+  const turned = orientation >= 5 && orientation <= 8;
+  // as it looks the right way up
+  const upright = stored ? (turned ? { w: stored.h, h: stored.w } : stored) : null;
+
+  // 1. Ask the browser for the picture already upright and already shrunk.
+  if(typeof createImageBitmap === "function"){
+    let bitmap = null;
+    try{
+      const opts = { imageOrientation: "from-image", resizeQuality: "high" };
+      if(upright && Math.max(upright.w, upright.h) > maxDim){
+        if(upright.w >= upright.h) opts.resizeWidth = maxDim; else opts.resizeHeight = maxDim;
+      }
+      bitmap = await createImageBitmap(source, opts);
+    } catch(e){ bitmap = null; }
+    if(bitmap && bitmap.width && bitmap.height){
+      try{
+        const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const blob = await canvasToJpeg(canvas, quality);
+        return { blob, url: URL.createObjectURL(blob) };
+      } finally {
+        if(bitmap.close) bitmap.close();
+      }
+    }
+  }
+
+  // 2. The older way, for a browser without that. A browser that already
+  //    turns photos upright shows the turned size; only one that doesn't is
+  //    turned here.
+  const objectUrl = URL.createObjectURL(source);
   try{
     const img = await new Promise((resolve, reject)=>{
       const im = new Image();
       im.onload = () => resolve(im);
-      im.onerror = () => reject(new Error("couldn't read that image"));
+      im.onerror = () => reject(photoProblem(type === "image/heic" ? "heic" : "decode"));
       im.src = objectUrl;
     });
-    let { width, height } = img;
-    if (width > height && width > maxDim){ height = Math.round(height * (maxDim/width)); width = maxDim; }
-    else if (height > maxDim){ width = Math.round(width * (maxDim/height)); height = maxDim; }
-    const swapped = orientation >= 5 && orientation <= 8;
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    const browserTurned = !turned || !stored || (nw === stored.h && nh === stored.w && stored.w !== stored.h);
+    const turnHere = turned && !browserTurned;
+    let width = nw, height = nh;
+    if(width > height && width > maxDim){ height = Math.round(height * (maxDim/width)); width = maxDim; }
+    else if(height > maxDim){ width = Math.round(width * (maxDim/height)); height = maxDim; }
     const canvas = document.createElement("canvas");
-    canvas.width = swapped ? height : width;
-    canvas.height = swapped ? width : height;
+    canvas.width = turnHere ? height : width;
+    canvas.height = turnHere ? width : height;
     const ctx = canvas.getContext("2d");
-    applyOrientation(ctx, orientation, width, height);
+    if(turnHere) applyOrientation(ctx, orientation, width, height);
     ctx.drawImage(img, 0, 0, width, height);
-    const blob = await new Promise((resolve, reject)=>{
-      canvas.toBlob((b)=>{ b ? resolve(b) : reject(new Error("compress failed")); }, "image/jpeg", quality);
-    });
+    const blob = await canvasToJpeg(canvas, quality);
     return { blob, url: URL.createObjectURL(blob) };
+  } catch(e){
+    if(e && e.photoProblem) { e.photoExtra = describePhoto(file, type); throw e; }
+    throw photoProblem(type === "image/heic" ? "heic" : "decode", describePhoto(file, type));
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+function describePhoto(file, type){
+  const kind = ({ "image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP", "image/heic": "HEIC", "image/avif": "AVIF", "image/gif": "GIF" })[type] || "unknown type";
+  const mb = file && file.size ? (file.size / 1048576).toFixed(1) + " MB " : "";
+  return mb + kind;
+}
+/* What the installer is told when a photo can't be used. */
+function photoProblemText(e){
+  const code = e && e.photoProblem;
+  if(code === "read") return "That photo didn't come through. Take it again.";
+  if(code === "heic") return "This phone saved the photo as HEIC, which can't be opened here. In the camera settings, turn off High efficiency pictures, then take it again.";
+  const extra = e && e.photoExtra ? " (" + e.photoExtra + ")" : "";
+  return "Couldn't open that photo" + extra + ". Take it again.";
 }
 
 function blobToBase64(blob){
@@ -1654,7 +1771,8 @@ async function handlePhotoInput(file, targetSlotEl, onDone){
     OUTBOX.track(photo, "tag", state.reportKey);   // starts uploading now, while the rest of the form is filled in
     onDone(photo);
   } catch(e){
-    showToast("Couldn't process that photo — try again");
+    showToast(photoProblemText(e), 6000);
+    if(targetSlotEl.id === "tagSlot") resetTagSlot();   // back to an empty box, ready to take it again
   }
 }
 
@@ -1734,12 +1852,12 @@ async function addDamageFiles(fileList){
     slot.classList.add("filled");
     slot.innerHTML = '<div class="lookup-status loading" style="position:absolute; inset:0; justify-content:center; border-radius:12px;"><span class="spinner"></span> Processing…</div>';
   }
-  let failed = 0;
+  let failed = 0, firstProblem = null;
   for(const file of files.slice(0, room)){
     try{ const photo = await compressImage(file); OUTBOX.track(photo, "damage", state.reportKey); state.damagePhotos.push(photo); }
-    catch(e){ failed++; }
+    catch(e){ failed++; firstProblem = firstProblem || e; }
   }
-  if(failed) showToast(failed === 1 ? "Couldn't process one photo — try again" : "Couldn't process " + failed + " photos — try again");
+  if(failed) showToast(failed === 1 ? photoProblemText(firstProblem) : "Couldn't open " + failed + " photos. " + photoProblemText(firstProblem), 6000);
   renderDamagePhotos();
 }
 

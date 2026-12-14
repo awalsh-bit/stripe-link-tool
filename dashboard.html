@@ -2820,7 +2820,12 @@
     paidTableBody.innerHTML = `<tr><td colspan="7">Error loading dashboard: ${err.message}</td></tr>`;
   });
 
+  // The minute refresh redraws both tables, which used to wipe an open
+  // Text / Email row while someone was typing in it (12/14, Shaun's
+  // receipt text). While a send row is open, the refresh waits; it runs
+  // on the next minute after the row closes.
   setInterval(() => {
+    if (document.querySelector(".receipt-send-row")) return;
     refreshDashboardData({ silent: true });
   }, 60000);
 </script>

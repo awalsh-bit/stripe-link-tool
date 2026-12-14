@@ -190,6 +190,10 @@
     .secondary:hover { background: #d7ead9; }
 
     /* "We already have this request" (12/11) */
+    /* A required box left empty (12/11): outlined, with the reason under it. */
+    .missing { border-color: #b42318 !important; box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.15) !important; }
+    .missing-note { color: #b42318; font-size: 13px; font-weight: 600; margin-top: 6px; }
+
     .dup-notice { display: none; margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: #fff8e6; border: 1px solid #efd38b; color: #4a3800; font-size: 14px; line-height: 1.55; }
     .dup-notice.show { display: block; }
     .dup-notice h3 { margin: 0 0 6px; font-size: 16px; color: #3a2c00; }
@@ -338,7 +342,7 @@
     </div>
 
     <div class="card">
-      <form id="serviceForm">
+      <form id="serviceForm" novalidate>
         <div class="grid">
           <div class="field full">
             <label>Was this appliance purchased within the last 12 months?</label>
@@ -922,6 +926,44 @@ function fillBillingStates(selected = "Texas") {
 }
 
 fillBillingStates();
+
+    // Every required box checked before the card step and again on Save (12/11).
+    // Before, "Continue to secure card entry" let an empty Appliance Type or
+    // Brand through, and on "Save card on file" the browser's own bubble,
+    // "Please select an item in the list", appeared beside the empty box far
+    // up the page. A client could not find it. Now the form names the box,
+    // outlines it, puts the reason under it and scrolls to it.
+    function clearMissing() {
+      form.querySelectorAll(".missing").forEach((el) => el.classList.remove("missing"));
+      form.querySelectorAll(".missing-note").forEach((el) => el.remove());
+    }
+    function missingFieldError() {
+      clearMissing();
+      const bad = Array.from(form.querySelectorAll("input, select, textarea")).find((el) =>
+        !el.disabled && el.type !== "hidden" && el.offsetParent !== null && el.willValidate && !el.checkValidity());
+      if (!bad) return "";
+      const label = (form.querySelector(`label[for="${bad.id}"]`)?.textContent || "").replace(/\(.*?\)|[*:]/g, "").replace(/\s+/g, " ").trim();
+      const name = label ? label.toLowerCase() : "this box";
+      const empty = bad.validity.valueMissing;
+      const text = bad.tagName === "SELECT" ? `Choose the ${name}.` : empty ? `Fill in the ${name}.` : `Check the ${name}.`;
+      bad.classList.add("missing");
+      const note = document.createElement("div");
+      note.className = "missing-note";
+      note.textContent = text;
+      bad.insertAdjacentElement("afterend", note);
+      const done = () => { bad.classList.remove("missing"); note.remove(); };
+      bad.addEventListener("change", done, { once: true });
+      bad.addEventListener("input", done, { once: true });
+      return { text, el: bad };
+    }
+    function stopForMissing() {
+      const miss = missingFieldError();
+      if (!miss) return false;
+      showStatus("error", miss.text);
+      try { miss.el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older browser */ }
+      try { miss.el.focus({ preventScroll: true }); } catch (e) { /* older browser */ }
+      return true;
+    }
 
     function showStatus(type, message) {
       statusBox.className = `status ${type}`;
@@ -1724,6 +1766,7 @@ async function finishSavedCard(payload) {
 beginBtn.addEventListener("click", async () => {
   clearStatus();
   clearResult();
+  if (stopForMissing()) return;
 
   const payload = getPayload();
 
@@ -1823,6 +1866,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearStatus();
   clearResult();
+  if (stopForMissing()) return;
 
   const payload = getPayload();
 

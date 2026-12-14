@@ -190,6 +190,10 @@
     .secondary:hover { background: #d7ead9; }
 
     /* "We already have this request" (12/11) */
+    /* A required box left empty (12/11): outlined, with the reason under it. */
+    .missing { border-color: #b42318 !important; box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.15) !important; border-radius: 10px; }
+    .missing-note { color: #b42318; font-size: 13px; font-weight: 600; margin-top: 6px; }
+
     .dup-notice { display: none; margin-top: 18px; padding: 16px 18px; border-radius: 12px; background: #fff8e6; border: 1px solid #efd38b; color: #4a3800; font-size: 14px; line-height: 1.55; }
     .dup-notice.show { display: block; }
     .dup-notice h3 { margin: 0 0 6px; font-size: 16px; color: #3a2c00; }
@@ -644,26 +648,61 @@
       }
       return payload;
     }
+    // Which box each problem is about, so the form can outline it, say why
+    // under it and scroll to it (12/11; the same as the appliance form).
+    let missingTarget = "";
+    const fail = (msg, target) => { missingTarget = target; return msg; };
     function validationError(p) {
-      if (!p.extendedWarranty) return "Please tell us whether your system is covered by a Wilson extended warranty.";
-      if (!p.firstName || !p.lastName) return "Please enter your first and last name.";
-      if (!p.serviceAddress.line1 || !p.serviceAddress.city || !p.serviceAddress.zip) return "Please enter the service address, city, and zip code.";
-      if (String(p.customerPhone).replace(/\D/g, "").length < 10) return "Please enter a phone number we can reach you at.";
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.customerEmail)) return "Please enter a valid email address.";
-      if (!p.contactMethod) return "Please select how you'd like us to contact you (text, email, or phone call).";
-      if (!p.units[0].brand) return "Please enter the HVAC manufacturer (brand).";
-      if (!p.units[0].ageOfUnit) return "Please enter the approximate age of the unit.";
-      if (!p.units[0].purchasedFromUs) return "Please tell us whether the unit was purchased from us.";
-      if (!p.problemDescription) return "Please describe the problem.";
-      if (!p.consent) return "Please sign in the box to agree to the service terms.";
+      missingTarget = "";
+      if (!p.extendedWarranty) return fail("Please tell us whether your system is covered by a Wilson extended warranty.", "radio:extendedWarranty");
+      if (!p.firstName || !p.lastName) return fail("Please enter your first and last name.", p.firstName ? "lastName" : "firstName");
+      if (!p.serviceAddress.line1 || !p.serviceAddress.city || !p.serviceAddress.zip) return fail("Please enter the service address, city, and zip code.", !p.serviceAddress.line1 ? "serviceAddress1" : !p.serviceAddress.city ? "serviceCity" : "serviceZip");
+      if (String(p.customerPhone).replace(/\D/g, "").length < 10) return fail("Please enter a phone number we can reach you at.", "customerPhone");
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.customerEmail)) return fail("Please enter a valid email address.", "customerEmail");
+      if (!p.contactMethod) return fail("Please select how you'd like us to contact you (text, email, or phone call).", "radio:contactMethod");
+      if (!p.units[0].brand) return fail("Please enter the HVAC manufacturer (brand).", "brand1");
+      if (!p.units[0].ageOfUnit) return fail("Please enter the approximate age of the unit.", "age1");
+      if (!p.units[0].purchasedFromUs) return fail("Please tell us whether the unit was purchased from us.", "radio:purchasedFromUs1");
+      if (!p.problemDescription) return fail("Please describe the problem.", "problem1");
+      if (!p.consent) return fail("Please sign in the box to agree to the service terms.", "sigPad");
       return "";
+    }
+    function clearMissing() {
+      document.querySelectorAll("#serviceForm .missing").forEach((el) => el.classList.remove("missing"));
+      document.querySelectorAll("#serviceForm .missing-note").forEach((el) => el.remove());
+    }
+    function pointToMissing(message) {
+      clearMissing();
+      if (!missingTarget) return;
+      let box, focusEl;
+      if (missingTarget.startsWith("radio:")) {
+        const first = document.querySelector(`input[name="${missingTarget.slice(6)}"]`);
+        box = first ? first.closest(".choices, .choice-row, .field") || first.parentElement.parentElement : null;
+        focusEl = first;
+      } else {
+        focusEl = $(missingTarget);
+        box = missingTarget === "sigPad" ? focusEl && (focusEl.closest(".sig-wrap") || focusEl) : focusEl;
+      }
+      if (!box) return;
+      box.classList.add("missing");
+      const note = document.createElement("div");
+      note.className = "missing-note";
+      note.textContent = message.replace(/^Please /, "").replace(/^./, (c) => c.toUpperCase());
+      box.insertAdjacentElement("afterend", note);
+      try { box.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older browser */ }
+      try { if (focusEl && focusEl.focus) focusEl.focus({ preventScroll: true }); } catch (e) { /* older browser */ }
+      const done = () => { box.classList.remove("missing"); note.remove(); };
+      box.addEventListener("input", done, { once: true });
+      box.addEventListener("change", done, { once: true });
+      box.addEventListener("pointerdown", done, { once: true });
     }
     $("serviceForm").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       setStatus("");
       const payload = buildPayload();
       const err = validationError(payload);
-      if (err) { setStatus(err, "error"); return; }
+      if (err) { setStatus(err, "error"); pointToMissing(err); return; }
+      clearMissing();
       if (photoState.some((p) => p.status === "uploading" || p.status === "compressing")) { setStatus("One of your photos is still uploading — give it a second and try again.", "error"); return; }
       // Already on the queue? Say so before anything is sent.
       $("submitBtn").disabled = true;

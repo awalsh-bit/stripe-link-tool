@@ -104,3 +104,47 @@ The real `server.js` against a local test database, with a slow, dropping link p
 - **Server (25):** pieces in order, twice, out of order and past the end; another report's id; sizes over the limits; a report held until its photos are whole; stored photos byte-for-byte what was sent; the same report sent again, and three times at the same moment, making one entry; a send that died half way taken over after two minutes; the old all-in-one submit; permissions; audit.
 - **Good connection (10):** photos uploading before Send, the Uploaded mark, one small report request, the queue entry and its photos, the phone keeping no photos once sent.
 - **Weak signal and interruptions (20):** both links in the table above; no signal at Send, the form closed, then reopened; signed out before Send; the answer to a send lost; a browser with no storage; a report parked by the old form; a photo retaken and one removed mid-upload; the screen held awake and let go.
+
+## Photos that wouldn't open (12/11)
+
+Andrew, on 12/11, with a screenshot of "Couldn't process that photo - try again" stuck on Processing on an Android phone: "android users still have issues with cosmetic damage form - anything we can do?"
+
+**What was wrong.** This was in the step that shrinks a photo on the phone, before any upload.
+
+- **Portrait photos came out sideways and cut off, on every phone.** Phones store which way up a photo is in a tag. Chrome and Safari already turn the photo upright using that tag, and the form turned it a second time. A photo taken with the phone held upright, the usual way, came out sideways, and part of it was cropped. This was shown in Chromium with a made-up portrait photo.
+- **Very large photos were opened at full size before being shrunk.** Some phones take 50 to 200 megapixel photos. Decoding one at full size can be more than a phone browser will do, and the form then said "Couldn't process that photo".
+- **A photo picked from the gallery was read only once.** A photo stored in the cloud, or one the camera is still saving, can come through a moment late. A single failed read became the same message.
+- **HEIC photos can't be opened.** Samsung phones can save photos as HEIC (the camera setting "High efficiency pictures"), which Chrome on Android cannot open. The form gave the same message with no way out.
+- **After a failure, the tag photo box stayed on "Processing…"** with nothing to tap.
+
+**What it does now** (`install-damage.html`, `compressImage` and the helpers above it):
+
+- The browser is asked for the photo already upright and already shrunk to 1,600 px on the long side (`createImageBitmap` with `imageOrientation: "from-image"` and a resize). The full-size photo is never drawn.
+- A browser without that uses the older way. It turns the photo only when the browser has not already done so, which it can tell from the photo's stored size.
+- The photo is read up to four times, over about three seconds, before giving up.
+- What the installer is told:
+  - a photo that never came through: "That photo didn't come through. Take it again."
+  - HEIC: "This phone saved the photo as HEIC, which can't be opened here. In the camera settings, turn off High efficiency pictures, then take it again."
+  - anything else: "Couldn't open that photo (12.0 MB JPEG). Take it again." The size and type are there so a screenshot tells us what the phone sent.
+- After a failure the tag photo box goes back to empty and can be tapped again. If several damage photos are picked and one fails, the others are kept.
+- Photos are the same size and quality as before (1,600 px, JPEG at 0.72), and uploading is unchanged.
+
+**How it was checked.** Chromium on desktop and at phone size, with made-up photos: a plain 12 MP photo, a portrait photo with the rotation tag, a 108 MP photo, a PNG and a file made to look like HEIC.
+
+- Before the change, the portrait photo came out sideways, 1600 x 1200, with its marked corner cut off.
+- After the change:
+  - the portrait photo comes out upright, 1200 x 1600, marked corner in place, both with and without the newer browser method;
+  - the 108 MP photo shrinks to 1600 x 1200;
+  - a photo that fails to read twice is read on the third try;
+  - one that never reads, and the HEIC file, each give their message.
+- On the form itself:
+  - HEIC gives its message and the box empties;
+  - a portrait tag photo goes in upright;
+  - a mixed pick keeps the good photo and explains the bad one;
+  - a 108 MP damage photo goes in;
+  - there are no page errors.
+
+**Not tested:** a real Android phone. Whether a given phone's failure was memory, a late file or HEIC can't be reproduced here. The new message names the photo's size and type, so the next screenshot from an installer will say which it was.
+
+**Still possible on a low-memory Android phone:** Chrome can close the form's tab while the camera app is open, and the form then reopens empty. Choosing the photo from the gallery instead of the camera avoids that. A report already saved with Send is never lost this way.
+

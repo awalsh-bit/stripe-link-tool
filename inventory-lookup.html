@@ -122,6 +122,33 @@
     .u-card .l1 { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
     .u-card .meta { font-size: 12.5px; color: #475569; margin-top: 6px; line-height: 1.5; }
     .u-card .meta b { color: var(--text); font-weight: 600; }
+    /* Manager mode (Andrew 12/14): margins on the price tiles, a serial dragged onto them */
+    .price-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; margin-bottom: 14px; }
+    .price-row .tiles { margin-bottom: 0; border-radius: 14px; padding: 4px; margin: -4px; transition: background .12s, box-shadow .12s; }
+    .price-row .tiles.drop-on { background: rgba(var(--primary-rgb, 47, 107, 58), 0.08); box-shadow: 0 0 0 2px var(--primary, #2f6b3a) inset; }
+    .modebar { display: flex; flex-direction: column; justify-content: center; gap: 4px; margin-left: auto; }
+    .modebar .lbl { margin: 0; }
+    .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; }
+    .seg button { background: #fff; color: #374151; border-radius: 0; padding: 8px 14px; font-size: 13px; }
+    .seg button + button { border-left: 1px solid var(--border); }
+    .seg button.on { background: var(--primary, #2f6b3a); color: #fff; }
+    .tile .mg { font-size: 12.5px; font-weight: 800; margin-top: 4px; color: #166534; font-variant-numeric: tabular-nums; }
+    .tile .mg.neg { color: #991b1b; } .tile .mg.none { color: var(--muted); font-weight: 600; }
+    .tile.unique-tile { border-color: #fda4af; background: #fff1f2; }
+    .basis { font-size: 12.5px; color: #475569; margin: -6px 0 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .basis b { color: var(--text); }
+    .basis button { font-size: 12px; padding: 4px 10px; border-radius: 8px; }
+    .grip { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 6px; border: 1px solid var(--border); background: #fff; color: #64748b; font-size: 13px; line-height: 1; cursor: grab; padding: 0; vertical-align: middle; font-weight: 700; }
+    .grip:hover { background: var(--primary-faint, #f3f8f4); color: var(--primary, #2f6b3a); }
+    tr.u-pick td { box-shadow: inset 0 2px 0 var(--primary, #2f6b3a), inset 0 -2px 0 var(--primary, #2f6b3a); }
+    .u-card.u-pick { border-color: var(--primary, #2f6b3a); box-shadow: 0 0 0 1px var(--primary, #2f6b3a); }
+    .use-cost { font-size: 12px; padding: 4px 10px; border-radius: 8px; margin-top: 6px; background: #fff; color: var(--primary, #2f6b3a); border: 1px solid var(--primary, #2f6b3a); }
+    td .info-note { font-weight: 600; color: #334155; }
+    .hint-phone { display: none; }
+    html[data-theme="dark"] .tile .mg { color: #4ade80; } html[data-theme="dark"] .tile .mg.neg { color: #f87171; } html[data-theme="dark"] .tile .mg.none { color: #94a3b8; }
+    html[data-theme="dark"] .basis { color: #cbd5e1; } html[data-theme="dark"] .basis b { color: #f1f5f9; }
+    html[data-theme="dark"] .tile.unique-tile { border-color: #9f1239; background: rgba(159, 18, 57, 0.18); }
+    html[data-theme="dark"] td .info-note { color: #e2e8f0; }
     .banner { background: #fef3c7; color: #92400e; border-radius: 12px; padding: 10px 14px; font-size: 13.5px; margin: 0 0 12px; }
     @media (max-width: 900px) {
       body { padding: 14px 12px 40px; } .surface { padding: 16px; } .merch, .finds { grid-template-columns: 1fr; } .find select { flex-basis: 112px; } .overlay { padding: 8px; }
@@ -134,6 +161,9 @@
       .tiles { gap: 8px; } .tile { min-width: calc(50% - 4px); flex: 1 1 calc(50% - 4px); padding: 8px 12px; } .tile .v { font-size: 19px; }
       .u-table { display: none; } .u-cards { display: block; }
       .legend { display: none; }
+      .modebar { margin-left: 0; width: 100%; flex-direction: row; align-items: center; justify-content: space-between; }
+      .price-row .tiles { width: calc(100% + 8px); }
+      .hint-desk { display: none; } .hint-phone { display: inline; }
     }
   </style>
 </head>
@@ -210,6 +240,10 @@
     const atsChip = (r) => r.atsShown ? `<span class="chip ats">${r.atsShown} ATS</span>` : `<span class="chip ats0">0 ATS</span>`;
     let tree = [];
     let timer = null;
+    // Manager mode is offered only when the server says this person may see
+    // cost (Ordering Report grant or executive). Every drawer opens in Client mode.
+    let canSeeMargins = false;
+    let cur = null; // { p, mode: "client" | "manager", costs, pick }
 
     function setStatus(msg, kind) { const b = $("status"); b.className = "status" + (msg ? " show " + kind : ""); b.textContent = msg || ""; }
     async function api(path, init) { const r = await fetch(path, { credentials: "same-origin", ...(init || {}) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Request failed."); return j; }
@@ -231,6 +265,7 @@
       try {
         const o = await api("/api/inventory-lookup/options");
         tree = o.tree || [];
+        canSeeMargins = !!o.canSeeMargins;
         fillSelect($("cat"), tree, "All categories", false);
         cascade(-1);
         const at = o.snapshotAt ? new Date(o.snapshotAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
@@ -343,9 +378,18 @@
     }
 
     // ---- drawer ----
+    const pct = (x) => (Math.round(x * 1000) / 10).toFixed(1) + "%";
+    // Margin on a price at a cost: (price - cost) / price, with the dollars.
+    function marginLine(price, cost) {
+      if (!(Number(price) > 0)) return "";
+      if (!(Number(cost) > 0)) return `<div class="mg none">no cost in ePASS</div>`;
+      const m = (price - cost) / price;
+      return `<div class="mg${m < 0 ? " neg" : ""}">${pct(m)} · ${m < 0 ? "−" : ""}${money(Math.abs(price - cost))}</div>`;
+    }
     async function openModel(model) {
       $("overlay").classList.add("show"); $("overlay").scrollTop = 0;
       $("dTitle").textContent = model; $("dSub").textContent = ""; $("dBody").innerHTML = `<div class="mut">Loading…</div>`;
+      cur = null;
       try {
         const p = await api("/api/inventory-lookup/model/" + encodeURIComponent(model));
         $("dTitle").innerHTML = `<span class="copy" title="Click to copy">${esc(p.displayName || p.model)}</span>${p.displayName ? ` <span class="mut" style="font-size:14px;font-weight:500;">${esc(p.model)}</span>` : ""}${p.description ? " — " + esc(p.description) : ""}`;
@@ -358,65 +402,125 @@
           const isRes = (u) => (u.writtenTo ? 0 : 1), due = (u) => u.scheduleDate || u.pickupDate || "9999";
           p.units = p.units.map((u, i) => ({ u, i })).sort((a, b) => isRes(a.u) - isRes(b.u) || (isRes(a.u) ? a.i - b.i : due(a.u).localeCompare(due(b.u)) || a.i - b.i)).map((x) => x.u);
         }
-        const resCount = p.units.filter((u) => u.writtenTo).length;
-        const c = p.counts, pr = p.prices || {};
-        // How many of the available units are closeouts, and at what price (they sell at their own).
-        const closeoutSub = (p) => {
-          const co = (p.units || []).filter((u) => u.status === "available" && u.closeoutRule === "unique");
-          if (!co.length) return "";
-          const prices = [...new Set(co.map((u) => u.uniquePrice).filter(Boolean))].sort((a, b) => a - b);
-          return `<div class="sub">${co.length === c.ats ? (co.length === 1 ? "a closeout" : co.length === 2 ? "both closeouts" : "all closeouts") : co.length + " closeout" + (co.length === 1 ? "" : "s")}${prices.length ? ` at ${prices.length > 1 ? "from " : ""}${money(prices[0])}` : ""}</div>`;
-        };
-        const priceTiles = `<div class="tiles">
-            <div class="tile"><div class="v">${money(pr.l1) || "—"}</div><div class="l">L1</div></div>
-            <div class="tile"><div class="v">${money(pr.l2) || "—"}</div><div class="l">L2</div></div>
-            <div class="tile"><div class="v">${money(pr.retail) || "—"}</div><div class="l">Retail</div></div>
-            ${money(pr.umrp) ? `<div class="tile"><div class="v">${money(pr.umrp)}</div><div class="l">${esc(pr.umrpCode)}</div></div>` : ""}
-          </div>`;
-        const tiles = priceTiles + `<div class="tiles">
-            <div class="tile avail"><div class="v">${c.ats}</div><div class="l">Available to sell<span class="info" title="Units of serial type ALL that are not written to an order, not reserved and not on hold — what can be promised today. Closeouts (sealed units with their own Unique Sell Price in ePASS) count, and sell at that price. Display / open-box units that are free show as +N below and in the list, but aren't counted.">i</span></div>${closeoutSub(p)}${c.available > c.ats ? `<div class="sub">+${c.available - c.ats} open box, also free</div>` : ""}</div>
-            ${c.display ? `<div class="tile"><div class="v" style="color:#075985;">${c.display}</div><div class="l">Display<span class="info" title="A free display unit. It isn't the salesperson's to promise — use “Ask the GM to sell” on the unit and the GM gets a dashboard flag and an email.">i</span></div></div>` : ""}
-            ${c.closeout ? `<div class="tile"><div class="v" style="color:#9f1239;">${c.closeout}</div><div class="l">Closeout</div></div>` : ""}
-            <div class="tile"><div class="v">${c.onHand}</div><div class="l">On hand</div></div>
-            <div class="tile likely"><div class="v">${c.likely}</div><div class="l">Likely available<span class="info" title="Written to an order whose delivery or pickup is more than ${p.likelyDays} days out. Check with the salesperson on the order before promising it.">i</span></div></div>
-            <div class="tile"><div class="v">${c.spoken}</div><div class="l">Spoken for</div></div>
-            <div class="tile"><div class="v">${c.reserved}${c.exclusive ? `<span class="mut" style="font-size:13px;"> +${c.exclusive} excl</span>` : ""}</div><div class="l">Reserved</div></div>
-            ${p.sold12 != null ? `<div class="tile"><div class="v">${p.written12 != null ? `${fmt(p.written12)} <span class="mut" style="font-size:12px;font-weight:600;">written</span> · ` : ""}${fmt(p.sold12)} <span class="mut" style="font-size:12px;font-weight:600;">delivered</span></div><div class="l">Last 12 months<span class="info" title="${esc(day(p.soldWindow?.from))} – ${esc(day(p.soldWindow?.to))}, the same definitions as Brand Sales. Written = units on tickets started in the window (delivered or still open). Delivered = units on invoices finished in the window. Returns excluded. ${p.soldSource === "epass" ? "Live from the ePASS feed." : "From the OE-23 warehouse."} Units only — no dollars on this screen.">i</span></div></div>` : ""}
-          </div>`;
-        const unitCards = `<div class="u-cards">${p.units.map((u) => `<div class="u-card u-${u.status}">
-            <div class="l1"><span><span class="pill ${u.status === "available" ? "avail" : u.status}">${esc(u.statusLabel)}</span>${closeChip(u)}</span><span class="mono">${esc(u.serial)}</span></div>
-            ${u.note ? `<div class="note">${esc(u.note)}</div>` : ""}
-            ${askHtml(p, u)}
-            <div class="meta">${u.writtenTo ? `<b>${esc(u.writtenTo)}</b> · ${esc(u.customer || "—")}${u.salesperson ? " · " + esc(u.salesperson) : ""}${u.scheduleDate || u.pickupDate ? " · " + (u.scheduleDate ? day(u.scheduleDate) : day(u.pickupDate) + " pickup") : ""}<br>` : ""}${esc(u.serialType)} · received ${day(u.received)}${u.ageDays == null ? "" : ` (${u.ageDays} d)`}${u.location || u.bin ? ` · ${esc([u.location, u.bin].filter(Boolean).join(" / "))}` : ""}${u.reservedOn ? ` · reserved ${day(u.reservedOn)}` : ""}</div>
-          </div>`).join("")}</div>`;
-        const units = p.units.length ? `<div class="sec">Inventory on hand <span class="mut" style="text-transform:none; letter-spacing:0; font-weight:500;">(ePASS feed)</span></div>${orderView ? `<div class="sec-note">${resCount} of ${p.units.length} unit${p.units.length === 1 ? "" : "s"} reserved to orders — listed first, soonest delivery at the top.</div>` : ""}` + unitCards + `
-          <table class="t u-table"><thead><tr><th>Status</th><th>Order</th><th>Customer</th><th>Schedule / pickup</th><th>Job status</th><th>Received</th><th>Age</th><th>Loc / bin</th><th>Serial type</th><th>Serial #</th></tr></thead>
-          <tbody>${p.units.map((u) => `<tr class="u-${u.status}">
-              <td><span class="pill ${u.status === "available" ? "avail" : u.status}">${esc(u.statusLabel)}</span>${closeChip(u)}${u.note ? `<div class="note">${esc(u.note)}</div>` : ""}${u.reservedOn ? `<div class="mut">since ${day(u.reservedOn)}</div>` : ""}${askHtml(p, u)}</td>
-              <td class="mono">${esc(u.writtenTo || "—")}</td>
-              <td>${esc(u.customer || "—")}${u.salesperson ? `<div class="mut">${esc(u.salesperson)}</div>` : ""}</td>
-              <td>${u.scheduleDate ? day(u.scheduleDate) : u.pickupDate ? day(u.pickupDate) + ` <span class="mut">pickup</span>` : "—"}</td>
-              <td>${esc(u.jobStatus || "—")}</td>
-              <td>${day(u.received)}</td>
-              <td>${u.ageDays == null ? "—" : u.ageDays + " d"}</td>
-              <td class="mut">${esc([u.location, u.bin].filter(Boolean).join(" / ") || "—")}</td>
-              <td>${esc(u.serialType)}</td>
-              <td class="mono">${esc(u.serial)}</td>
-            </tr>`).join("")}</tbody></table>` : `<div class="sec">Inventory on hand</div><div class="mut">Nothing on hand for this model.</div>`;
-        const foot = `<div class="mut" style="margin-top:12px;">Snapshot: ${esc(p.snapshotSource || "ePASS feed")}${p.snapshotAt ? " · " + esc(new Date(p.snapshotAt).toLocaleString("en-US", { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })) : ""}.</div>`;
-        $("dBody").innerHTML = tiles + units + foot;
-        wireAsk(p);
-        // [i] on a tile: hover shows the title; a tap (phones) toggles it under the tile.
-        for (const el of $("dBody").querySelectorAll(".info")) el.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const tile = el.closest(".tile"); const open = tile.querySelector(".info-note");
-          if (open) open.remove(); else { const n = document.createElement("div"); n.className = "note info-note"; n.textContent = el.title; tile.appendChild(n); }
-        });
+        cur = { p, orderView, mode: "client", costs: null, pick: null, costErr: "" };
+        renderDrawer();
       } catch (err) { $("dBody").innerHTML = `<div class="status show error">${esc(err.message)}</div>`; }
     }
-    $("dClose").addEventListener("click", () => $("overlay").classList.remove("show"));
-    $("overlay").addEventListener("click", (e) => { if (e.target === $("overlay")) $("overlay").classList.remove("show"); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("overlay").classList.remove("show"); });
+
+    async function setMode(mode) {
+      if (!cur || mode === cur.mode) return;
+      cur.mode = mode; cur.pick = null; cur.costErr = "";
+      if (mode === "manager" && !cur.costs) {
+        renderDrawer();
+        try { cur.costs = await api("/api/inventory-lookup/model/" + encodeURIComponent(cur.p.model) + "/costs"); }
+        catch (err) { cur.costErr = err.message; }
+      }
+      // Leaving manager mode forgets the costs, so nothing is left in the page.
+      if (mode === "client") cur.costs = null;
+      renderDrawer();
+    }
+    function pickSerial(serial) {
+      if (!cur || cur.mode !== "manager") return;
+      cur.pick = cur.pick === serial ? null : serial;
+      renderDrawer();
+    }
+
+    function renderDrawer() {
+      if (!cur) return;
+      const { p, orderView } = cur;
+      const manager = canSeeMargins && cur.mode === "manager";
+      const costs = manager ? cur.costs : null;
+      const costOf = (serial) => costs ? (costs.units.find((u) => u.serial === serial) || null) : null;
+      const pickUnit = manager && cur.pick ? p.units.find((u) => u.serial === cur.pick) || null : null;
+      const pickCost = pickUnit ? costOf(pickUnit.serial)?.cost ?? null : null;
+      const basisCost = pickUnit ? pickCost : costs?.stdCost ?? null;
+      const resCount = p.units.filter((u) => u.writtenTo).length;
+      const c = p.counts, pr = p.prices || {};
+      // How many of the available units are closeouts, and at what price (they sell at their own).
+      const closeoutSub = (p) => {
+        const co = (p.units || []).filter((u) => u.status === "available" && u.closeoutRule === "unique");
+        if (!co.length) return "";
+        const prices = [...new Set(co.map((u) => u.uniquePrice).filter(Boolean))].sort((a, b) => a - b);
+        return `<div class="sub">${co.length === c.ats ? (co.length === 1 ? "a closeout" : co.length === 2 ? "both closeouts" : "all closeouts") : co.length + " closeout" + (co.length === 1 ? "" : "s")}${prices.length ? ` at ${prices.length > 1 ? "from " : ""}${money(prices[0])}` : ""}</div>`;
+      };
+      const levels = [{ v: pr.l1, l: "L1" }, { v: pr.l2, l: "L2" }, { v: pr.retail, l: "Retail" }];
+      if (money(pr.umrp)) levels.push({ v: pr.umrp, l: pr.umrpCode });
+      // A dragged unit with its own Unique Sell Price gets that price as a tile too.
+      if (pickUnit?.uniquePrice) levels.push({ v: pickUnit.uniquePrice, l: "Unique price", unique: true });
+      const tileHtml = (t) => `<div class="tile${t.unique ? " unique-tile" : ""}"><div class="v">${money(t.v) || "—"}</div><div class="l">${esc(t.l)}</div>${manager && costs ? marginLine(t.v, basisCost) : ""}</div>`;
+      const modebar = canSeeMargins ? `<div class="modebar"><span class="lbl">Mode</span><div class="seg" role="group" aria-label="Mode"><button type="button" data-mode="client" class="${manager ? "" : "on"}" aria-pressed="${!manager}">Client</button><button type="button" data-mode="manager" class="${manager ? "on" : ""}" aria-pressed="${manager}">Manager</button></div></div>` : "";
+      const priceTiles = `<div class="price-row"><div class="tiles" id="priceTiles">${levels.map(tileHtml).join("")}</div>${modebar}</div>`;
+      let basis = "";
+      if (manager) {
+        if (cur.costErr) basis = `<div class="basis"><span style="color:#991b1b;">${esc(cur.costErr)}</span></div>`;
+        else if (!costs) basis = `<div class="basis">Loading costs…</div>`;
+        else if (pickUnit) basis = `<div class="basis">Margins for serial <b class="mono">${esc(pickUnit.serial)}</b> at its cost of <b>${money(pickCost) || "—"}</b>${pickCost ? "" : " (ePASS has no cost on this unit)"} <button type="button" class="quiet" id="backStd">Back to standard cost</button></div>`;
+        else if (costs.stdCost) basis = `<div class="basis">Margins at standard cost <b>${money(costs.stdCost)}</b>${costs.stdCostDiffers ? ` <span class="mut">(the most common on the units on hand)</span>` : ""}. <span class="hint-desk">Drag a unit's <span class="grip" aria-hidden="true">⠿</span> onto the prices, or click it, to see that unit's margin.</span><span class="hint-phone">Tap “Margins at this unit's cost” on a unit to see its margin.</span></div>`;
+        else basis = `<div class="basis">Standard cost isn't in the ePASS feed yet: it comes with the next pull. <span class="hint-desk">Drag a unit's <span class="grip" aria-hidden="true">⠿</span> onto the prices, or click it, to use that unit's own cost.</span><span class="hint-phone">Tap “Margins at this unit's cost” on a unit to use its own cost.</span></div>`;
+      }
+      const tiles = priceTiles + basis + `<div class="tiles">
+          <div class="tile avail"><div class="v">${c.ats}</div><div class="l">Available to sell<span class="info" title="Units of serial type ALL that are not written to an order, not reserved and not on hold — what can be promised today. Closeouts (sealed units with their own Unique Sell Price in ePASS) count, and sell at that price. Display / open-box units that are free show as +N below and in the list, but aren't counted.">i</span></div>${closeoutSub(p)}${c.available > c.ats ? `<div class="sub">+${c.available - c.ats} open box, also free</div>` : ""}</div>
+          ${c.display ? `<div class="tile"><div class="v" style="color:#075985;">${c.display}</div><div class="l">Display<span class="info" title="A free display unit. It isn't the salesperson's to promise — use “Ask the GM to sell” on the unit and the GM gets a dashboard flag and an email.">i</span></div></div>` : ""}
+          ${c.closeout ? `<div class="tile"><div class="v" style="color:#9f1239;">${c.closeout}</div><div class="l">Closeout</div></div>` : ""}
+          <div class="tile"><div class="v">${c.onHand}</div><div class="l">On hand</div></div>
+          <div class="tile likely"><div class="v">${c.likely}</div><div class="l">Likely available<span class="info" title="Written to an order whose delivery or pickup is more than ${p.likelyDays} days out. Check with the salesperson on the order before promising it.">i</span></div></div>
+          <div class="tile"><div class="v">${c.spoken}</div><div class="l">Spoken for</div></div>
+          <div class="tile"><div class="v">${c.reserved}${c.exclusive ? `<span class="mut" style="font-size:13px;"> +${c.exclusive} excl</span>` : ""}</div><div class="l">Reserved</div></div>
+          ${p.sold12 != null ? `<div class="tile"><div class="v">${p.written12 != null ? `${fmt(p.written12)} <span class="mut" style="font-size:12px;font-weight:600;">written</span> · ` : ""}${fmt(p.sold12)} <span class="mut" style="font-size:12px;font-weight:600;">delivered</span></div><div class="l">Last 12 months<span class="info" title="${esc(day(p.soldWindow?.from))} – ${esc(day(p.soldWindow?.to))}, the same definitions as Brand Sales. Written = units on tickets started in the window (delivered or still open). Delivered = units on invoices finished in the window. Returns excluded. ${p.soldSource === "epass" ? "Live from the ePASS feed." : "From the OE-23 warehouse."} Units only — no dollars on this screen.">i</span></div></div>` : ""}
+        </div>`;
+      // Order + customer (Andrew 12/14): the customer folds into an [i] on the order
+      // number — hover on a computer, tap on a phone. The salesperson gets its own column, by name.
+      const orderHtml = (u) => u.writtenTo ? `<span class="mono">${esc(u.writtenTo)}</span>${u.customer ? `<span class="info" title="${esc("Customer: " + u.customer)}">i</span>` : ""}` : "—";
+      const spName = (u) => u.salespersonName || u.salesperson || "";
+      const grip = (u) => manager && costs ? `<button type="button" class="grip" draggable="true" data-serial="${esc(u.serial)}" title="Drag onto a price to see this unit's margin, or tap">⠿</button>` : "";
+      const unitCards = `<div class="u-cards">${p.units.map((u) => `<div class="u-card u-${u.status}${pickUnit && pickUnit.serial === u.serial ? " u-pick" : ""}">
+          <div class="l1"><span><span class="pill ${u.status === "available" ? "avail" : u.status}">${esc(u.statusLabel)}</span>${closeChip(u)}</span><span class="mono">${esc(u.serial)}</span></div>
+          ${u.note ? `<div class="note">${esc(u.note)}</div>` : ""}
+          ${askHtml(p, u)}
+          <div class="meta">${u.writtenTo ? `<b>${orderHtml(u)}</b>${spName(u) ? " · " + esc(spName(u)) : ""}${u.scheduleDate || u.pickupDate ? " · " + (u.scheduleDate ? day(u.scheduleDate) : day(u.pickupDate) + " pickup") : ""}<br>` : ""}${esc(u.serialType)} · received ${day(u.received)}${u.ageDays == null ? "" : ` (${u.ageDays} d)`}${u.location || u.bin ? ` · ${esc([u.location, u.bin].filter(Boolean).join(" / "))}` : ""}${u.uniquePrice ? ` · unique price <b>${money(u.uniquePrice)}</b>` : ""}${u.reservedOn ? ` · reserved ${day(u.reservedOn)}` : ""}</div>
+          ${manager && costs ? `<button type="button" class="use-cost" data-serial="${esc(u.serial)}">${pickUnit && pickUnit.serial === u.serial ? "Back to standard cost" : "Margins at this unit's cost"}</button>` : ""}
+        </div>`).join("")}</div>`;
+      const units = p.units.length ? `<div class="sec">Inventory on hand <span class="mut" style="text-transform:none; letter-spacing:0; font-weight:500;">(ePASS feed)</span></div>${orderView ? `<div class="sec-note">${resCount} of ${p.units.length} unit${p.units.length === 1 ? "" : "s"} reserved to orders — listed first, soonest delivery at the top.</div>` : ""}` + unitCards + `
+        <table class="t u-table"><thead><tr><th>Status</th><th>Order</th><th>Salesperson</th><th>Schedule / pickup</th><th>Job status</th><th>Received</th><th>Age</th><th>Loc / bin</th><th>Serial type</th><th>Serial #</th><th class="n">Unique price</th></tr></thead>
+        <tbody>${p.units.map((u) => `<tr class="u-${u.status}${pickUnit && pickUnit.serial === u.serial ? " u-pick" : ""}">
+            <td><span class="pill ${u.status === "available" ? "avail" : u.status}">${esc(u.statusLabel)}</span>${closeChip(u)}${u.note ? `<div class="note">${esc(u.note)}</div>` : ""}${u.reservedOn ? `<div class="mut">since ${day(u.reservedOn)}</div>` : ""}${askHtml(p, u)}</td>
+            <td style="white-space:nowrap;">${orderHtml(u)}</td>
+            <td>${esc(spName(u) || "—")}</td>
+            <td>${u.scheduleDate ? day(u.scheduleDate) : u.pickupDate ? day(u.pickupDate) + ` <span class="mut">pickup</span>` : "—"}</td>
+            <td>${esc(u.jobStatus || "—")}</td>
+            <td>${day(u.received)}</td>
+            <td style="white-space:nowrap;">${u.ageDays == null ? "—" : u.ageDays + " d"}</td>
+            <td class="mut">${esc([u.location, u.bin].filter(Boolean).join(" / ") || "—")}</td>
+            <td>${esc(u.serialType)}</td>
+            <td class="mono" style="white-space:nowrap;">${grip(u)}${esc(u.serial)}</td>
+            <td class="n price">${u.uniquePrice ? money(u.uniquePrice) : "<span class=mut>—</span>"}</td>
+          </tr>`).join("")}</tbody></table>` : `<div class="sec">Inventory on hand</div><div class="mut">Nothing on hand for this model.</div>`;
+      const foot = `<div class="mut" style="margin-top:12px;">Snapshot: ${esc(p.snapshotSource || "ePASS feed")}${p.snapshotAt ? " · " + esc(new Date(p.snapshotAt).toLocaleString("en-US", { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })) : ""}.</div>`;
+      $("dBody").innerHTML = tiles + units + foot;
+      wireAsk(p);
+      // [i]: hover shows the title; a tap (phones) toggles it underneath.
+      for (const el of $("dBody").querySelectorAll(".info")) el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const box = el.closest(".tile, td, .meta"); const open = box.querySelector(".info-note");
+        if (open) open.remove(); else { const n = document.createElement("div"); n.className = "note info-note"; n.textContent = el.title; box.appendChild(n); }
+      });
+      for (const b of $("dBody").querySelectorAll(".seg button")) b.addEventListener("click", () => setMode(b.dataset.mode));
+      $("backStd")?.addEventListener("click", () => { cur.pick = null; renderDrawer(); });
+      for (const b of $("dBody").querySelectorAll(".use-cost, .grip[data-serial]")) b.addEventListener("click", (e) => { e.stopPropagation(); pickSerial(b.dataset.serial); });
+      // Drag a unit's grip onto the price tiles: margins at that unit's own cost.
+      for (const g of $("dBody").querySelectorAll(".grip[draggable]")) g.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", g.dataset.serial); e.dataTransfer.effectAllowed = "copy"; });
+      const drop = $("priceTiles");
+      if (drop && manager && costs) {
+        drop.addEventListener("dragover", (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; drop.classList.add("drop-on"); });
+        drop.addEventListener("dragleave", (e) => { if (!drop.contains(e.relatedTarget)) drop.classList.remove("drop-on"); });
+        drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("drop-on"); const s = e.dataTransfer.getData("text/plain"); if (s && p.units.some((u) => u.serial === s)) { cur.pick = s; renderDrawer(); } });
+      }
+    }
+    // Closing the drawer drops the model (and any costs) from the page.
+    const closeDrawer = () => { $("overlay").classList.remove("show"); cur = null; $("dBody").innerHTML = ""; };
+    $("dClose").addEventListener("click", closeDrawer);
+    $("overlay").addEventListener("click", (e) => { if (e.target === $("overlay")) closeDrawer(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("overlay").classList.contains("show")) closeDrawer(); });
 
     loadOptions();
   </script>

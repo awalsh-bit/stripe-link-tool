@@ -751,7 +751,7 @@
         ${st.stillHeldJobs.length ? `
         <div class="sec-title" style="color: var(--bad-ink, #991b1b);">Still Unpaid — Waiting on Payment<span class="sec-sub">held from earlier months; pays automatically once ePASS shows the invoice paid</span></div>
         <table class="lines">${JOB_HEAD}<tbody>${jobRows(st.stillHeldJobs, "held")}
-          <tr class="total-row"><td colspan="9">Total still held — waiting on payment</td><td class="num">${money(t.stillHeldCommission)}</td><td class="no-print"></td></tr></tbody></table>` : ""}
+          <tr class="total-row"><td colspan="3">Total still held — waiting on payment</td><td class="num" title="Unpaid revenue: the gross of the jobs still held">${money(st.stillHeldJobs.reduce((a, j) => a + (Number(j.gross) || 0), 0))}</td><td colspan="5"></td><td class="num">${money(t.stillHeldCommission)}</td><td class="no-print"></td></tr></tbody></table>` : ""}
 
         ${st.excludedJobs.length ? `
         <details class="excluded no-print" ${st.excludedJobs.some((j) => editorKey === j.lineKey) ? "open" : ""}>
@@ -864,7 +864,7 @@
             <td>${escapeHtml(l.customer)}</td><td>${escapeHtml(l.product)}</td><td class="num">${l.qty}</td>
             <td class="num">${money(l.revenue)}</td>
             <td class="num">${l.commission == null ? "with protect pool" : money(l.commission)}</td></tr>`).join("")}
-            <tr class="total-row"><td colspan="5">Total still held — waiting on payment</td><td class="num">${money(t.stillHeldCommission)}</td></tr></tbody>
+            <tr class="total-row"><td colspan="4">Total still held — waiting on payment</td><td class="num" title="Unpaid revenue: the list total of the lines still held">${money(st.stillHeldLines.reduce((a, l) => a + (Number(l.revenue) || 0), 0))}</td><td class="num">${money(t.stillHeldCommission)}</td></tr></tbody>
         </table>` : ""}
 
         ${st.excludedLines.length ? `

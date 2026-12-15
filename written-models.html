@@ -185,6 +185,19 @@
     html[data-theme="dark"] .exp-btn.off, html[data-theme="dark"] .exp-btn.off:hover, html[data-theme="dark"] .exp-btn.off:focus-visible { background: #131c2e; color: #94a3b8; border-color: #334155; }
     html[data-theme="dark"] .exp-btn.did { background: #16a34a; border-color: #16a34a; color: #fff; }
     html[data-theme="dark"] .exp-btn.none { background: #3b2a08; border-color: #d97706; color: #fcd34d; }
+    /* Export template choice (Andrew 12/15) */
+    .tpl-opts { display: grid; gap: 8px; margin: 4px 0 14px; }
+    .tpl-opt { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+    .tpl-opt input { margin: 3px 0 0; grid-row: span 2; }
+    .tpl-opt b { font-size: 14px; } .tpl-opt .cols { font-size: 12.5px; color: var(--muted); }
+    .tpl-opt .mine { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 800; color: #1d4ed8; background: #eff6ff; border-radius: 999px; padding: 1px 8px; vertical-align: 1px; }
+    .tpl-opt:has(input:checked) { border-color: #2563eb; box-shadow: 0 0 0 1px #2563eb; }
+    html[data-theme="dark"] .tpl-opt .mine { background: #172554; color: #93c5fd; }
+    html[data-theme="dark"] #expOverlay .rej-box { background: #131c2e; color: #e2e8f0; border: 1px solid #334155; }
+    html[data-theme="dark"] #expOverlay h3, html[data-theme="dark"] .tpl-opt b { color: #f1f5f9; }
+    html[data-theme="dark"] #expOverlay .sub, html[data-theme="dark"] .tpl-opt .cols { color: #94a3b8; }
+    html[data-theme="dark"] .tpl-opt { border-color: #334155; }
+    html[data-theme="dark"] .tpl-opt:has(input:checked) { border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
     table.wm tr.line.done.ordered td { opacity: 0.45; text-decoration: line-through; }
     table.wm tr.line.done.ordered td:last-child, table.wm tr.line.done.ordered td.l:first-child { text-decoration: none; }
     .copy-model { cursor: copy; border-bottom: 1px dashed rgba(var(--primary-rgb), 0.5); }
@@ -329,6 +342,14 @@
       <div class="btns"><button type="button" class="quiet" id="rejClear" style="display:none">Clear — no longer sent back</button><button type="button" class="quiet" id="rejCancel">Cancel</button><button type="button" class="danger" id="rejSend">Send back &amp; notify</button></div>
     </div>
   </div>
+  <div class="rej-overlay" id="expOverlay" role="dialog" aria-label="Choose an order template">
+    <div class="rej-box">
+      <h3 id="expTitle">Export this order</h3>
+      <div class="sub" id="expSub"></div>
+      <div class="tpl-opts" id="expOpts"></div>
+      <div class="btns"><button type="button" class="quiet" id="expCancel">Cancel</button><button type="button" id="expGo">Download</button></div>
+    </div>
+  </div>
   <div class="pos-overlay" id="posOverlay">
     <div class="pos">
       <div class="pos-h"><div><h3 id="posTitle">Inventory position</h3><div class="hint" id="posSub"></div></div><button type="button" class="quiet tiny" id="posClose">Close</button></div>
@@ -425,16 +446,69 @@
         const count = `${rows.length} row${rows.length === 1 ? "" : "s"}, ${units} unit${units === 1 ? "" : "s"}`;
         return { rows, joined, units, left, count, text: [EXPORT_HEAD, ...rows.map((r) => [csvField(r.sku), r.qty, r.date, r.comment].join(","))].join("\n") + "\n" };
       }
+
+      // Supplier templates (Andrew 12/15: "asks me which template I want to
+      // use and have it default to the supplier tied to the item record").
+      // The rows are the same for every template (orderExportPlan); a template
+      // only decides the file's layout. The default is the template whose
+      // supplier matches the one the order is listed under; any other
+      // supplier defaults to the Sub-Zero / Wolf / Cove layout, as before.
+      // To add a supplier's template: one more entry here.
+      const EXPORT_TEMPLATES = [
+        { id: "szwc", name: "Sub-Zero / Wolf / Cove", kind: "CSV", cols: "SKU, Quantity, RequestedDate, Comments",
+          suppliers: /sub-?zero|wolf|cove/i, build: (plan) => ({ blob: new Blob([plan.text], { type: "text/csv;charset=utf-8" }), ext: "csv" }) },
+        { id: "composition", name: "Composition Brands", kind: "Excel", cols: "Model Number, Quantity, Requested Ship Date, Promo",
+          suppliers: /composition brands/i,
+          // Their Order_Entry_Template.xlsx: Sheet1, one heading row. The date is a real Excel date; Promo is left blank.
+          build: (plan) => ({ blob: xlsxBlob("Sheet1", ["Model Number", "Quantity", "Requested Ship Date", "Promo"],
+            plan.rows.map((r) => [r.sku, r.qty, r.date ? { date: r.date } : "", ""])), ext: "xlsx" }) }
+      ];
+      const templateFor = (supplier) => EXPORT_TEMPLATES.find((t) => t.suppliers.test(String(supplier || ""))) || EXPORT_TEMPLATES[0];
+
+      // A small .xlsx made in the browser: one sheet, inline text, numbers,
+      // and dates as Excel dates shown MM/DD/YYYY. Stored (uncompressed) zip.
+      const CRC_TABLE = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+      const crc32 = (b) => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABLE[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+      function zipStored(files) {
+        const enc = new TextEncoder(); const parts = []; const central = []; let offset = 0;
+        const u16 = (v) => [v & 255, (v >>> 8) & 255], u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+        for (const f of files) {
+          const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+          const head = [...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0)];
+          parts.push(new Uint8Array(head), name, data);
+          central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)]), name);
+          offset += head.length + name.length + data.length;
+        }
+        const cdSize = central.reduce((a, b) => a + b.length, 0);
+        const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(offset), ...u16(0)]);
+        return new Blob([...parts, ...central, end], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      }
+      function xlsxBlob(sheetName, head, rows) {
+        const x = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]).replace(/[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD]/g, "");
+        const col = (i) => String.fromCharCode(65 + i);
+        const serial = (mdy) => { const [m, d, y] = mdy.split("/").map(Number); return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000); };
+        const cell = (v, ref) => v === "" || v == null ? "" : typeof v === "number" ? `<c r="${ref}"><v>${v}</v></c>`
+          : v.date ? `<c r="${ref}" s="1"><v>${serial(v.date)}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+        const sheetRows = [head, ...rows].map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cell(v, col(ci) + (ri + 1))).join("")}</row>`).join("");
+        return zipStored([
+          { name: "[Content_Types].xml", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
+          { name: "_rels/.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+          { name: "xl/workbook.xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${x(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+          { name: "xl/_rels/workbook.xml.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+          { name: "xl/styles.xml", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="mm/dd/yyyy"/></numFmts><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' },
+          { name: "xl/worksheets/sheet1.xml", text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="1" width="22" customWidth="1"/><col min="2" max="2" width="10" customWidth="1"/><col min="3" max="3" width="20" customWidth="1"/><col min="4" max="4" width="12" customWidth="1"/></cols><sheetData>${sheetRows}</sheetData></worksheet>` }
+        ]);
+      }
       const exportFileName = (o) => {
         const clean = (v) => plainWords(v).replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim();
         const sup = clean(String(o.supplier || "").replace(/^\d{3,}\s+/, "")).slice(0, 40).trim();
-        return `${clean(o.invoice) || "order"}${sup && sup !== "Unassigned" ? " " + sup : ""}.csv`;
+        return `${clean(o.invoice) || "order"}${sup && sup !== "Unassigned" ? " " + sup : ""}`;
       };
       function exportButtonHtml(o) {
         const key = String(ORDER_EXPORTS.size); ORDER_EXPORTS.set(key, o);
         const plan = orderExportPlan(o);
         const title = plan.rows.length
-          ? `Download this order as an upload file (SKU, quantity, requested date, comments): ${plan.count}${plan.left ? `. Leaves out ${plan.left}` : ""}. Nothing is marked ordered.`
+          ? `Download this order as a supplier's upload file: ${plan.count}${plan.left ? `. Leaves out ${plan.left}` : ""}. Nothing is marked ordered.`
           : `Nothing left to order here${plan.left ? `: ${plan.left}` : ""}.`;
         return `<button type="button" class="exp-btn${plan.rows.length ? "" : " off"}" data-export="${key}" title="${esc(title)}" aria-label="${esc(`Export ${o.invoice}. ${title}`)}">${EXPORT_ICON}<span>Export</span></button>`;
       }
@@ -445,12 +519,26 @@
         const flash = (cls, words) => { clearTimeout(btn._t); btn.classList.remove("did", "none"); btn.classList.add(cls); if (label) label.textContent = words; btn._t = setTimeout(() => { btn.classList.remove("did", "none"); if (label) label.textContent = "Export"; }, 2600); };
         const forWhom = o.supplier && o.supplier !== "Unassigned" ? ` for ${o.supplier}` : "";
         if (!plan.rows.length) { flash("none", "Nothing"); setStatus(`Nothing to export on ${o.invoice}${forWhom}${plan.left ? `: ${plan.left}` : ""}.`, "error"); return; }
-        const name = exportFileName(o);
-        const url = URL.createObjectURL(new Blob([plan.text], { type: "text/csv;charset=utf-8" }));
-        const a = document.createElement("a"); a.href = url; a.download = name; a.style.display = "none";
-        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
-        flash("did", `${plan.rows.length} row${plan.rows.length === 1 ? "" : "s"}`);
-        setStatus(`${o.invoice}${forWhom}: ${plan.count} downloaded as "${name}".${plan.joined ? " The same model twice on the order is one row." : ""}${plan.left ? ` Left out: ${plan.left}.` : ""} Nothing was marked ordered.`, "ok");
+        // Which template? The one tied to this supplier is picked to start with.
+        const mine = templateFor(o.supplier);
+        $("expTitle").textContent = `Export ${o.invoice}`;
+        $("expSub").textContent = `${o.supplier && o.supplier !== "Unassigned" ? o.supplier.replace(/^\d{3,}\s+/, "") + " · " : ""}${plan.count}. Which template?`;
+        $("expOpts").innerHTML = EXPORT_TEMPLATES.map((t) => `<label class="tpl-opt"><input type="radio" name="expTpl" value="${esc(t.id)}"${t === mine ? " checked" : ""}><span><b>${esc(t.name)}</b>${t.suppliers.test(String(o.supplier || "")) ? `<span class="mine">this supplier's</span>` : ""}</span><span class="cols">${esc(t.cols)} · ${esc(t.kind)}</span></label>`).join("");
+        const ov = $("expOverlay"); ov.classList.add("show");
+        $("expGo").focus();
+        $("expCancel").onclick = () => ov.classList.remove("show");
+        ov.onclick = (ev) => { if (ev.target === ov) ov.classList.remove("show"); };
+        $("expGo").onclick = () => {
+          const t = EXPORT_TEMPLATES.find((x) => x.id === ov.querySelector("input[name=expTpl]:checked")?.value) || mine;
+          ov.classList.remove("show");
+          const { blob, ext } = t.build(plan);
+          const name = `${exportFileName(o)}.${ext}`;
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a"); a.href = url; a.download = name; a.style.display = "none";
+          document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+          flash("did", `${plan.rows.length} row${plan.rows.length === 1 ? "" : "s"}`);
+          setStatus(`${o.invoice}${forWhom}: ${plan.count} downloaded as "${name}" (${t.name} template).${plan.joined ? " The same model twice on the order is one row." : ""}${plan.left ? ` Left out: ${plan.left}.` : ""} Nothing was marked ordered.`, "ok");
+        };
       }
 
       // ---- uploads ----
@@ -850,7 +938,7 @@
       const closePosition = () => { $("posOverlay").classList.remove("show"); document.body.classList.remove("pos-open"); };
       $("posClose").addEventListener("click", closePosition);
       $("posOverlay").addEventListener("click", (ev) => { if (ev.target === $("posOverlay")) closePosition(); });
-      document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { closePosition(); closeShipTo(); $("rejOverlay").classList.remove("show"); } });
+      document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { closePosition(); closeShipTo(); $("rejOverlay").classList.remove("show"); $("expOverlay").classList.remove("show"); } });
       // Every table in the sheet scrolls sideways on its own (phones).
       new MutationObserver(() => {
         $("posBody").querySelectorAll("table").forEach((t) => { if (!t.parentElement.classList.contains("pos-scroll")) { const w = document.createElement("div"); w.className = "pos-scroll"; t.replaceWith(w); w.appendChild(t); } });

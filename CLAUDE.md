@@ -4,7 +4,7 @@ For a Claude session picking up work in this folder. Written 2026-12-10 by the s
 
 ## 1. Who and what
 
-- **Agility** is Wilson AC & Appliance's own web app: the internal tools at dashboards.wilsonappliance.com, the public Express shop at shop.wilsonappliance.com, and the public service forms. One Node/Express server (`server.js`, about 31,000 lines, ES modules), about 120 modules in `lib/`, about 140 static HTML pages in the repo root, Postgres on Render. It talks to Stripe, Podium, Resend, Samsara, Mapbox, Google Maps and Steel Cod, and takes a read-only feed from ePASS.
+- **Agility** is Wilson AC & Appliance's own web app: the internal tools at agility.wilsonappliance.com (dashboards.wilsonappliance.com until 12/2026), the public Express shop at shop.wilsonappliance.com, and the public service forms. One Node/Express server (`server.js`, about 31,000 lines, ES modules), about 120 modules in `lib/`, about 140 static HTML pages in the repo root, Postgres on Render. It talks to Stripe, Podium, Resend, Samsara, Mapbox, Google Maps and Steel Cod, and takes a read-only feed from ePASS.
 - **Andrew Walsh** owns the company and this project. He is not an engineer. He judges a change by the screen, he commits and pushes himself, and Render deploys on push.
 - **Cayden** leads Wilson Guardian (maintenance plans, temperature monitoring) and the site walk tool. His work arrives as a zip with a prompt written for "Andrew's Agility Claude". **Jack** shares the service request queue and Service Journey with Cayden. **Gavin** works on wilsonappliance.com, a separate site that calls Agility's shop (`docs/shop/website-integration.md`). **Will** made the install dispatch board that the Install Route Board follows.
 

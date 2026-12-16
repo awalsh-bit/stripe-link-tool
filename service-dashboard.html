@@ -32,6 +32,20 @@
 
     .big { font-size: 40px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
     .big-label { color: var(--muted); font-size: 13px; font-weight: 600; margin-top: 6px; }
+    /* Department attainment dial (Andrew 12/15), like My Service Commission's */
+    .dial { display: grid; grid-template-columns: minmax(240px, 360px) 1fr; gap: 22px; align-items: center; }
+    .dial .gauge svg { width: 100%; height: auto; display: block; }
+    .dial .gauge text.big { fill: var(--text, #1f2937); }
+    .dial .gauge text.cap { fill: var(--muted, #6b7280); }
+    .dial .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .dial .fact { border: 1.5px solid var(--border); border-radius: 14px; padding: 12px 14px; }
+    .dial .fact b { display: block; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .dial .fact span { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .dial .fact small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .dial-note { font-size: 12.5px; color: var(--muted); margin: 12px 0 0; line-height: 1.45; }
+    html[data-theme="dark"] .dial .gauge text.big { fill: #f1f5f9; } html[data-theme="dark"] .dial .gauge text.cap { fill: #94a3b8; }
+    html[data-theme="dark"] .dial .gauge path.track { stroke: #334155; }
+    @media (max-width: 720px) { .dial { grid-template-columns: 1fr; } .dial .gauge { max-width: 320px; margin: 0 auto; } }
     .tiles { display: grid; grid-template-columns: minmax(150px, 0.8fr) repeat(3, minmax(0, 1fr)); gap: 12px; }
     .tile { border: 1.5px solid var(--border); border-radius: 14px; padding: 14px 16px; }
     .tile.total { background: var(--primary-tint); border-color: transparent; }
@@ -83,6 +97,14 @@
 <body data-shell-label="Service Dashboard" data-shell-icon="service">
   <div class="wrap">
     <div id="internal-shell-header"></div>
+
+    <div class="surface">
+      <div class="head">
+        <h3>Department attainment</h3>
+        <span class="asof" id="attAsOf"></span>
+      </div>
+      <div id="attHost"><div class="empty">Loading…</div></div>
+    </div>
 
     <div class="surface">
       <div class="head">
@@ -141,6 +163,40 @@
     function periodLabel(f, techName) {
       const p = f.month && f.year ? `${MONTHS[Number(f.month) - 1]} ${f.year}` : f.year ? f.year : f.month ? `${MONTHS[Number(f.month) - 1]}, every year` : "Every year";
       return techName ? `${p} · ${techName}` : p;
+    }
+
+    // ---- Department attainment dial: the current fiscal quarter; the filters below don't change it ----
+    const dollars = (n) => n == null ? "—" : "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
+    const pctText = (r) => r == null ? "—" : Math.round(r * 100) + "%";
+    function gaugeSvg(r) {
+      const v = Math.max(0, Math.min(1.3, r == null ? 0 : r));
+      const R = 120, cx = 150, cy = 152, a0 = Math.PI, a1 = Math.PI - (v / 1.3) * Math.PI;
+      const pt = (a, rad = R) => [cx + rad * Math.cos(a), cy - rad * Math.sin(a)];
+      const arc = (from, to, color, cls) => { const [x0, y0] = pt(from), [x1, y1] = pt(to); return `<path class="${cls}" d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" fill="none" stroke="${color}" stroke-width="18" stroke-linecap="round"/>`; };
+      const tick = (val, label) => { const a = Math.PI - (val / 1.3) * Math.PI; const [x0, y0] = pt(a, R - 12), [x1, y1] = pt(a, R + 12), [tx, ty] = pt(a, R + 24); return `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="#9ca3af" stroke-width="2"/><text class="cap" x="${tx.toFixed(1)}" y="${(ty + 3).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700">${label}</text>`; };
+      const color = r == null ? "#9ca3af" : r >= 1 ? "var(--primary)" : r >= 0.6 ? "#f59e0b" : "#dc2626";
+      return `<svg viewBox="-14 -14 328 190" role="img" aria-label="Department attainment to date: ${pctText(r)}">${arc(a0, 0, "#e5e7eb", "track")}${v > 0 ? arc(a0, a1, color, "fill") : ""}${tick(0.6, "60%")}${tick(1, "100%")}<text class="big" x="150" y="140" text-anchor="middle" font-size="38" font-weight="900">${pctText(r)}</text><text class="cap" x="150" y="162" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="1">COLLECTED TO DATE</text></svg>`;
+    }
+    function renderAttainment(a) {
+      $("attAsOf").textContent = a.quarter ? `Q${a.quarter} ${a.year} · ${day(a.quarterStart)} – ${day(a.quarterEnd)} · week ${Math.min(a.completedWeeks + 1, a.quarterWeeks)} of ${a.quarterWeeks}` : "";
+      $("attHost").innerHTML = `<div class="dial">
+          <div class="gauge">${gaugeSvg(a.hasQuota ? a.pct : null)}</div>
+          <div class="facts">
+            <div class="fact"><span>Collected, completed weeks</span><b>${dollars(a.collectedToDate)}</b><small>${a.hasQuota ? `of ${dollars(a.quotaToDate)} quota for ${a.completedWeeks} week${a.completedWeeks === 1 ? "" : "s"}` : "no department quota set"}</small></div>
+            <div class="fact"><span>Collected this quarter</span><b>${dollars(a.collected)}</b><small>${a.hasQuota ? `${pctText(a.pctOfQuarter)} of the ${dollars(a.quarterQuota)} quarter quota` : ""}${a.currentWeek ? `${a.hasQuota ? " · " : ""}${dollars(a.currentWeek)} this week so far` : ""}</small></div>
+            <div class="fact"><span>Billed this quarter</span><b>${dollars(a.billed)}</b><small>collected, plus what is still owed or written off</small></div>
+            <div class="fact"><span>Billed, not yet collected</span><b>${dollars(a.held)}</b><small>${whole(a.heldTickets)} ticket${a.heldTickets === 1 ? "" : "s"}${a.lost ? ` · ${dollars(a.lost)} written off (${whole(a.lostTickets)})` : ""}</small></div>
+          </div>
+        </div>
+        <p class="dial-note">These are attainment dollars, the same measure as the service commission plan: labor plus parts margin on COD tickets, labor on warranty tickets. Every finished service ticket counts, whoever it was written to. A ticket is collected once ePASS shows it paid in full. Quota credits are not included. The dial compares the completed weeks with the department quota for those weeks.${a.paidCheck ? "" : " ePASS has sent no balances yet, so every finished ticket is being counted as collected."}</p>`;
+    }
+    async function loadAttainment() {
+      try {
+        const r = await fetch("/api/service-dashboard/attainment", { credentials: "same-origin" });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || "The department attainment could not be loaded.");
+        renderAttainment(d);
+      } catch (err) { $("attHost").innerHTML = `<div class="error">${esc(err.message)}</div>`; }
     }
 
     function renderOpen(open) {
@@ -237,6 +293,7 @@
 
     $("runBtn").addEventListener("click", () => run(false));
     run(true);
+    loadAttainment(); // on its own, so the rest of the page never waits for it
   })();
   </script>
 </body>

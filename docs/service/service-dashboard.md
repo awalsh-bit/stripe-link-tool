@@ -63,3 +63,44 @@ Nothing here is new data except the trip count. The page reads what the ePASS fe
 
 - Real ePASS data: how many $0 tickets carry labor lines, and whether a trip number is always filled in. Compare the first real numbers with ePASS before relying on them.
 - The full Agility server with these changes, and the live start on Render.
+
+## Department attainment dial (added 12/15)
+
+*Andrew, 12/15: "on the service dashboard, add at the top a true attainment for the department that's the total dollars actually billed and collected for the quarter in a dial just like the my service commission page."*
+
+The first panel on the page. It always shows the **current fiscal quarter**; the filters below do not change it.
+
+- **The dial** is collected attainment for the completed weeks, over the department quota for those weeks. It is the same "to date" reading as the dial on My Service Commission, with the same colours: green at 100% or more, amber from 60%, red below.
+- **Collected, completed weeks:** the dollars behind the dial, and the quota they are compared with.
+- **Collected this quarter:** completed weeks plus this week so far, and its share of the whole quarter's quota.
+- **Billed this quarter:** collected, plus what is still owed, plus what was written off.
+- **Billed, not yet collected:** tickets finished with a balance still open, and anything written off.
+
+### What counts
+
+- **Attainment dollars**, the service commission plan's measure: labor plus parts margin on COD tickets, labor only on manufacturer and WACA warranty tickets. It is not the invoice total, so it will not match the Billed and Collected columns further down the page, which are invoice totals with tax.
+- **Every finished service ticket**, the techs on the plan and the house (office staff, techs with no plan).
+- **Collected** means ePASS shows the ticket paid in full. A ticket half paid counts as not yet collected.
+- **Quota credits are left out.** They are not dollars from tickets. This is why the dial can read lower than the department figure on Repair Service Commissions.
+- The **department quota** is the one set in the quarter plan. If none is set, the techs' weekly quotas are added up. With no quota at all the dial shows a dash.
+
+### Choices Andrew may want different
+
+- "Billed and collected" was read as attainment dollars, because the quota is set in those dollars. Invoice totals against that quota would overstate attainment.
+- The dial reads completed weeks only, like a tech's. The whole-quarter percentage is in the second box.
+- Anyone with the Service Dashboard grant sees it. It shows department totals only: no tech's numbers and no pay.
+
+### Tested
+
+Made-up tickets, local:
+
+- The numbers: a tech's paid ticket, a house ticket, a warranty ticket, a held ticket, a written-off ticket, a ticket in the current week and a quota credit. Collected, held, written off, billed, quota to date and both percentages came out right, with the credit left out.
+- In a browser, all four colour schemes, desktop and phone: the panel is first, the numbers and the quarter label show, no sideways scroll. A failed load shows a plain message and the rest of the page still loads. No quota shows a dash.
+
+Not tested: the full server with the new route, and real data.
+
+### Where the code is
+
+- `lib/service-commissions-postgres.js`: `departmentTrueAttainment(board)`.
+- `server.js`: `GET /api/service-dashboard/attainment`, behind the page's grant.
+- `service-dashboard.html`: `gaugeSvg`, `renderAttainment`, `loadAttainment` (loaded on its own, so the page never waits for it).

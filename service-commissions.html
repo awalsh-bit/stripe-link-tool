@@ -267,6 +267,8 @@
       const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
       const money = (n) => n == null ? "—" : Number(n).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
       const pct = (r) => r == null ? "—" : Math.round(r * 100) + "%";
+      // A tech's quarter attainment drives the commission, to two decimal places (Andrew 12/15).
+      const pct2 = (r) => r == null ? "—" : (r * 100).toFixed(2) + "%";
       const pcls = (r) => r == null ? "" : r >= 1 ? "good" : r >= 0.6 ? "mid" : "bad";
       const day = (iso) => /^\d{4}-\d{2}-\d{2}/.test(iso || "") ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : "—";
       const md = (iso) => /^\d{4}-\d{2}-\d{2}/.test(iso || "") ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : "";
@@ -307,7 +309,7 @@
           <td>${money(t.plan.weeklyQuota)}<span class="mini">Q${q.q}${t.plan.share != null ? ` · ${Math.round(t.plan.share * 1000) / 10}%` : ""}</span></td>
           ${t.weeks.map((w) => `<td class="wk ${w.status === "current" ? "cur" : w.status === "future" ? "fut" : ""}" title="COD labor ${money(w.codLabor)} · parts margin ${money(w.codPartsMargin)} · warranty ${money(w.wtyLabor)}${w.credit ? " · credit " + money(w.credit) : ""} · ${w.tickets} paid tickets${w.held ? ` · HELD ${money(w.held)} (${w.heldList.map((h) => h.invoice).join(", ")})` : ""}${w.lost ? ` · LOST ${money(w.lost)} (${w.lostList.map((h) => h.invoice).join(", ")})` : ""}${w.released ? ` · released ${money(w.released)} from earlier quarters` : ""}">${w.status === "future" ? "" : `<span class="pct ${pcls(w.pct)}">${pct(w.pct)}</span><span class="mini">${money(w.attainment)}</span>${w.held ? `<span class="mini mid">+${money(w.held)} held</span>` : ""}${w.lost ? `<span class="mini bad">${money(w.lost)} lost</span>` : ""}<a class="wk-tix" href="my-service-commissions.html?tech=${encodeURIComponent(t.plan.techCode)}&year=${b.year}&quarter=${q.q}&week=${w.n}#weeks" title="Open this week's tickets for ${esc(t.plan.displayName || t.plan.techCode)}">tickets</a>`}</td>`).join("")}
           <td>${money(s.attainmentToDate)}<span class="mini">of ${money(s.quotaToDate)}</span></td>
-          <td><span class="pct ${pcls(s.pct)}">${pct(s.pct)}</span><div class="bar"><span style="width:${Math.min(100, Math.round((s.pct || 0) * 100))}%;background:${s.pct == null ? "#9ca3af" : s.pct >= 1 ? "var(--primary)" : s.pct >= 0.6 ? "#f59e0b" : "#dc2626"}"></span></div></td>
+          <td><span class="pct ${pcls(s.pct)}">${pct2(s.pct)}</span><div class="bar"><span style="width:${Math.min(100, Math.round((s.pct || 0) * 100))}%;background:${s.pct == null ? "#9ca3af" : s.pct >= 1 ? "var(--primary)" : s.pct >= 0.6 ? "#f59e0b" : "#dc2626"}"></span></div></td>
           <td><b>${s.projectedCommission == null ? "—" : money(s.projectedCommission)}</b>${s.neededPerWeek != null && s.pct != null && s.pct < 1 ? `<span class="mini">needs ${money(s.neededPerWeek)}/wk</span>` : ""}</td>
           <td>${money(s.commissionAt100)}</td></tr>`; }).join("") + houseRow(b, weeks) : `<tr><td colspan="${weeks.length + 6}" class="empty">No plan for Q${q.q} ${b.year} yet — set the department quota and split it in the Quarter plan section below.</td></tr>`;
         $("unplanned").innerHTML = b.unplanned.length ? `Techs with SV tickets this quarter but no plan: ${b.unplanned.map((u) => `<b>${esc(u.techCode)}</b> (${esc(u.techName || "?")}, ${u.tickets} tickets)`).join(", ")}.` : "";

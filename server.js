@@ -568,7 +568,8 @@ import {
 import {
   buildServiceCommissionBoard, listServiceCompPlans, upsertServiceCompPlan, addServiceCompCredit, deleteServiceCompCredit,
   getServiceCompSettings, setServiceCompSetting, fiscalCalendar as serviceFiscalCalendar, fiscalPeriodFor as serviceFiscalPeriodFor,
-  getQuarterPlanEditor, saveQuarterPlan, saveTechSettings as saveServiceCompTechSettings, invoicePaidStatus as epassInvoicePaidStatus
+  getQuarterPlanEditor, saveQuarterPlan, saveTechSettings as saveServiceCompTechSettings, invoicePaidStatus as epassInvoicePaidStatus,
+  departmentTrueAttainment
 } from "./lib/service-commissions-postgres.js";
 import {
   upsertCommissionPost,
@@ -24420,6 +24421,20 @@ app.get("/api/service-dashboard", requirePagePermission("/service-dashboard.html
   } catch (err) {
     console.error("Service dashboard failed:", err?.message || err);
     return res.status(500).json({ error: "The service numbers could not be loaded. Try again in a minute." });
+  }
+});
+// The dial at the top (Andrew 12/15): the department's true attainment for
+// the current fiscal quarter - attainment dollars on tickets ePASS shows
+// paid, techs and house together, against the department quota. Department
+// totals only: no tech's own numbers or pay. The commission board behind it
+// keeps its own short-lived copy, so this adds no load of its own.
+app.get("/api/service-dashboard/attainment", requirePagePermission("/service-dashboard.html"), async (req, res) => {
+  try {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: APP_TIMEZONE });
+    return res.json({ ok: true, ...departmentTrueAttainment(await buildServiceCommissionBoard({ today })) });
+  } catch (err) {
+    console.error("Service dashboard attainment failed:", err?.message || err);
+    return res.status(500).json({ error: "The department attainment could not be loaded. Try again in a minute." });
   }
 });
 app.get("/api/service-dashboard/tickets", requirePagePermission("/service-dashboard.html"), async (req, res) => {

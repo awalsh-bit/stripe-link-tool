@@ -790,7 +790,9 @@ The export can't replace the tax backfill (`-TaxBackfill`), because its service 
 
 A fourth bundle, `epass-service-catalogue` (own outbox), carries every
 finished SV/WTY ticket in a date slice — `catalogue-history` (header +
-`SvcComplaintDesc` + `SvcPerformedDesc` + unit + payer + totals),
+`SvcComplaintDesc` + `SvcPerformedDesc` + unit + payer + totals; since 12/16
+also `TimeCreated`, the time of day the ticket was written, which the Service
+Dashboard's turn time uses: `docs/service/service-dashboard.md`),
 `catalogue-parts` (`InvoiceItem` with `SellingPrice` / `UnitCost`),
 `catalogue-labor` (`InvoiceLabor` + `LaborRate.Description`) — and, on the
 last slice, `labor-rates` (`SELECT lr.* FROM LaborRate`, the flat-rate book

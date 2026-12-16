@@ -45,6 +45,9 @@
 #   catalogue-history    (fourth bundle, epass-service-catalogue) every finished SV/WTY ticket in a date
 #                        slice: header + complaint + work performed + unit - the customer history and
 #                        Model Insight behind the tech field tool, the board and the office queues
+#                        (12/16: + TimeCreated, the time of day the ticket was written, for the
+#                        Service Dashboard's turn time - a ticket written in the last hour of
+#                        operation starts its clock the next business day)
 #   catalogue-parts / catalogue-labor   those tickets' part lines (price, cost) and labor lines (+ LaborRate description)
 #   tax-invoices         (fifth bundle, epass-tax) every posted invoice, any type, in a DatePosted slice:
 #                        sold-to / bill-to city-state-zip, tax codes, percentages, exempt flags, the five
@@ -1279,7 +1282,7 @@ ORDER BY c.Code
     }
     try {
       $cat.datasets["catalogue-history"] = Export-Query $conn @"
-SELECT i.Code, i.InvTypeCode, i.Status, i.JobStatusCode, i.DateCreated, i.DateFinished, i.InvFinishDate, i.Salesperson1Code, i.SoldToCode, i.BillToCode,
+SELECT i.Code, i.InvTypeCode, i.Status, i.JobStatusCode, i.DateCreated, i.TimeCreated, i.DateFinished, i.InvFinishDate, i.Salesperson1Code, i.SoldToCode, i.BillToCode,
        i.SoldToLastName, i.SoldToFirstName, i.SoldToAddress1, i.SoldToZipCode, i.SoldToPhone1,
        i.SvcBrandCode, i.SvcModel, i.SvcSerial, i.SvcProductCode, i.SvcComplaintDesc, i.SvcPerformedDesc, i.SvcRepairCode, i.PaymentTypeCode,
        i.SerialTotal, i.ItemTotal, i.LaborTotal, i.MiscTotal, i.WtyTotal, i.Tax1Total, i.Tax2Total, i.Tax3Total, i.DispatchUnits

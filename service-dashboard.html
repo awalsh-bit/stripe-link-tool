@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="internal-shell.css" />
   <style>
     /* Service Dashboard (Andrew 12/10): open service orders by type; finished orders by type with billed,
+       (12/15: median ticket age on the open orders, median turn time on the finished ones; 12/16: counted
+       from the first business day the ticket is on the clock, canceled tickets left out)
        collected and $0 tickets that still had a call run; the same by technician, each row opening that
        tech's calls. Technician / month / year filters apply on Run. Reads /api/service-dashboard and
        /api/service-dashboard/tickets. See docs/service/service-dashboard.md.
@@ -52,6 +54,8 @@
     .tile .n { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
     .tile .p { font-size: 15px; font-weight: 700; color: var(--muted); margin-left: 6px; }
     .tile .t { font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+    .tile .age { font-size: 13px; font-weight: 600; color: var(--muted); margin-top: 10px; }
+    .tile .age b { color: var(--text); font-weight: 800; font-variant-numeric: tabular-nums; }
     .meter { height: 6px; border-radius: 999px; background: var(--bar-bg, #eef2f7); margin-top: 10px; overflow: hidden; }
     .meter span { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
     @media (max-width: 900px) { .tiles { grid-template-columns: 1fr 1fr; } .tile.total { grid-column: 1 / -1; } body { padding: 14px; } }
@@ -81,7 +85,7 @@
     @media (max-width: 520px) {
       .surface { padding: 16px; }
       table { font-size: 13px; }
-      th, td { padding-left: 6px; padding-right: 6px; }
+      th, td { padding-left: 4px; padding-right: 4px; }
       th, th.num { white-space: normal; font-size: 10px; letter-spacing: 0; vertical-align: bottom; max-width: 64px; }
       td { font-size: 12.5px; }
       .surface { padding: 14px 12px; }
@@ -90,6 +94,7 @@
       tr.calls td:first-child, tr.calls th:first-child { padding-left: 8px; }
       .hide-sm { display: none; }
     }
+    @media (max-width: 380px) { th, td { padding-left: 3px; padding-right: 3px; } tr.calls th, tr.calls td { padding-left: 4px; padding-right: 4px; } }
     .empty { text-align: center; color: var(--muted); padding: 26px 10px; font-size: 14px; }
     .error { padding: 10px 14px; border-radius: 10px; font-size: 13.5px; background: #fee2e2; color: #991b1b; }
   </style>
@@ -146,6 +151,12 @@
     const narrow = window.matchMedia("(max-width: 520px)");
     const money = (n) => { if (n == null) return "—"; const d = narrow.matches ? 0 : 2; return "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }); };
     const whole = (n) => Number(n || 0).toLocaleString("en-US");
+    const clock = (t) => { const m = /^(\d{2}):(\d{2})$/.exec(t || ""); if (!m) return ""; const h = Number(m[1]); return `${h % 12 || 12}:${m[2]} ${h < 12 ? "AM" : "PM"}`; };
+    // What sits behind a call's turn time, on hover.
+    const turnTitle = (c) => c.canceled ? "Canceled" : c.created ? `Created ${day(c.created)}${c.createdTime ? " " + clock(c.createdTime) : ""}${c.clockStart && c.clockStart !== c.created ? `, counted from ${day(c.clockStart)}` : ""}` : "";
+    const days = (n) => n == null ? "—" : `${Number(n).toLocaleString("en-US", { maximumFractionDigits: 1 })} day${Number(n) === 1 ? "" : "s"}`;
+    // In a table on a phone, "6.5 d", so the column fits.
+    const daysCell = (n) => n != null && narrow.matches ? `${Number(n).toLocaleString("en-US", { maximumFractionDigits: 1 })} d` : days(n);
     const day = (iso) => /^\d{4}-\d{2}-\d{2}/.test(iso || "") ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : "—";
     const LABEL = { "COD": "COD", "Manufacturer Warranty": "Manufacturer warranty", "WACA Warranty": "WACA warranty" };
     const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -203,11 +214,12 @@
       $("openAsOf").textContent = asOf(open.asOf);
       if (!open.available) { $("openHost").innerHTML = `<div class="empty">No open service orders from ePASS yet.</div>`; return; }
       $("openHost").innerHTML = `<div class="tiles">
-        <div class="tile total"><div class="big">${whole(open.total)}</div><div class="big-label">Open</div></div>
+        <div class="tile total"><div class="big">${whole(open.total)}</div><div class="big-label">Open</div><div class="age">Median age <b>${days(open.medianAge)}</b></div></div>
         ${open.types.map((t) => `<div class="tile">
           <div><span class="n">${whole(t.count)}</span><span class="p">${t.pct}%</span></div>
           <div class="t">${esc(LABEL[t.type] || t.type)}</div>
           <div class="meter" aria-hidden="true"><span style="width:${Math.min(100, t.pct)}%"></span></div>
+          <div class="age">Median age <b>${days(t.medianAge)}</b></div>
         </div>`).join("")}
       </div>`;
     }
@@ -223,9 +235,9 @@
     function renderFinished(fin) {
       if (!fin.total) { $("finHost").innerHTML = `<div class="empty">No finished service orders.</div>`; return; }
       $("finHost").innerHTML = `<div class="scroll"><table>
-        <thead><tr><th>Type</th><th class="num">Orders</th><th class="num">$0 with a trip</th><th class="num">Billed</th><th class="num">Collected</th></tr></thead>
-        <tbody>${fin.types.map((t) => `<tr><td>${esc(LABEL[t.type] || t.type)}</td><td class="num">${whole(t.count)}</td><td class="num">${whole(t.zeroRun)}</td><td class="num">${money(t.billed)}</td><td class="num">${money(t.collected)}</td></tr>`).join("")}</tbody>
-        <tfoot><tr><td>Total</td><td class="num">${whole(fin.total)}</td><td class="num">${whole(fin.zeroRun)}</td><td class="num">${money(fin.billed)}</td><td class="num">${money(fin.collected)}</td></tr></tfoot>
+        <thead><tr><th>Type</th><th class="num">Orders</th><th class="num">$0 with a trip</th><th class="num">Billed</th><th class="num">Collected</th><th class="num">Median turn time</th></tr></thead>
+        <tbody>${fin.types.map((t) => `<tr><td>${esc(LABEL[t.type] || t.type)}</td><td class="num">${whole(t.count)}</td><td class="num">${whole(t.zeroRun)}</td><td class="num">${money(t.billed)}</td><td class="num">${money(t.collected)}</td><td class="num">${daysCell(t.turnMedian)}</td></tr>`).join("")}</tbody>
+        <tfoot><tr><td>Total</td><td class="num">${whole(fin.total)}</td><td class="num">${whole(fin.zeroRun)}</td><td class="num">${money(fin.billed)}</td><td class="num">${money(fin.collected)}</td><td class="num">${daysCell(fin.turnMedian)}</td></tr></tfoot>
       </table></div>`;
     }
 
@@ -234,19 +246,19 @@
       if (calls.error) return `<div class="error" style="margin:10px">${esc(calls.error)}</div>`;
       if (!calls.length) return `<div class="empty" style="padding:12px">No calls.</div>`;
       return `<div class="scroll"><table>
-        <thead><tr><th>Ticket</th><th>Finished</th><th class="hide-sm">Customer</th><th class="hide-sm">Type</th><th class="num">Trips</th><th class="num">Billed</th><th class="num">Collected</th></tr></thead>
-        <tbody>${calls.map((c) => `<tr><td>${esc(c.invoice)}${c.zero ? `<span class="zero">$0</span>` : ""}</td><td>${day(c.finishDate)}</td><td class="hide-sm">${esc(c.customer)}</td><td class="hide-sm">${esc(LABEL[c.type] || c.type)}</td><td class="num">${c.trips == null ? (c.ran ? "yes" : "—") : whole(c.trips)}</td><td class="num">${money(c.billed)}</td><td class="num">${money(c.collected)}</td></tr>`).join("")}</tbody>
+        <thead><tr><th>Ticket</th><th>Finished</th><th class="hide-sm">Customer</th><th class="hide-sm">Type</th><th class="num">Trips</th><th class="num">Billed</th><th class="num">Collected</th><th class="num hide-sm">Turn time</th></tr></thead>
+        <tbody>${calls.map((c) => `<tr><td>${esc(c.invoice)}${c.zero ? `<span class="zero">$0</span>` : ""}</td><td>${day(c.finishDate)}</td><td class="hide-sm">${esc(c.customer)}</td><td class="hide-sm">${esc(LABEL[c.type] || c.type)}</td><td class="num">${c.trips == null ? (c.ran ? "yes" : "—") : whole(c.trips)}</td><td class="num">${money(c.billed)}</td><td class="num">${money(c.collected)}</td><td class="num hide-sm" title="${esc(turnTitle(c))}">${days(c.turnDays)}</td></tr>`).join("")}</tbody>
       </table></div>`;
     }
 
     function renderTechs(fin) {
       if (!fin.techs.length) { $("techHost").innerHTML = `<div class="empty">No finished service orders.</div>`; return; }
       $("techHost").innerHTML = `<div class="scroll"><table>
-        <thead><tr><th>Technician</th><th class="num">Orders</th><th class="num">$0 with a trip</th><th class="num">Billed</th><th class="num">Collected</th></tr></thead>
+        <thead><tr><th>Technician</th><th class="num">Orders</th><th class="num">$0 with a trip</th><th class="num">Billed</th><th class="num">Collected</th><th class="num">Median turn time</th></tr></thead>
         <tbody>${fin.techs.map((t) => {
           const isOpen = openTechs.has(t.tech);
-          return `<tr class="tech${isOpen ? " open" : ""}" data-tech="${esc(t.tech)}" tabindex="0" role="button" aria-expanded="${isOpen}"><td><span class="caret">›</span>${esc(t.name)}</td><td class="num">${whole(t.count)}</td><td class="num">${whole(t.zeroRun)}</td><td class="num">${money(t.billed)}</td><td class="num">${money(t.collected)}</td></tr>`
-            + (isOpen ? `<tr class="calls"><td colspan="5">${callsHtml(openTechs.get(t.tech))}</td></tr>` : "");
+          return `<tr class="tech${isOpen ? " open" : ""}" data-tech="${esc(t.tech)}" tabindex="0" role="button" aria-expanded="${isOpen}"><td><span class="caret">›</span>${esc(t.name)}</td><td class="num">${whole(t.count)}</td><td class="num">${whole(t.zeroRun)}</td><td class="num">${money(t.billed)}</td><td class="num">${money(t.collected)}</td><td class="num">${daysCell(t.turnMedian)}</td></tr>`
+            + (isOpen ? `<tr class="calls"><td colspan="6">${callsHtml(openTechs.get(t.tech))}</td></tr>` : "");
         }).join("")}</tbody>
       </table></div>`;
       $("techHost").querySelectorAll("tr.tech").forEach((row) => {

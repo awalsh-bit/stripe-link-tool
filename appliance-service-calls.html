@@ -129,10 +129,14 @@
       height: 16px;
     }
 
+    /* 12/15: the table fits the window. It had a 1350px floor, so on a
+       narrower window the Stripe Refs column (SetupIntent Copy) sat past the
+       right edge, and the sideways scrollbar was at the bottom of the list.
+       Below 1000px it still scrolls sideways inside .table-wrap. */
     table {
       width: 100%;
       border-collapse: collapse;
-      min-width: 1350px;
+      min-width: 1000px;
     }
 
     th, td {
@@ -238,6 +242,8 @@
     .stripe-block {
       line-height: 1.5;
     }
+    /* A long email can break anywhere rather than widen the table (12/15). */
+    .cust-email { overflow-wrap: anywhere; }
 
     .request-unit {
       margin-bottom: 10px;
@@ -356,6 +362,7 @@
 
 .copy-ref-value {
   display: inline-block;
+  overflow-wrap: anywhere; /* a long SetupIntent id wraps instead of widening the column */
   background: #f3f4f6;
   border-radius: 8px;
   padding: 6px 8px;
@@ -1044,7 +1051,7 @@ function attachPrefillActions() {
           <td>
             <div class="customer-block">
               <div class="strong">${escapeHtml(row.customerName || "-")}${row.requestType === "hvac" ? ` <span class="badge badge-hvac" title="Submitted on the HVAC Service Request form">HVAC</span>` : ""}${row.requestType === "hvac-quote" ? ` <span class="badge badge-quote" title="Submitted on the HVAC Quote Request form — a replacement quote lead, not a service call">HVAC QUOTE</span>` : ""}</div>
-              <div>${escapeHtml(row.customerEmail || "-")}</div>
+              <div class="cust-email">${escapeHtml(row.customerEmail || "-")}</div>
               <div>${escapeHtml(row.customerPhone || "-")}</div>
               ${String(row.customerPhone || "").replace(/\D/g, "").length >= 10 ? `<button type="button" class="podium-convo-btn" data-podium-phone="${escapeHtml(row.customerPhone)}" title="Open this customer's Podium thread (opens the Podium app on a phone)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> Transition to Podium Conversation</button>` : ""}
             </div>

@@ -62,6 +62,28 @@
     table.wk td { padding: 7px 8px; border-bottom: 1px solid #eef1f6; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     table.wk tr.current td { background: rgba(var(--primary-rgb), 0.06); }
     table.wk tr.future td { color: #9ca3af; }
+    /* A week opens to its tickets (Andrew 12/15) */
+    .wk-open { appearance: none; border: 1px solid var(--border); background: #fff; color: #475569; width: 24px; height: 24px; border-radius: 7px; font-size: 12px; line-height: 1; cursor: pointer; margin-right: 8px; padding: 0; vertical-align: middle; }
+    .wk-open[aria-expanded="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .wk-open:disabled { opacity: 0.35; cursor: default; }
+    table.wk tr.tix > td { padding: 4px 8px 14px 40px; background: #fafbfd; white-space: normal; text-align: left; }
+    table.tk { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    table.tk th { text-align: right; font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    table.tk th.l, table.tk td.l { text-align: left; }
+    table.tk td { padding: 6px 8px; border-bottom: 1px solid #eef1f6; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; background: transparent; }
+    table.tk td.cust { white-space: normal; min-width: 130px; }
+    table.tk td.neg { color: #b91c1c; font-weight: 700; }
+    table.tk tr.off td { color: #94a3b8; }
+    table.tk tr.sum td { font-weight: 800; border-top: 2px solid var(--border); border-bottom: 0; }
+    .tk-tag { display: inline-block; margin-left: 6px; font-size: 10.5px; font-weight: 800; border-radius: 999px; padding: 1px 7px; vertical-align: 1px; }
+    .tk-tag.held { background: #fef3c7; color: #92400e; } .tk-tag.lost { background: #fee2e2; color: #991b1b; } .tk-tag.rel { background: #e0f2fe; color: #075985; } .tk-tag.wty { background: #eef2ff; color: #3730a3; }
+    .tk-note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+    html[data-theme="dark"] .wk-open { background: #1e293b; border-color: #334155; color: #cbd5e1; }
+    html[data-theme="dark"] table.wk tr.tix > td { background: #0f172a; }
+    html[data-theme="dark"] table.tk td { border-bottom-color: #1e293b; color: #e2e8f0; }
+    html[data-theme="dark"] table.tk tr.off td { color: #64748b; }
+    html[data-theme="dark"] table.tk td.neg { color: #fca5a5; }
+    html[data-theme="dark"] .tk-tag.held { background: #422006; color: #fcd34d; } html[data-theme="dark"] .tk-tag.lost { background: #450a0a; color: #fca5a5; } html[data-theme="dark"] .tk-tag.rel { background: #082f49; color: #7dd3fc; } html[data-theme="dark"] .tk-tag.wty { background: #1e1b4b; color: #c7d2fe; }
     .pct { font-weight: 800; }
     .pct.good { color: var(--primary); } .pct.mid { color: #b45309; } .pct.bad { color: #b91c1c; }
     .note { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
@@ -82,8 +104,8 @@
     </section>
 
     <section class="surface">
-      <h2 style="font-size:16px;">Week by week</h2>
-      <p class="sub">Each bar is a fiscal week's attainment — COD labor + COD parts margin + warranty labor (+ any quota credit). The dashed line is your weekly quota.</p>
+      <h2 style="font-size:16px;" id="weeks">Week by week</h2>
+      <p class="sub">Each bar is a fiscal week's attainment — COD labor + COD parts margin + warranty labor (+ any quota credit). The dashed line is your weekly quota. Open a week with ▸ to see its tickets.</p>
       <div class="barwrap"><div class="bars" id="bars"></div><div class="xlab" id="xlab"></div></div>
       <div class="legend"><span><i style="background:var(--primary)"></i>At or over quota</span><span><i style="background:#f59e0b"></i>Under quota</span><span><i style="background:#dc2626"></i>Under half</span><span><i style="background:repeating-linear-gradient(135deg,var(--primary) 0 4px,rgba(0,0,0,0.15) 4px 8px)"></i>This week (in progress)</span><span><i style="background:#e5e7eb"></i>Coming up</span></div>
       <div style="overflow-x:auto;"><table class="wk"><thead><tr><th class="l">Week</th><th>COD labor</th><th>COD parts margin</th><th>Warranty labor</th><th>Credit</th><th>Held / lost</th><th>Attainment</th><th>Quota</th><th>%</th></tr></thead><tbody id="wkBody"></tbody></table></div>
@@ -158,10 +180,30 @@
         $("bars").innerHTML = t.weeks.map((w) => { const h = Math.max(0, Math.min(100, (w.attainment / max) * 100)); const cls = w.status === "future" ? "future" : w.status === "current" ? "current" : w.pct == null ? "" : w.pct >= 1 ? "" : w.pct >= 0.5 ? "under" : "low"; return `<div class="bar ${cls}" title="Week ${w.n} (${day(w.start)} – ${day(w.end)}): ${money(w.attainment)} · ${pct(w.pct)}"><div class="fill" style="height:${w.status === "future" ? 2 : h}%"><span class="v">${w.status === "future" ? "" : money(w.attainment)}</span></div></div>`; }).join("");
         const qline = document.createElement("div"); qline.className = "quota-line"; qline.style.bottom = `${Math.min(100, (p.weeklyQuota / max) * 100)}%`; qline.title = `Weekly quota ${money(p.weeklyQuota)}`; $("bars").appendChild(qline);
         $("xlab").innerHTML = t.weeks.map((w) => `<span><b>W${w.n}</b>${md(w.start)}</span>`).join("");
-        $("wkBody").innerHTML = t.weeks.map((w) => `<tr class="${w.status}"><td class="l"><b>Week ${w.n}</b> <span style="color:var(--muted);font-size:12px;">${day(w.start)} – ${day(w.end)}${w.status === "current" ? " · in progress" : ""}</span>${w.credits.length ? `<div style="font-size:11.5px;color:var(--muted);">${w.credits.map((c) => `credit ${money(c.amount)}${c.note ? " — " + esc(c.note) : ""}`).join("; ")}</div>` : ""}</td>
+        // A week opens to every ticket that moves it (Andrew 12/15).
+        const cents = (n) => n == null ? "—" : Number(n).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const pct2 = (r) => r == null ? "—" : (r * 100).toFixed(2) + "%";
+        const tag = (x) => x.status === "held" ? `<span class="tk-tag held" title="Balance still open in ePASS. It counts once it is paid.">held</span>` : x.status === "lost" ? `<span class="tk-tag lost" title="Balance written off${x.lostType ? " (" + esc(x.lostType) + ")" : ""}. It never counts.">lost</span>` : x.status === "released" ? `<span class="tk-tag rel" title="Finished ${day(x.finishDate)}, paid ${day(x.paidOn)} after that quarter's check. It counts in the week it was paid.">paid late</span>` : "";
+        const ticketsHtml = (w) => {
+          const list = w.ticketList || [], counted = list.filter((x) => x.status === "counted" || x.status === "released");
+          const sum = (k) => counted.reduce((a, x) => a + (Number(x[k]) || 0), 0);
+          const terms = w.impactTerms || {};
+          if (!list.length && !w.credits.length) return `<p class="tk-note">No tickets moved this week.</p>`;
+          return `<div style="overflow-x:auto;"><table class="tk"><thead><tr><th class="l">Ticket</th><th class="l">Customer</th><th class="l">Model</th><th class="l">Serial</th><th>Labor billed</th><th>Parts margin</th><th>Collected</th><th title="This ticket's labor plus parts margin, as a share of your quota for the quarter">Attainment impact</th><th title="Attainment impact × on-target earnings for the quarter">Compensation</th></tr></thead><tbody>
+            ${list.map((x) => { const off = x.status === "held" || x.status === "lost"; return `<tr class="${off ? "off" : ""}"><td class="l"><b>${esc(x.invoice)}</b>${x.serviceType && x.serviceType !== "COD" ? `<span class="tk-tag wty" title="${esc(x.serviceType)}: labor only">warranty</span>` : ""}${tag(x)}</td><td class="l cust">${esc(x.customer || "—")}</td><td class="l">${esc(x.model || "—")}</td><td class="l">${esc(x.serial || "—")}</td>
+              <td class="${x.labor < 0 ? "neg" : ""}">${cents(x.labor)}</td><td class="${x.partsMargin < 0 ? "neg" : ""}">${x.serviceType === "COD" ? cents(x.partsMargin) : "—"}</td><td>${x.collectedPct == null ? "—" : Math.round(x.collectedPct * 100) + "%"}</td>
+              <td class="${x.impactPct < 0 ? "neg" : ""}">${off ? "—" : pct2(x.impactPct)}</td><td class="${x.compensation < 0 ? "neg" : ""}">${off ? "—" : cents(x.compensation)}</td></tr>`; }).join("")}
+            ${w.credits.map((c) => { const ip = terms.quarterQuota > 0 ? c.amount / terms.quarterQuota : 0; return `<tr><td class="l"><b>Quota credit</b></td><td class="l cust" colspan="3">${esc(c.note || "")}</td><td>—</td><td>—</td><td>—</td><td>${pct2(ip)}</td><td>${cents(ip * (terms.quarterOte || 0))}</td></tr>`; }).join("")}
+            <tr class="sum"><td class="l" colspan="4">Week ${w.n} counted</td><td>${cents(sum("labor"))}</td><td>${cents(sum("partsMargin"))}</td><td></td><td>${pct2(sum("impactPct") + (terms.quarterQuota > 0 ? w.credit / terms.quarterQuota : 0))}</td><td>${cents(sum("compensation") + (terms.quarterQuota > 0 ? w.credit / terms.quarterQuota * (terms.quarterOte || 0) : 0))}</td></tr>
+          </tbody></table></div>
+          <p class="tk-note">Attainment impact is the ticket's labor plus parts margin over the quarter's quota of ${money(terms.quarterQuota)}. Compensation is that share of the quarter's on-target earnings, ${money(terms.quarterOte)}. The quarter's check is the total of these less the base already paid, never below $0. A credit or billing correction shows as a minus. Collected is how much of the ticket's total has been paid.</p>`;
+        };
+        const openWeeks = window._openWeeks || (window._openWeeks = new Set((new URLSearchParams(location.search).get("week") || "").split(",").filter(Boolean).map(Number)));
+        $("wkBody").innerHTML = t.weeks.map((w) => `<tr class="${w.status}"><td class="l"><button type="button" class="wk-open" data-week="${w.n}" aria-expanded="${openWeeks.has(w.n)}" aria-label="Show the tickets in week ${w.n}"${w.status === "future" ? " disabled" : ""}>${openWeeks.has(w.n) ? "▾" : "▸"}</button><b>Week ${w.n}</b> <span style="color:var(--muted);font-size:12px;">${day(w.start)} – ${day(w.end)}${w.status === "current" ? " · in progress" : ""}</span>${w.credits.length ? `<div style="font-size:11.5px;color:var(--muted);">${w.credits.map((c) => `credit ${money(c.amount)}${c.note ? " — " + esc(c.note) : ""}`).join("; ")}</div>` : ""}</td>
           <td>${w.status === "future" ? "" : money(w.codLabor)}</td><td>${w.status === "future" ? "" : money(w.codPartsMargin)}</td><td>${w.status === "future" ? "" : money(w.wtyLabor)}</td><td>${w.credit ? money(w.credit) : ""}</td>
           <td style="font-size:12px;">${w.held ? `<span style="color:#b45309;font-weight:700;" title="${esc(w.heldList.map((h) => `${h.invoice} ${money(h.value)} (balance ${money(h.balance)})`).join(", "))}">${money(w.held)} held</span>` : ""}${w.held && w.lost ? "<br>" : ""}${w.lost ? `<span style="color:#b91c1c;font-weight:700;" title="${esc(w.lostList.map((h) => `${h.invoice} ${money(h.value)}`).join(", "))}">${money(w.lost)} lost</span>` : ""}${w.released ? `<br><span style="color:var(--muted);" title="${esc(w.releasedList.map((h) => `${h.invoice} paid ${day(h.paidOn)}`).join(", "))}">incl. ${money(w.released)} released</span>` : ""}</td>
-          <td><b>${w.status === "future" ? "" : money(w.attainment)}</b></td><td>${money(w.quota)}</td><td class="pct ${w.status === "future" ? "" : pcls(w.pct)}">${w.status === "future" ? "" : pct(w.pct)}</td></tr>`).join("");
+          <td><b>${w.status === "future" ? "" : money(w.attainment)}</b></td><td>${money(w.quota)}</td><td class="pct ${w.status === "future" ? "" : pcls(w.pct)}">${w.status === "future" ? "" : pct(w.pct)}</td></tr>${openWeeks.has(w.n) && w.status !== "future" ? `<tr class="tix"><td colspan="9">${ticketsHtml(w)}</td></tr>` : ""}`).join("");
+        $("wkBody").querySelectorAll(".wk-open").forEach((b) => b.addEventListener("click", () => { const n = Number(b.dataset.week); if (openWeeks.has(n)) openWeeks.delete(n); else openWeeks.add(n); render(d); }));
         $("note").textContent = `Numbers come from finished SV tickets in the Sales Order Detail feed${d.dataThrough ? ` (data through ${day(d.dataThrough)})` : ""}. COD tickets count labor plus parts margin; manufacturer and WACA warranty tickets count labor only. A ticket counts once ePASS shows its balance paid — until then it's held (shown in amber) and counts the week it was finished once paid, or the week it was paid if that's after the quarter's check went out. A balance written off is lost and doesn't count. Only completed weeks count toward the attainment %; the current week shows separately until it closes.`;
       }
       load();

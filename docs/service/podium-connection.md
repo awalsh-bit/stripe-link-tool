@@ -16,6 +16,18 @@ Two things made it hard to see:
 - **Text Automations showed an empty list and no reason.** The refusal only went to the server log (`Automation template list failed`).
 - **Every automated text looks its template up first.** With the list refused, no switched-on automation could send. When this began is not known from the code; the log will show the first refusal.
 
+## The second cause: how the list was asked for
+
+Andrew, 12/20, after pushing the change below, ticking Read users and Read phones and reconnecting: "I reconnected and Agility is getting 400 no answer". The page read *Podium did not answer (400)*.
+
+A 400 is Podium answering and turning the request down, so the permission was no longer the problem. Agility had always asked for the list with `?limit=100`. Podium's docs give this list two parameters, `types` and `locationUid`, and no `limit`.
+
+- **Agility now asks in the plain form**, with nothing added. If Podium turns that down it asks again naming the location, and last in the old form. Only a turned-down request moves on to the next form; a refusal or an outage is reported as it is. The form that worked is remembered.
+- **A template's words are read from wherever Podium puts them**: `text` as before, or item by item (`templateItems`), which is how Podium's docs describe a template.
+- **A turned-down request is no longer called "did not answer".** The page says *Podium turned down Agility's request for templates (400). This needs a fix in Agility.* and adds what Podium wrote back, so the cause can be read off the screen.
+
+Whether the first empty list was the permission or this cannot be told from the code. Both are fixed.
+
 ## What changed
 
 **Agility now asks Podium for:**
@@ -73,13 +85,19 @@ Against a made-up stand-in for Podium and a local Postgres. No real call, number
 
 The two changed routes were run as they are written in `server.js`, on a stand-in server.
 
+The second change, the same way:
+
+- **Asking for templates** (20 checks): a Podium that turns down `?limit=100` gave the old code a 400 and gives the new code its templates in one request; one that insists on the location is asked a second time and the working form remembered; one that accepts either gives exactly the list the old code reads; all forms turned down reports the first refusal with Podium's words; a refusal or an outage is one request, reported as it is; words kept item by item; a second page; the ten-minute keep.
+- The earlier 26 code checks and the browser checks (64 now) were run again on the new code.
+
 ## Not tested
 
+- **Why real Podium answered 400.** That it is the `limit` parameter is read from Podium's docs, not confirmed. If the list is still empty after this push, the page now shows what Podium wrote back.
 - **Real Podium.** It cannot be reached from where this was built. In particular, whether Podium knows the permission by the name `read_call_content` is read off the portal's label, not confirmed. If the connect page ever refuses over a name, set `PODIUM_SCOPES` in Render to the list without it.
 - The full server.
 
 ## Where the code is
 
-- `lib/podium.js`: `DEFAULT_PODIUM_SCOPES`, `PODIUM_SCOPES`, `podiumProblem`, `fieldNames`, `CALL_PARTS`, `podiumCallCheck`.
+- `lib/podium.js`: `DEFAULT_PODIUM_SCOPES`, `PODIUM_SCOPES`, `podiumProblem`, `podiumSaid`, `listMessageTemplates` (`templateForms`, `templateText`), `fieldNames`, `CALL_PARTS`, `podiumCallCheck`.
 - `server.js`: `GET /api/podium/automations` returns `templateProblem`; `GET /api/podium/call-check` is new. Both executives only.
 - `message-automations.html`: `#taProblem`, `#taReconnect`.

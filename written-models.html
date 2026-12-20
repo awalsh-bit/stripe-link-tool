@@ -387,6 +387,29 @@
       const isReturn = (l) => (l.qty || 0) < 0;
       const isUnpaidCod = (l) => !!l.deposit && (l.deposit.pct || 0) <= 0 && String(l.deposit.terms || "").toUpperCase() === "COD";
 
+      // ---- one row per unit (Andrew 12/18: "quantity kills me - can you please
+      // break multiples into individual lines?") ----
+      // A line of 3 becomes three rows of 1, each with its own buttons. A row's
+      // id is "<line id>~<unit>"; the line's own id stays in lineId and its
+      // quantity in lineQty. A unit shows its own mark if it has one, otherwise
+      // the line's: a line marked before 12/18, or one sent back to the
+      // salesperson, which is always the whole line. On a line from the ePASS
+      // feed the units past `needed` are already in the building for this
+      // order (onHandForOrder): they say so and are never exported.
+      function unitLines(l) {
+        const n = Math.abs(Number(l.qty) || 0);
+        if (!Number.isInteger(n) || n < 2) return [l];
+        const toBuy = Number.isFinite(l.needed) && l.needed > 0 ? Math.min(n, l.needed) : n;
+        const { unitMarks, ...rest } = l;
+        return Array.from({ length: n }, (_, i) => {
+          const u = i + 1;
+          return { ...rest, id: `${l.id}~${u}`, lineId: l.id, unit: u, of: n, lineQty: l.qty, qty: l.qty < 0 ? -1 : 1,
+            needed: Number.isFinite(l.needed) ? (l.qty > 0 && u <= toBuy ? 1 : 0) : l.needed, onHandForOrder: u > toBuy,
+            handled: (unitMarks && unitMarks[u]) || l.handled || null, lineHandled: l.handled || null };
+        });
+      }
+      const splitUnits = (board) => ({ ...board, suppliers: (board.suppliers || []).map((g) => ({ ...g, models: (g.models || []).map((m) => ({ ...m, lines: (m.lines || []).flatMap(unitLines) })) })) });
+
       // ---- one sales order as a supplier order-upload file (Andrew 12/8) ----
       // The layout is Sub-Zero / Wolf / Cove's order upload template, which is
       // plain enough for most suppliers: SKU, Quantity, RequestedDate, Comments.
@@ -427,14 +450,16 @@
           if (hk === "ordered") { out.ordered++; continue; }
           if (hk === "later") { out.later++; continue; }
           if (hk === "rejected") { out.rejected++; continue; }
+          if (l.onHandForOrder) continue; // already in the building for this order: nothing to buy
           const sku = String(m.model || "").trim();
           const qty = Number.isFinite(l.needed) && l.needed > 0 ? l.needed : (l.qty || 0);
           if (!sku || qty <= 0) continue;
           const date = exportDate(l.delDate);
           // The same model twice on one order for the same date is one row.
-          const k = sku.toUpperCase() + "|" + date;
-          if (byKey.has(k)) { byKey.get(k).qty += qty; joined++; }
-          else { const row = { sku, qty, date, comment }; byKey.set(k, row); rows.push(row); }
+          // (The rows of one line are its units: they add up to its quantity.)
+          const k = sku.toUpperCase() + "|" + date, lineKey = l.lineId || l.id;
+          if (byKey.has(k)) { const row = byKey.get(k); row.qty += qty; if (!row.lineIds.has(lineKey)) { row.lineIds.add(lineKey); joined++; } }
+          else { const row = { sku, qty, date, comment, lineIds: new Set([lineKey]) }; byKey.set(k, row); rows.push(row); }
         }
         const units = rows.reduce((a, r) => a + r.qty, 0);
         const left = [
@@ -662,7 +687,7 @@
       // ---- board ----
       async function load() {
         try {
-          state.board = await api(`/api/written-models/board?month=${encodeURIComponent(state.month)}&through=${encodeURIComponent(state.through)}`);
+          state.board = splitUnits(await api(`/api/written-models/board?month=${encodeURIComponent(state.month)}&through=${encodeURIComponent(state.through)}`));
           render();
         } catch (err) { setStatus(err.message, "error"); }
       }
@@ -723,9 +748,17 @@
         const markLine = async (id, handled, kind = "ordered", note = "") => {
           const hit = lineById(id); const l = hit?.l, m = hit?.m;
           try {
-            const r = await api("/api/written-models/lines/handled", { method: "POST", body: JSON.stringify({ id, handled, kind, note, sp: l?.sp || "", invoice: l?.invoice || "", model: m?.model || "", customer: l?.customerName || "" }) });
-            if (l) l.handled = handled ? { at: new Date().toISOString(), by: "", kind, ...(note ? { note } : {}) } : null;
-            render();
+            const post = (body) => api("/api/written-models/lines/handled", { method: "POST", body: JSON.stringify({ ...body, sp: l?.sp || "", invoice: l?.invoice || "", model: m?.model || "", customer: l?.customerName || "" }) });
+            // One row of a line of several (12/18). Its buttons mark that unit alone, except that
+            // sending back, and taking a send-back off, is for the whole line: one note to the
+            // salesperson. Ordering or deferring a unit of a sent-back line takes the line back first.
+            const lineMark = l?.lineId && l.lineHandled && l.handled === l.lineHandled ? (l.lineHandled.kind || "ordered") : "";
+            const wholeLine = !!l?.lineId && ((handled && kind === "rejected") || (!handled && (lineMark === "rejected" || lineMark === "reverted")));
+            const takeBack = !!l?.lineId && handled && kind !== "rejected" && lineMark === "rejected";
+            if (takeBack) await post({ id: l.lineId, handled: false });
+            const r = await post({ id: wholeLine ? l.lineId : id, handled, kind, note });
+            if (wholeLine || takeBack) await load();
+            else { if (l) l.handled = handled ? { at: new Date().toISOString(), by: "", kind, ...(note ? { note } : {}) } : null; render(); }
             if (handled && kind === "rejected") setStatus(r.notified?.email ? `Sent back to ${r.notified.name || r.notified.sp} — dashboard flag${r.notified.emailed ? " and email" : ""} sent.` : `Marked sent back, but ${l?.sp || "the SP code"} has no email in the employee directory — nobody was notified. Add it in User Admin.`, r.notified?.email ? "ok" : "error");
           } catch (err) { setStatus(err.message, "error"); }
         };
@@ -735,7 +768,7 @@
         $("board").querySelectorAll("[data-reject]").forEach((btn) => btn.addEventListener("click", () => openReject(btn.dataset.reject)));
         function openReject(id) {
           const hit = lineById(id); if (!hit) return; const { l, m } = hit;
-          const ov = $("rejOverlay"); $("rejTitle").textContent = `${m.model} on ${l.invoice}`; $("rejSub").textContent = `${l.customerName || ""}${l.sp ? ` · salesperson ${l.sp}` : " · no salesperson code on the line"}`;
+          const ov = $("rejOverlay"); $("rejTitle").textContent = `${m.model} on ${l.invoice}`; $("rejSub").textContent = `${l.customerName || ""}${l.sp ? ` · salesperson ${l.sp}` : " · no salesperson code on the line"}${l.of ? ` · sends back all ${l.of}` : ""}`;
           $("rejNote").value = l.handled?.kind === "rejected" ? (l.handled.note || "") : ""; $("rejClear").style.display = l.handled?.kind === "rejected" ? "" : "none";
           ov.classList.add("show"); $("rejNote").focus();
           $("rejSend").onclick = async () => { const note = $("rejNote").value.trim(); if (!note) { $("rejNote").focus(); return; } ov.classList.remove("show"); await markLine(id, true, "rejected", note); };
@@ -783,12 +816,13 @@
       }
       function orderHtml(o) {
         const qty = o.items.reduce((a, it) => a + (it.line.qty || 0), 0);
+        const itemCount = new Set(o.items.map((it) => it.line.lineId || it.line.id)).size; // a line of 3 is one item, three rows
         const sell = o.items.reduce((a, it) => a + (it.line.sellPrice || 0) * (it.line.qty || 1), 0);
         const cost = o.items.reduce((a, it) => a + (it.line.stdCost || 0) * (it.line.qty || 1), 0);
         const mm = sell > 0 ? (sell - cost) / sell : null;
         const anyCod = o.items.some((it) => isUnpaidCod(it.line)), anyRet = o.items.some((it) => isReturn(it.line));
         const head = `<tr class="model order"><td class="l"><strong class="copy-model" data-copy="${esc(o.invoice)}" title="Click to copy the sales order number">${esc(o.invoice)}</strong> ${esc(o.customer)}<button type="button" class="st-btn" data-shipto="${esc(o.invoice)}" title="Ship-to details — name, address, phone, email and the ticket's comment lines, ready to copy">☰</button>${anyRet ? ` <span class="badge ret">Return</span>` : ""}${anyCod ? ` <span class="badge cod" title="0% paid on COD terms">0% COD</span>` : ""}${o.billTo && !o.billTo.includes(o.customer) ? `<span class="hint">bill to ${esc(o.billTo)}</span>` : ""}</td>
-          <td class="l"><span class="hint">${esc(o.sp || "")}${o.status ? " · " + esc(o.status) : ""}${o.deposit ? ` · ${o.deposit.pct}% paid · ${esc(o.deposit.terms)}` : ""}${o.reference ? " · " + esc(o.reference) : ""}<br>${o.items.length} item${o.items.length === 1 ? "" : "s"} · ${qty} unit${qty === 1 ? "" : "s"} · written ${day(o.invoiceDate)}</span></td>
+          <td class="l"><span class="hint">${esc(o.sp || "")}${o.status ? " · " + esc(o.status) : ""}${o.deposit ? ` · ${o.deposit.pct}% paid · ${esc(o.deposit.terms)}` : ""}${o.reference ? " · " + esc(o.reference) : ""}<br>${itemCount} item${itemCount === 1 ? "" : "s"} · ${qty} unit${qty === 1 ? "" : "s"} · written ${day(o.invoiceDate)}</span></td>
           <td>${day(o.delDate)}${o.pickup ? ` <span class="hint" title="Customer pickup - ePASS PickUpDate (no delivery schedule date)">pickup</span>` : ""}</td>
           <td>${money(sell)}</td><td>${money(cost)}</td><td class="${mcls(mm)}">${pct(mm)}</td><td>${exportButtonHtml(o)}</td></tr>`;
         return head + o.items.map(itemHtml).join("");
@@ -812,8 +846,8 @@
         const cur = m.supplierSource === "override" ? m.supplier : "";
         const dflt = m.supplierSource === "netsuite" ? `${m.supplier} (NetSuite)` : m.supplierSource === "brand" ? `${m.supplier} (by brand)` : m.supplierSource === "epass-map" ? `${m.supplier} (ePASS ${m.epass?.supplierCode || ""} → NetSuite)` : m.supplierSource === "epass" ? `${m.supplier} (ePASS, unmapped)` : "Unassigned — pick a supplier";
         const supIn = canEdit ? `<span class="hint">Supplier: <select class="sup-in" data-model-sup="${esc(m.key)}" title="NetSuite's supplier applies unless you pick one here"><option value="">${esc(dflt)}</option>${opts.map((o) => `<option value="${esc(o)}"${o === cur ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></span>` : "";
-        LINE_UI[l.id] = { badges: badges.replace(/<button[^>]*pos-btn[\s\S]*?<\/button>\s*/, ""), supIn, qty: l.qty, m };
-        const cogTitle = `Qty ${l.qty} · written ${m.written} · on hand ${m.qoh ?? "—"} · on order ${m.qoo ?? "—"} · short ${m.proposed}${m.stockClass ? " · " + m.stockClass : ""} · supplier ${m.supplier || "unassigned"} — click for the full position`;
+        LINE_UI[l.id] = { badges: badges.replace(/<button[^>]*pos-btn[\s\S]*?<\/button>\s*/, ""), supIn, qty: l.lineQty ?? l.qty, m };
+        const cogTitle = `Qty ${l.lineQty ?? l.qty} · written ${m.written} · on hand ${m.qoh ?? "—"} · on order ${m.qoo ?? "—"} · short ${m.proposed}${m.stockClass ? " · " + m.stockClass : ""} · supplier ${m.supplier || "unassigned"} — click for the full position`;
         // On the row: model, brand, inventory position, the order-level
         // warnings, description. Everything else (qty / written / QOH / QOO /
         // short, stock class, supplier source, the supplier picker) sits behind
@@ -822,7 +856,8 @@
         const rowBadges = [
           `<button type="button" class="pos-btn${m.proposed > 0 ? " short" : ""}" data-pos="${esc(m.key)}" data-line="${esc(l.id)}" title="${esc(cogTitle)}">⚙ ${m.qoh ? `${m.qoh} on hand` : "none on hand"}${m.displayQoh ? ` · ${m.displayQoh} floor model${m.displayQoh === 1 ? "" : "s"}` : ""}${spoken ? ` · ${spoken} spoken for` : ""}${m.proposed > 0 ? ` · short ${m.proposed}` : ""}</button>`,
           isReturn(l) ? `<span class="badge ret">Return</span>` : "",
-          isUnpaidCod(l) ? `<span class="badge cod" title="0% paid on COD terms">0% COD</span>` : ""
+          isUnpaidCod(l) ? `<span class="badge cod" title="0% paid on COD terms">0% COD</span>` : "",
+          l.onHandForOrder ? `<span class="badge stock" title="A unit is already in the building for this order">On hand for this order</span>` : ""
         ].filter(Boolean).join(" ");
         // "reverted": a sent-back line whose ePASS facts changed (deposit came
         // in, date moved…) — back to a normal row, with a note for a couple of weeks.
@@ -833,7 +868,7 @@
           : `<span class="acts3"><button type="button" class="xbtn cart" data-done="${esc(l.id)}" title="Ordered — take it off the report">${ICON.cart}</button><button type="button" class="xbtn later" data-later="${esc(l.id)}" title="${hk === "later" ? `Deferred ${when(l.handled.at)}${l.handled.by ? " by " + esc(l.handled.by) : ""} — click to clear` : "Order it later — stays on the report, marked"}" aria-pressed="${hk === "later"}">${ICON.arrow}</button><button type="button" class="xbtn rej" data-reject="${esc(l.id)}" title="${hk === "rejected" ? "Sent back to the salesperson — click to edit or clear" : "Can't order it as written — tell the salesperson what has to change"}" aria-pressed="${hk === "rejected"}">${ICON.msg}</button></span>`;
         return `<tr class="line${isReturn(l) ? " ret" : ""}${l.handled ? " done " + hk : ""}" data-line="${esc(l.id)}">
           <td class="l"><strong class="copy-model" data-copy="${esc(m.model)}" title="Click to copy the model number">${esc(m.model)}</strong>${m.item?.brand ? `<span class="brand">${esc(m.item.brand)}</span>` : ""} ${rowBadges}<span class="desc">${esc(m.item?.description || (m.item?.displayName && m.item.displayName !== m.model ? m.item.displayName : "") || "")}</span>${hk === "rejected" && l.handled.note ? `<span class="rejnote">→ ${esc(l.handled.note)}${l.handled.by ? ` <span class="hint" style="display:inline">(${esc(l.handled.by)}, ${when(l.handled.at)})</span>` : ""}</span>` : ""}${l.handled?.kind === "reverted" ? `<span class="revnote"><span class="tag">was sent back</span>${(l.handled.changes || []).map((c) => `${esc(c.label)} ${esc(c.from)} → ${esc(c.to)}`).join(" · ")}${l.handled.from?.note ? ` <span class="hint" style="display:inline">(was: "${esc(l.handled.from.note)}")</span>` : ""} <span class="hint" style="display:inline">${when(l.handled.at)}</span></span>` : ""}</td>
-          <td class="l"><span class="hint">${esc(l.sp || "")}${l.status ? " · " + esc(l.status) : ""}${l.deposit ? ` · ${l.deposit.pct}% paid · ${esc(l.deposit.terms)}` : ""}${l.reference ? " · " + esc(l.reference) : ""}${l.qty !== 1 ? ` · qty ${l.qty}` : ""}</span></td>
+          <td class="l"><span class="hint">${esc(l.sp || "")}${l.status ? " · " + esc(l.status) : ""}${l.deposit ? ` · ${l.deposit.pct}% paid · ${esc(l.deposit.terms)}` : ""}${l.reference ? " · " + esc(l.reference) : ""}${l.of ? ` · ${l.unit} of ${l.of}` : l.qty !== 1 ? ` · qty ${l.qty}` : ""}</span></td>
           <td>${day(l.delDate)}${l.pickup ? ` <span class="hint" title="Customer pickup - ePASS PickUpDate (no delivery schedule date)">pickup</span>` : ""}</td>
           <td>${money2(l.sellPrice)}</td><td>${money2(l.stdCost)}</td><td class="${mcls(l.marginRate)}">${pct(l.marginRate)}${l.marginDollars != null ? `<span class="hint">${money2(l.marginDollars)}/unit</span>` : ""}</td>
           <td>${acts}</td></tr>`;

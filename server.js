@@ -464,7 +464,9 @@ import {
   addConversationNote as podiumAddConversationNote,
   sendPodiumTemplateText,
   listMessageTemplates,
-  newContactName as podiumNewContactName
+  newContactName as podiumNewContactName,
+  podiumProblem,
+  podiumCallCheck
 } from "./lib/podium.js";
 import {
   createCardConfirm,
@@ -14179,10 +14181,12 @@ app.get("/api/podium/automations", requireExecutiveApi, async (req, res) => {
         updatedBy: row?.updatedBy || "", updatedAt: row?.updatedAt || null
       };
     });
-    let templates = [];
+    // templateProblem (12/20): why the template list is empty, in words for the page. Until now a refused
+    // read only went to the log and the page showed an empty list with nothing said.
+    let templates = [], templateProblem = "";
     try { if (await podiumConnected()) templates = (await listMessageTemplates({ force: true })).map((t) => t.title).filter(Boolean); }
-    catch (err) { console.error("Automation template list failed:", err.message); }
-    return res.json({ triggers, templates, connected: await podiumConnected() });
+    catch (err) { console.error("Automation template list failed:", err.message); templateProblem = podiumProblem(err, "templates"); }
+    return res.json({ triggers, templates, templateProblem, connected: await podiumConnected() });
   } catch (err) {
     console.error("Automations load failed:", err.message);
     return res.status(500).json({ error: "Unable to load automations." });
@@ -14249,6 +14253,23 @@ app.get("/api/podium/templates", requireExecutiveApi, async (req, res) => {
   } catch (err) {
     console.error("Podium templates failed:", err.message);
     return res.status(502).json({ error: "Couldn't fetch templates from Podium." });
+  }
+});
+
+// What this connection can read of Podium's phone calls (Andrew 12/20, asking
+// whether calls can be reviewed: Podium's docs do not say what "Read call
+// content" opens). Read-only, executives only. It answers with the NAMES of
+// the fields Podium sends and how each read was answered - never a phone
+// number, a name, a word that was said or a link. Nothing is kept.
+app.get("/api/podium/call-check", requireExecutiveApi, async (req, res) => {
+  try {
+    if (!(await podiumConnected())) return res.status(400).json({ error: "Podium isn't connected yet." });
+    const check = await podiumCallCheck();
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "podium_call_check", targetUserId: null, detail: { callsRead: check.calls.count, callLog: check.calls.ok } }).catch(() => {});
+    return res.json({ ok: true, ...check });
+  } catch (err) {
+    console.error("Podium call check failed:", err.message);
+    return res.status(502).json({ error: "Couldn't check phone calls with Podium." });
   }
 });
 

@@ -62,6 +62,10 @@
     .switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; cursor: pointer; }
     .switch input { width: 40px; height: 22px; accent-color: var(--primary); cursor: pointer; }
     .meta { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+    /* 12/20: why the template list is empty, and a way to reconnect Podium from the page */
+    #taProblem a { color: #991b1b; font-weight: 800; } /* by id: the dark scheme recolours every plain link */
+    .ta-reconnect { font-size: 12.5px; margin: 0 0 14px; }
+    .ta-reconnect a { color: var(--primary); font-weight: 700; }
   </style>
 </head>
 <body data-shell-label="Text Automations" data-shell-icon="link">
@@ -81,6 +85,8 @@
         </p>
       </div>
       <div id="taStatus" class="ta-status"></div>
+      <div id="taProblem" class="ta-status"></div>
+      <p id="taReconnect" class="ta-reconnect" hidden><a href="/api/podium/oauth/start" target="_blank" rel="noopener">Reconnect Podium</a></p>
       <div id="taList"><p class="section-note">Loading…</p></div>
     </div>
 
@@ -92,7 +98,8 @@
     (function () {
       const $ = (id) => document.getElementById(id);
       const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
-      const state = { triggers: [], templates: [], connected: false };
+      const state = { triggers: [], templates: [], connected: false, templateProblem: "" };
+      const CONNECT = `<a href="/api/podium/oauth/start" target="_blank" rel="noopener">`;
 
       function setStatus(message, kind) {
         const box = $("taStatus");
@@ -123,8 +130,14 @@
 
       function render() {
         const box = $("taList");
+        // Why there is nothing to pick (12/20). Before, a refused read showed an empty list and said nothing.
+        const problem = $("taProblem");
+        const why = !state.connected ? "" : state.templateProblem ? esc(state.templateProblem) : state.templates.length ? "" : "Podium sent back no templates. Make one in Podium under Inbox → Templates.";
+        problem.className = "ta-status" + (why ? " error show" : "");
+        problem.innerHTML = why ? `${why}${state.templateProblem ? ` ${CONNECT}Reconnect Podium</a>` : ""}` : "";
+        $("taReconnect").hidden = !state.connected || !!state.templateProblem;
         if (!state.connected) {
-          box.innerHTML = `<p class="section-note">Podium isn't connected yet — an executive needs to visit <code>/api/podium/oauth/start</code> first.</p>`;
+          box.innerHTML = `<p class="section-note">Podium isn't connected yet. ${CONNECT}Connect Podium</a></p>`;
           return;
         }
         box.innerHTML = state.triggers.map((t) => { const testing = t.enabled && t.testList && (t.testPhones || []).length > 0; return `
@@ -211,10 +224,14 @@
           state.triggers = data.triggers || [];
           state.templates = data.templates || [];
           state.connected = data.connected;
+          state.templateProblem = data.templateProblem || "";
           render();
         } catch (err) { setStatus(err.message, "error"); }
       }
       load();
+      // Back from connecting Podium in the other tab: read the list again. Only while there is nothing
+      // to pick, so a choice being made on a card is never thrown away.
+      window.addEventListener("focus", () => { if (!state.connected || state.templateProblem) load(); });
     })();
   </script>
 </body>

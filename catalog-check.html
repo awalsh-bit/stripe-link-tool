@@ -57,12 +57,37 @@
     .bar.low > span { background: #b45309; }
     .diff { color: #991b1b; font-weight: 700; }
     .same { color: var(--primary, #2f6b3a); }
+    .views { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+    button.view { background: #fff; color: #374151; border: 1px solid var(--border); }
+    button.view:hover { background: var(--primary-tint, #eaf3ec); }
+    button.view.on, button.view.on:hover { background: var(--primary, #2f6b3a); color: #fff; border-color: var(--primary, #2f6b3a); }
+    .tag.site_not_in_netsuite { background: #fee2e2; color: #991b1b; }
+    .tag.stock_not_on_site { background: #fef3c7; color: #92400e; }
+    .tag.brand_differs { background: #ede9fe; color: #5b21b6; }
+    .tag.category_differs { background: #dbeafe; color: #1e40af; }
+    .tile .w { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+    .wset { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); display: grid; gap: 10px; }
+    .wset label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); flex: 1 1 320px; max-width: 520px; }
+    .wset input[type="text"] { width: 100%; }
+    .wset .row { align-items: flex-end; }
+    .wset[hidden] { display: none; }
+    .feed.bad { color: #991b1b; }
+    td.diff .mut { font-weight: 400; }
+    html[data-theme="dark"] button.view { background: #0f172a; color: #e5e7eb; border-color: #334155; }
+    html[data-theme="dark"] button.view.on, html[data-theme="dark"] button.view.on:hover { background: #16301d; color: #86efac; border-color: #2f6b3a; }
+    html[data-theme="dark"] .tile.bad .v, html[data-theme="dark"] .diff, html[data-theme="dark"] .feed.bad { color: #fca5a5; }
+    html[data-theme="dark"] .tile.warn .v { color: #fcd34d; }
     @media (max-width: 720px) { body { padding: 14px 12px 40px; } .surface { padding: 16px; } .two { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body data-shell-label="Catalog Check" data-shell-icon="purchasing">
   <div class="wrap">
     <div id="internal-shell-header"></div>
+    <div class="views">
+      <button type="button" id="viewEpassBtn" class="view on">NetSuite vs ePASS</button>
+      <button type="button" id="viewSiteBtn" class="view">Website vs NetSuite</button>
+    </div>
+    <div id="viewEpass">
     <div class="surface">
       <h2>Catalog Check — NetSuite vs ePASS</h2>
       <p class="section-note">
@@ -111,6 +136,49 @@
         <h3 style="margin-top: 18px;">Supplier agreement</h3>
         <p class="section-note">Each ePASS supplier and which NetSuite supplier its models carry. Anything in red is a disagreement to resolve in NetSuite (or an alias to teach this page).</p>
         <div class="scroll" style="max-height: 300px;"><table class="t"><thead><tr><th>ePASS supplier</th><th>NetSuite supplier on its models</th></tr></thead><tbody id="suppliers"></tbody></table></div>
+      </div>
+    </div>
+    </div>
+
+    <div id="viewSite" hidden>
+      <div class="surface">
+        <h2>Website vs NetSuite</h2>
+        <div class="row">
+          <button id="wRefresh" type="button" class="quiet">Refresh</button>
+          <label>Show <select id="wIssue"><option value="">every model with an issue</option></select></label>
+          <input id="wQ" type="text" placeholder="Filter by model, brand, category…" style="min-width: 260px;" />
+          <button id="wCsv" type="button" class="secondary">Download CSV</button>
+        </div>
+        <div id="wFeed" class="feed" style="margin: 10px 0 0;"></div>
+        <div id="wStatus" class="status" style="margin-top: 12px;"></div>
+        <div id="wTiles" class="tiles"></div>
+        <div id="wSet" class="wset" hidden>
+          <div class="row">
+            <label for="wUrl">Website's list<input id="wUrl" type="text" inputmode="url" autocomplete="off" placeholder="https://wilsonappliance.com/…" /></label>
+            <button id="wUrlSave" type="button" class="quiet">Save</button>
+            <button id="wRead" type="button" class="secondary">Read now</button>
+            <span id="wListNote" class="feed"></span>
+          </div>
+          <div class="row">
+            <label for="wEmails">Email when something new shows up<input id="wEmails" type="text" autocomplete="off" placeholder="Email addresses, separated by commas" /></label>
+            <button id="wEmailSave" type="button" class="quiet">Save</button>
+            <span id="wAlertNote" class="feed"></span>
+          </div>
+        </div>
+      </div>
+      <div class="surface">
+        <h3 id="wRowsTitle">Models with issues</h3>
+        <div class="scroll">
+          <table class="t">
+            <thead><tr><th>Model</th><th>Issues</th><th>Website brand</th><th>Website category</th><th>NetSuite brand</th><th>Merch class / subclass</th><th>Last asked</th></tr></thead>
+            <tbody id="wRows"></tbody>
+          </table>
+        </div>
+        <div id="wMore" class="mut" style="margin-top: 8px;"></div>
+      </div>
+      <div class="surface" id="wXtabCard" hidden>
+        <h3>Website category → NetSuite merch class</h3>
+        <div class="scroll" style="max-height: 420px;"><table class="t"><thead><tr><th>Website category</th><th>Models</th><th>Main NetSuite class</th><th>Share</th><th>Others</th></tr></thead><tbody id="wXtab"></tbody></table></div>
       </div>
     </div>
     <div id="internal-shell-footer"></div>
@@ -195,7 +263,129 @@
     $("issueSel").addEventListener("change", () => { issue = $("issueSel").value; load(false); });
     $("q").addEventListener("input", () => { if (data) renderRows(); });
     $("csvBtn").addEventListener("click", () => { window.location.href = "/api/catalog-check.csv?" + new URLSearchParams({ issue }); });
-    load(false);
+
+    // ---- Website vs NetSuite (12/21) ----
+    let site = null, siteIssue = "", siteLoaded = false, epassLoaded = false;
+    const when = (v) => (v ? new Date(v).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+    const day = (v) => (v ? new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+    function setSiteStatus(msg, kind) { const b = $("wStatus"); b.className = "status" + (msg ? " show " + kind : ""); b.textContent = msg || ""; }
+
+    async function loadSite(force) {
+      setSiteStatus("Comparing the website with NetSuite…", "ok");
+      $("wRefresh").disabled = true;
+      try {
+        const res = await fetch("/api/catalog-check/website?" + new URLSearchParams({ issue: siteIssue, ...(force ? { refresh: "1" } : {}) }), { credentials: "same-origin" });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || "Request failed.");
+        site = json; siteLoaded = true;
+        setSiteStatus(site.basis.noNetsuite ? "No NetSuite items are on file. Upload the NetSuite item export first." : "", "error");
+        renderSite();
+      } catch (err) {
+        setSiteStatus(err.message, "error");
+      } finally {
+        $("wRefresh").disabled = false;
+      }
+    }
+
+    function renderSite() {
+      const d = site, b = d.basis, c = d.counts;
+      const sel = $("wIssue");
+      if (sel.options.length === 1) for (const [k, label] of Object.entries(d.issues)) { const o = document.createElement("option"); o.value = k; o.textContent = label; sel.appendChild(o); }
+      sel.value = siteIssue;
+      const from = b.kind === "list" ? `The website's list: <b>${fmt(b.models)}</b> models, read ${esc(when(b.listReadAt))}`
+        : b.kind === "lookups" ? `What the website has asked about since ${esc(day(b.lookupsSince))}: <b>${fmt(b.models)}</b> models. No list from the website yet.`
+        : "Nothing from the website yet.";
+      $("wFeed").innerHTML = `${from} · NetSuite items: <b>${fmt(d.netsuite.models)}</b>${d.inStockModels == null ? "" : ` · In stock online: <b>${fmt(d.inStockModels)}</b>`}`;
+      const needsList = b.kind === "list" ? "" : "Needs the website's list";
+      const stockWhy = c.stock_not_on_site != null ? "" : !b.stockKnown ? "Stock is still loading" : "Too early to tell";
+      const tiles = [
+        { k: "", v: fmt(b.models), l: "Website models compared", cls: "static" },
+        { k: "site_not_in_netsuite", v: fmt(c.site_not_in_netsuite), l: d.issues.site_not_in_netsuite, cls: c.site_not_in_netsuite ? "bad" : "" },
+        { k: "stock_not_on_site", v: c.stock_not_on_site == null ? "–" : fmt(c.stock_not_on_site), l: d.issues.stock_not_on_site, w: stockWhy, cls: c.stock_not_on_site ? "warn" : "" },
+        { k: "brand_differs", v: needsList ? "–" : fmt(c.brand_differs), l: d.issues.brand_differs, w: needsList, cls: c.brand_differs ? "warn" : "" },
+        { k: "category_differs", v: needsList ? "–" : fmt(c.category_differs), l: d.issues.category_differs, w: needsList, cls: c.category_differs ? "warn" : "" }
+      ];
+      $("wTiles").innerHTML = tiles.map((t) => `<div class="tile ${t.cls} ${t.k && t.k === siteIssue ? "on" : ""}" ${t.cls === "static" ? "" : `data-issue="${t.k}"`}><div class="v">${esc(t.v)}</div><div class="l">${esc(t.l)}</div>${t.w ? `<div class="w">${esc(t.w)}</div>` : ""}</div>`).join("");
+      for (const el of $("wTiles").querySelectorAll(".tile[data-issue]")) el.addEventListener("click", () => { siteIssue = siteIssue === el.dataset.issue ? "" : el.dataset.issue; loadSite(false); });
+      renderSiteRows();
+      $("wXtabCard").hidden = !d.crosstab.length;
+      $("wXtab").innerHTML = d.crosstab.map((x) => `<tr><td>${esc(x.category)}</td><td class="n">${fmt(x.total)}</td><td>${esc(x.dominant)}</td><td class="n" style="min-width:90px;">${x.dominantShare}%<div class="bar ${x.dominantShare < 80 ? "low" : ""}"><span style="width:${x.dominantShare}%"></span></div></td><td class="mut">${x.classes.slice(1, 5).map((k) => `${esc(k.cls)} ${k.n}`).join(" · ")}</td></tr>`).join("");
+      renderSiteSettings();
+    }
+
+    function renderSiteRows() {
+      const q = $("wQ").value.trim().toLowerCase();
+      const rows = (site.rows || []).filter((r) => !q || [r.model, r.site?.brand, r.site?.category, r.site?.type, r.netsuite?.brand, r.netsuite?.cls, r.netsuite?.subclass].some((v) => String(v || "").toLowerCase().includes(q)));
+      $("wRowsTitle").textContent = (siteIssue ? site.issues[siteIssue] : "Models with issues") + ` — ${fmt(rows.length)}${site.rowsTotal > site.rows.length ? ` of ${fmt(site.rowsTotal)} (first ${fmt(site.rows.length)} shown; the CSV has them all)` : ""}`;
+      $("wRows").innerHTML = rows.slice(0, 600).map((r) => {
+        const s = r.site || {}, n = r.netsuite || {};
+        const brandDiff = r.issues.includes("brand_differs"), catDiff = r.issues.includes("category_differs");
+        return `<tr>
+          <td class="mono">${esc(r.model)}</td>
+          <td>${r.issues.map((i) => `<span class="tag ${i}">${esc(site.issues[i] || i)}</span>`).join("")}</td>
+          <td class="${brandDiff ? "diff" : ""}">${esc(s.brand || "")}</td>
+          <td class="${catDiff ? "diff" : ""}">${esc(s.category || "")}${s.type ? `<div class="mut">${esc(s.type)}</div>` : ""}</td>
+          <td class="${brandDiff ? "diff" : ""}">${esc(n.brand || "")}</td>
+          <td class="${catDiff ? "diff" : ""}">${n.cls ? esc(n.cls) + `<div class="mut">${esc(n.subclass || "")}</div>` : `<span class="mut">—</span>`}${catDiff && r.expectedClass ? `<div class="mut">most are ${esc(r.expectedClass)}</div>` : ""}</td>
+          <td class="mut">${esc(day(s.askedLast))}</td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="7" class="mut">Nothing to show.</td></tr>`;
+      $("wMore").textContent = rows.length > 600 ? `Showing the first 600 of ${fmt(rows.length)} — narrow the filter or download the CSV.` : "";
+    }
+
+    // Where the list is read from and who is emailed: executives only (the server sends `settings` to nobody else).
+    function renderSiteSettings() {
+      const st = site.canSet ? site.settings : null;
+      $("wSet").hidden = !st;
+      if (!st) return;
+      if (document.activeElement !== $("wUrl")) $("wUrl").value = st.listUrl || "";
+      if (document.activeElement !== $("wEmails")) $("wEmails").value = (st.alertEmails || []).join(", ");
+      $("wRead").disabled = !st.listUrl;
+      const failed = st.listError && (!st.list || st.listError.at > st.list.readAt);
+      $("wListNote").className = "feed" + (failed ? " bad" : "");
+      $("wListNote").textContent = failed ? `${when(st.listError.at)}: ${st.listError.message}` : st.list ? `Read ${when(st.list.readAt)}: ${fmt(st.list.count)} models.` : st.listUrl ? "Not read yet." : "";
+      const last = st.alertLast;
+      $("wAlertNote").className = "feed" + (last?.problem ? " bad" : "");
+      $("wAlertNote").textContent = !(st.alertEmails || []).length ? "Off: nobody is listed." : last?.problem ? `The email on ${last.day} did not go out.` : last?.sent ? `Daily. Last sent ${last.day}: ${fmt(last.total)} new.` : "Daily, when something is new.";
+    }
+    async function saveSite(body, btn) {
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/catalog-check/website/settings", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || "Unable to save.");
+        site.settings = json.settings; setSiteStatus("Saved.", "ok"); renderSiteSettings();
+      } catch (err) { setSiteStatus(err.message, "error"); } finally { btn.disabled = false; }
+    }
+    $("wUrlSave").addEventListener("click", () => saveSite({ listUrl: $("wUrl").value.trim() }, $("wUrlSave")));
+    $("wEmailSave").addEventListener("click", () => saveSite({ alertEmails: $("wEmails").value }, $("wEmailSave")));
+    $("wRead").addEventListener("click", async () => {
+      $("wRead").disabled = true; setSiteStatus("Reading the website's list…", "ok");
+      try {
+        const res = await fetch("/api/catalog-check/website/read-list", { method: "POST", credentials: "same-origin" });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || "Could not read the website's list.");
+        await loadSite(true);
+      } catch (err) { await loadSite(true).catch(() => {}); setSiteStatus(err.message, "error"); }
+    });
+    $("wRefresh").addEventListener("click", () => loadSite(true));
+    $("wIssue").addEventListener("change", () => { siteIssue = $("wIssue").value; loadSite(false); });
+    $("wQ").addEventListener("input", () => { if (site) renderSiteRows(); });
+    $("wCsv").addEventListener("click", () => { window.location.href = "/api/catalog-check/website.csv?" + new URLSearchParams({ issue: siteIssue }); });
+
+    // The two views. "#website" in the address opens the second one (the alert email links to it).
+    function showView(which, remember) {
+      const isSite = which === "site";
+      $("viewEpass").hidden = isSite; $("viewSite").hidden = !isSite;
+      $("viewEpassBtn").classList.toggle("on", !isSite); $("viewSiteBtn").classList.toggle("on", isSite);
+      if (remember) history.replaceState(null, "", isSite ? "#website" : location.pathname + location.search);
+      if (isSite && !siteLoaded) loadSite(false);
+      if (!isSite && !epassLoaded) { epassLoaded = true; load(false); }
+    }
+    $("viewEpassBtn").addEventListener("click", () => showView("epass", true));
+    $("viewSiteBtn").addEventListener("click", () => showView("site", true));
+    window.addEventListener("hashchange", () => showView(location.hash === "#website" ? "site" : "epass", false));
+    showView(location.hash === "#website" ? "site" : "epass", false);
   </script>
 </body>
 </html>

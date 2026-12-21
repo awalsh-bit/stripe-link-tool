@@ -20,7 +20,7 @@ A switched-on code shows only **while it is live**: active, inside its start and
 
 With no code showing, none of this is drawn: no band, no line, no gap, and the cart is as it was.
 
-**Excluded brands (12/9).** While a brand ticked *Excluded from promo codes* (Online Shop Orders → Brands on the website) has something on the shop, the band's last line ends "Excludes GE." The cart offers a code only on what it would take off with that brand left out, and counts what is missing toward a better tier the same way. See [brand-grid.md](brand-grid.md).
+**Excluded brands (12/9).** While a brand ticked *Excluded from promo codes* (on Website Brand Rules) has something on the shop, the band's last line ends "Excludes GE." The cart offers a code only on what it would take off with that brand left out, and counts what is missing toward a better tier the same way. See [brand-grid.md](brand-grid.md).
 
 Product pages don't show codes (Andrew's choice, 11/23).
 

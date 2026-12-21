@@ -2,6 +2,40 @@
 
 *Added 11/9 for the new wilsonappliance.com build. Two pieces on Agility's side; the website owns browsing and its own quote cart for orderable models, and hands in-stock purchases into the Express shop, which owns ZIP check, pricing, add-ons, scheduling, accounts and payment.*
 
+## Start here (12/21)
+
+*Andrew, 12/21: "review the agility helpers for wilsonappliance.com and send me the latest file so his Claude instance can connect with the checkout, pricing, stock, and brand rules". Checked against the code that day: the calls below exist, and their limits, the sites allowed to call them, the ZIP answer and what the handoff accepts are as this file says. The last change to these calls was on 12/9.*
+
+Everything is on `https://shop.wilsonappliance.com`. No key, no cookies. Callable from a browser on `wilsonappliance.com`, `www.wilsonappliance.com` and `wilsonappliancetestsite.netlify.app`.
+
+| The website needs | The call | Section |
+| --- | --- | --- |
+| Stock, the price that may be shown, and what the checkout will do with a model (up to 50 at a time) | `GET /api/shop/stock?models=A,B&zip=78620` | 1 |
+| Every model in stock; chips and filters for the whole catalog | `GET /api/shop/stock/in-stock`, `GET /api/shop/stock/flags` | 1b, 1c |
+| Does Wilson deliver to this ZIP, what delivery costs, and the days on offer | `GET /api/shop/availability?zip=78620` | 1d |
+| Installation, connector, accessory and delivery prices, and which go with which model | `GET /api/shop/services` | 2b, 2c |
+| Send the cart, with its add-ons and ZIP, to the checkout | `POST /api/shop/handoff` with `view: "checkout"` | 2a |
+| A quote for anything not sold online | `POST /api/shop/quote-request` | 3 |
+| Wilson to be told when the website and NetSuite disagree about a model | A file the website publishes | 1e |
+
+- **Pricing.** Never work a price out and never hold one longer than a minute. Show what `offer` says for the model (section 1): a price, "See price in cart", the advertised floor with a lower price in the cart, or no price.
+- **Stock.** `offer.kind`, `stockLevel` and `flags`.
+- **Services, connectors, accessories and required pairings.** All live, from `GET /api/shop/services`, looked up at the moment they are shown (sections 2b and 2c). Wilson edits them on Agility's Services, Connectors & Accessories page, required pairings included, and a change is in the answer within about ten minutes. **The appendix at the end of this file is a picture from 11/12 and is out of date. Build nothing from it.**
+- **Brand rules.** They have no call of their own. Wilson sets each brand on a grid in Agility, and the answer for each model already follows it: `inquireOnly`, `offer.kind: "quote"`, and `outlet` for an open-box unit that may be sold. Follow those fields and never a list of brand names. **Wilson is about to extend these rules (12/21)**, so anything keyed to a brand name on the website will go wrong.
+
+### What the website asked for on 12/21, and where each stands
+
+| Asked for | Where it stands |
+| --- | --- |
+| A delivery ZIP check at `GET /api/shop/delivery-area?zip=` | **That address does not exist and never did.** The ZIP check is `GET /api/shop/availability?zip=` (section 1d, since 12/1): `area`, `canOrderOnline`, `delivery.fee`, and `message` to show when Wilson does not deliver there. Change the address the site calls. |
+| A call that lists open delivery days for a ZIP | **The same call.** `delivery.days`, `pickup.days` and `delivery.sameDay`. They are the lists the checkout schedules from. |
+| The handoff to take add-ons per line and the ZIP | **It does** (section 2a): `items[].addons` as ids and quantities, and `zip`. |
+| The handoff to take delivery or pickup, the delivery day, and the customer's name, email, phone and address | **Not built.** The handoff takes none of these today and drops them if sent. The checkout page asks for them. |
+| Guest checkout | **There is no account to create.** A new shopper gives a phone number and a short form: name, how to reach them, and the delivery address. No password. A phone number Wilson already knows is asked for the last name, the password or the client code before its saved details are shown. |
+| Which payment processor, and a call that creates the payment for the cart total | **Stripe. Nothing is charged at checkout, so there is no such call.** The checkout saves a card with Stripe's own card fields on the shop's page. A consultant confirms the order and the final total with the client, then charges it. |
+| The card step on wilsonappliance.com | **Not offered. Andrew has not decided this.** |
+| An email copy to the customer for orders and quote requests | **Not built.** Agility sends a customer nothing automated for either. The consultant who claims it makes the contact. |
+
 ## 1. Stock lookup — `GET https://shop.wilsonappliance.com/api/shop/stock?models=A,B,C`
 
 Up to 50 model numbers per call (comma-separated; spacing, dashes and case don't matter). Plain GET, no key, no cookies. CORS is allowed for `wilsonappliance.com`, `www.wilsonappliance.com` and `wilsonappliancetestsite.netlify.app` (`SHOP_PARTNER_ORIGINS` in Render to change). Rate limit 120 calls per 10 minutes per address; responses are cacheable for 60 seconds. The site can call it from the browser on a product page or from a build step — either is fine.
@@ -49,7 +83,7 @@ How to read each model:
 | `mapPrice` | The RetailDeck floor for the model whenever there is one, in stock or not — for a "list price" line or a strike-through. It never replaces the rules above: an in-stock model that is "see price in cart" still has `price: null`. Always `null` for inquire-only brands. |
 | `mapAsOf` (top level) | When the floor table was last refreshed from RetailDeck (nightly). |
 | `itemModel`, `displayModel` (**added 11/12**) | The model number swap — see below. `model` is always exactly what the site sent. |
-| `inquireOnly: true` | A brand whose new product is quoted in person: Sub-Zero, Wolf, Cove, Gaggenau (a brand on *Show nothing* or *Show only open box* on Shop Orders' **Brands on the website** grid, which took the place of "brands not sold online" on 12/9). No cart button for the new item; route to a specialist. Since 12/9 such a model can still carry an open-box unit in `outlet`: see *Open box on a brand quoted in person*, below. |
+| `inquireOnly: true` | A brand whose new product is quoted in person: Sub-Zero, Wolf, Cove, Gaggenau (a brand on *Show nothing* or *Show only open box* on Agility's **Website Brand Rules** grid, which took the place of "brands not sold online" on 12/9). No cart button for the new item; route to a specialist. Since 12/9 such a model can still carry an open-box unit in `outlet`: see *Open box on a brand quoted in person*, below. |
 | `paused: true` (top level) | Online ordering is briefly paused; prices come back null. Show stock, hide buy buttons, point to the phone. |
 | `expressEligible` | Qualifies for the same-day install program. |
 | `servicesKey`, `brandServicesKey`, `panelReady`, `merchClass`, `merchSubclass` | Which installation services and install accessories go with this model — see 2b and 2c. Treat the two keys as opaque strings. |
@@ -206,6 +240,25 @@ For the "Delivering to 78620" line and anything that depends on where the shoppe
 | `none` | no | no | `available: false` | `available: false`; show `message` |
 
 `city` is filled in when the ZIP is on the delivery list with one, and blank otherwise. The days are the same lists the checkout schedules from, including closed days and holidays, so a day shown on the website is a day the checkout offers. They move through the day (same-day and same-day pickup have cutoffs), so do not hold them longer than a minute. `sameDay` applies only to models flagged `same_day` and is `null` when the program is off or the ZIP is outside the scheduling area. 120 calls per 10 minutes per address; a missing or short ZIP answers `400`.
+
+### 1e. The website's model list, for Wilson's catalog check (added 12/21)
+
+Wilson compares the website's catalog with NetSuite every day: a model the website lists that NetSuite has no item for (it shows no price and no stock on the site), a model in stock that the website does not list, and a brand or category that differs. For that Agility needs to know what the website lists.
+
+**Publish one JSON file from the site build**, at any address on the website, and give Wilson the address:
+
+```json
+{ "models": [
+    { "model": "WM4000HWA", "brand": "LG", "category": "Washers", "type": "Front Load" },
+    { "model": "G 5892 SCVi SL", "brand": "Miele", "category": "Dishwashers", "type": "" } ] }
+```
+
+- **Every model the site lists**, once each, up to 60,000. `model` as the site shows it. `category` and `type` in the site's own words, the same names as `catalog-conventions.md`.
+- Only these four fields are read. Anything else in the file is ignored.
+- It must be served over `https` from `wilsonappliance.com`, `www.wilsonappliance.com` or the test site, as `application/json`, without a redirect and without a sign-in. It holds nothing private: it is the site's own catalog.
+- Agility reads it once a day. Rebuild it with the site.
+
+**Until the file exists** Agility works from the model numbers the site's pages already ask the stock lookup about (section 1), so nothing has to be built for the first two checks. The brand and category checks need the file. From those lookups Agility keeps the model number only.
 
 ## 2. Hand a cart to the shop — `POST https://shop.wilsonappliance.com/api/shop/handoff`
 
@@ -505,6 +558,8 @@ The response tells the site what Agility knows about each line (brand, descripti
 Hold or display a price for longer than a minute, compute a price itself, or show a buy button for anything with `inquireOnly` or `paused`. The one exception (12/9): an open-box unit in `outlet` with `buyOnline: true` may have its own button on an `inquireOnly` model, labelled Open Box and sent as an `outlet: true` line. The shop re-prices at checkout regardless, so the worst case is a stale number on a card, not a wrong charge.
 
 ## Appendix — the add-on defaults, written out
+
+**Out of date: do not build from this.** Every list and pairing below is a picture taken on 11/12. Since 12/1 Wilson edits them in Agility, and `GET /api/shop/services` is the only place to read them.
 
 *A picture of `data/shop-addons.json` as of 11/12, generated from the file with the same code the shop uses to build `byKey`. This is what the shop offers until someone edits the map on Online Shop Orders; after that the live `GET /api/shop/services` response is the truth and this page may be behind. For reading and review — the site should not copy any of it.*
 

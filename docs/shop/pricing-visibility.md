@@ -13,7 +13,7 @@ The storefront shows a number on a product card only when the manufacturer's adv
    - **MAP exempt** ticked by hand on the Store Catalog page.
 3. **Open box** — the unit's ePASS serial type is **OPEN** (Andrew 11/10): open-box units are sold outside MAP and show their price. **DISPLAY** units do not — floor models keep the in-cart reveal so the showroom isn't sold off a chip at a time. On the card a DISPLAY unit is labelled **Floor Model**, an OPEN unit **Open Box**, so a shopper can see why one is priced and the other isn't.
 
-4. **Any price on landing** (12/9) — the brand is set to that step on **Online Shop Orders → Brands on the website**. Every unit of the brand shows our price on the card, whatever the MAP, and its sealed closeouts are not on the watch list below. It is meant for a brand with no advertising rule to follow. The same grid can keep a brand off the website, or show only its open-box units: see [brand-grid.md](brand-grid.md).
+4. **Any price on landing** (12/9) — the brand is set to that step on **Website Brand Rules**. Every unit of the brand shows our price on the card, whatever the MAP, and its sealed closeouts are not on the watch list below. It is meant for a brand with no advertising rule to follow. The same grid can keep a brand off the website, or show only its open-box units: see [brand-grid.md](brand-grid.md).
 
 ## Use L1 as MAP, by brand (11/18)
 

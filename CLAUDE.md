@@ -77,7 +77,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 
 **The shop**
 - A price the manufacturer does not let us advertise is never sent to a shop page (`docs/shop/pricing-visibility.md`).
-- Sub-Zero, Wolf, Cove and Gaggenau: new units are never sold online. Clearly labelled open-box units are (12/9). The brand grid on Online Shop Orders holds this (`docs/shop/brand-grid.md`).
+- Sub-Zero, Wolf, Cove and Gaggenau: new units are never sold online. Clearly labelled open-box units are (12/9). The brand grid on Website Brand Rules holds this (`docs/shop/brand-grid.md`).
 - A promo code is private until someone switches it on for the shop.
 - The Meta pixel and Google tag run only on the shop host, with advanced matching off and no personal data in them.
 
@@ -99,7 +99,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 | --- | --- | --- | --- |
 | Payments: links, card reader, saved cards, refunds | `dashboard.html`, `terminal.html`, `charge-saved-card.html`, `refund-dashboard.html` | `lib/stripe.js`, `lib/data*.js` | `docs/sales/payment-link-*.md`, `docs/service/card-on-file.md` |
 | Sign-in, permissions, audit | `user-admin.html`, `audit-log.html` | `lib/users-postgres.js` | `docs/ACCESS-CONTROL.md`, `docs/company/grant-by-page.md` |
-| Express shop (public) and its office side | `shop-home.html`, `shop.html`, `checkout.html`, `shop-orders.html`, `shop-catalog.html` | `lib/shop-*.js`, `lib/clearance-live.js`, `shop-offers.js` | `docs/shop/` |
+| Express shop (public) and its office side | `shop-home.html`, `shop.html`, `checkout.html`, `shop-orders.html`, `shop-catalog.html`, `website-brand-rules.html` | `lib/shop-*.js`, `lib/clearance-live.js`, `shop-offers.js` | `docs/shop/` |
 | Service: requests, queue, estimates, journey | `appliance-service-calls.html`, `service-estimates.html`, `service-journey.html` | `lib/service-*.js` | `docs/service/` |
 | Dispatch: capacity engine, install route board, fleet | `capacity.html`, `route-board.html`, `dispatch.html`, `fleet.html` | `lib/capacity-engine.js`, `lib/route-board.js` | `docs/dispatch/` |
 | Sales tools | `quote-follow-up.html`, `brand-sales.html`, `customer-master.html`, `inventory-lookup.html`, `trade-partners.html`, `commissions.html` | matching `lib/` names | `docs/sales/` |

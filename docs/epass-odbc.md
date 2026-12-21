@@ -610,7 +610,7 @@ that start with them). It is seeded once from the code default (or
 `blockedBrands` in `data/shop-map-policy.json`, if present) and read from
 memory, refreshed on every change and every 5 minutes.
 
-Since 12/9 that list is a grid, **Online Shop Orders → Brands on the website**:
+Since 12/9 that list is a grid, on its own page since 12/21, **Website Brand Rules**:
 each brand is on one of four steps (show nothing, show only open box, the
 usual MAP rules, any price on the card) and can be excluded from promo codes.
 Sub-Zero, Wolf, Cove and Gaggenau moved to "show only open box"; Wolf Gourmet

@@ -317,6 +317,7 @@ import { computeCashProjection } from "./lib/cash-projection.js";
 import { computePoHealth } from "./lib/po-health.js";
 import { VENDORS as PO_ETA_VENDORS, FIELDS as PO_ETA_FIELDS, readVendorWorkbook, guessMapping as guessPoEtaMapping, applySavedMapping as applyPoEtaSavedMapping, headerSignature as poEtaHeaderSignature, extractRows as extractPoEtaRows, matchRows as matchPoEtaRows, buildImportFile as buildPoEtaFile, IMPORT_FORMATS as PO_ETA_FORMATS, vendorByKey as poEtaVendorByKey } from "./lib/po-eta-import.js";
 import { buildCatalogCheck, catalogCheckCsv, CATALOG_ISSUES } from "./lib/catalog-check.js";
+import { WEBSITE_ISSUES, noteWebsiteLookup, flushWebsiteLookups, buildWebsiteCheck, websiteCheckCsv, getWebsiteCheckSettings, saveWebsiteCheckSettings, readSiteListFrom, maybeReadSiteList, runWebsiteAlert } from "./lib/website-catalog.js";
 import { getCatalog, resolveModel, supplierLabel, shopBucketFor, shopAccessoryBucketFor, invalidateCatalog } from "./lib/catalog-resolver.js";
 import { listServiceMapRows, isSeeded as serviceMapSeeded, isMiscId, overlayAddons, serviceMapView, applyServiceMapOp, resetServiceMap,
   listBrandMapRows, overlayBrandLayer, brandMapView, applyBrandMapOp, brandServicesKey, brandKeyOf,
@@ -794,6 +795,10 @@ const FIRST_PARTY_HOSTS = new Set([DASHBOARD_HOST, ...DASHBOARD_HOST_ALIASES, SE
 const SHOP_PARTNER_ORIGINS = new Set(String(process.env.SHOP_PARTNER_ORIGINS || "wilsonappliance.com,www.wilsonappliance.com,wilsonappliancetestsite.netlify.app")
   .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
 const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability)(\/|$)/;
+// True when a browser on the website itself made the request: its Origin is one of the website's hosts.
+function shopPartnerOriginOf(req) {
+  try { return SHOP_PARTNER_ORIGINS.has(new URL(String(req.headers.origin || "")).hostname.toLowerCase()); } catch { return false; }
+}
 app.use(cors((req, cb) => {
   const origin = req.headers.origin;
   if (!origin) return cb(null, { origin: true }); // same-origin / non-browser
@@ -1091,6 +1096,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/shop-orders.html",
   "/shop-catalog.html",
   "/shop-services.html", // Services, Connectors & Accessories (12/1): what goes with each kind of product, at every level
+  "/website-brand-rules.html", // Website Brand Rules (12/21): the "Brands on the website" grid, moved off Online Shop Orders
   "/shopper-profiles.html",
   "/dispatch.html",
   "/driver.html",
@@ -1205,6 +1211,7 @@ const JOB_CODE_PRESETS = {
       "/shop-orders.html",
       "/shop-catalog.html",
       "/shop-services.html",
+      "/website-brand-rules.html",
       "/capacity.html",
       "/spec-packages.html",
       "/event-rsvps.html",
@@ -1372,6 +1379,7 @@ const PAGE_LABELS = {
   "/shop-orders.html": "Online Shop Orders",
   "/shop-catalog.html": "Express Assortment Catalog",
   "/shop-services.html": "Services, Connectors & Accessories",
+  "/website-brand-rules.html": "Website Brand Rules",
   "/shopper-profiles.html": "Shopper Profiles",
   "/dispatch.html": "Delivery Dispatch",
   "/driver.html": "Driver Run Sheet",
@@ -1538,6 +1546,7 @@ const PAGE_CATEGORIES = [
       "/shop-orders.html",
       "/shop-catalog.html",
       "/shop-services.html",
+      "/website-brand-rules.html",
       "/capacity.html",
       "/promo-builder.html",
       "/sales-order-health.html",
@@ -1804,6 +1813,7 @@ const PAGE_IMPLIED_BY = {
   "/closed-estimates.html": "/service-estimates.html",
   "/shop-catalog.html": "/shop-orders.html",
   "/shop-services.html": "/shop-orders.html", // the editor that used to be two sections of Online Shop Orders
+  "/website-brand-rules.html": "/shop-orders.html", // the brand grid that used to be a section of Online Shop Orders (12/21)
   "/model-replacements.html": "/brand-sales.html", // the pointers the Brand Sales YoY compare counts with
   "/capacity.html": ["/dispatch-work.html", "/dispatch.html"], // Dispatch runs the capacity engine; anyone else is granted Capacity itself
   "/route-board.html": ["/dispatch-work.html", "/dispatch.html"], // Dispatch runs the board; anyone else granted Route Board can look and not move anything
@@ -10168,6 +10178,9 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
         ...more
       };
     });
+    // What the website asks about is remembered for Catalog Check's website view (12/21). It is held in memory
+    // and written a minute later, so it cannot slow a lookup or make one fail.
+    if (shopPartnerOriginOf(req)) noteWebsiteLookup(asked.map((model, i) => ({ model, itemModel: described[i]?.itemModel || "" })));
     res.setHeader("Cache-Control", "public, max-age=60");
     const area = where ? { zip: where.zip, area: tier, canOrderOnline: canBuyHere, specialOrders: tier === "express" && !paused, fee: tier === "none" ? null : shopDeliveryFeeFor(where.zip), message: tier === "none" ? shopOutsideAreaMessage(where.zip) : "" } : null;
     return res.json({ asOf: catalog.feedAt || null, mapAsOf: mapLookup.fetchedAt || null, paused, shop: shopBase, area, models });
@@ -15849,16 +15862,17 @@ app.post("/api/shop/delivery-zips/remove", requirePagePermission("/shop-orders.h
   } catch (err) { return res.status(400).json({ error: err.message || "Unable to remove those ZIPs." }); }
 });
 
-// Brands on the website (Shop Orders): the grid, one row per brand (12/9). It took the place of "Brands not sold
-// online"; /api/shop/blocked-brands is gone with it.
+// Brands on the website: the grid, one row per brand (12/9). It took the place of "Brands not sold online";
+// /api/shop/blocked-brands is gone with it. Since 12/21 the grid is on its own page, Website Brand Rules
+// (website-brand-rules.html), which rides the Online Shop Orders grant.
 const shopBrandGridOut = () => ({ steps: SHOP_BRAND_STEPS, standard: SHOP_BRAND_STEP_DEFAULT, ...shopBrandGrid() });
-app.get("/api/shop/brand-grid", requirePagePermission("/shop-orders.html"), async (req, res) => {
+app.get("/api/shop/brand-grid", requirePagePermission("/shop-orders.html", "/website-brand-rules.html"), async (req, res) => {
   try { await refreshShopBlockedBrands(); return res.json(shopBrandGridOut()); }
   catch (err) { return res.status(500).json({ error: err.message || "Unable to load the brands." }); }
 });
 // { brand, step, noPromo }: one row of the grid as it should now stand. { brand, add: true }: a name that is not on
 // the grid yet, added on the usual rules so nothing changes until a step is picked for it.
-app.post("/api/shop/brand-grid", requirePagePermission("/shop-orders.html"), async (req, res) => {
+app.post("/api/shop/brand-grid", requirePagePermission("/shop-orders.html", "/website-brand-rules.html"), async (req, res) => {
   try {
     const typed = String(req.body?.brand || "").replace(/\s+/g, " ").trim().slice(0, 40);
     const adding = req.body?.add === true;
@@ -15881,7 +15895,7 @@ app.post("/api/shop/brand-grid", requirePagePermission("/shop-orders.html"), asy
 });
 // Only a row that belongs to no brand on the list (a name typed by hand) can be taken off; a brand on the list
 // goes back to the ordinary rules by picking that step.
-app.delete("/api/shop/brand-grid/:entry", requirePagePermission("/shop-orders.html"), async (req, res) => {
+app.delete("/api/shop/brand-grid/:entry", requirePagePermission("/shop-orders.html", "/website-brand-rules.html"), async (req, res) => {
   try {
     await refreshShopBlockedBrands();
     const hit = shopBrandGrid().others.find((x) => brandKey(x.brand) === brandKey(req.params.entry));
@@ -23671,6 +23685,84 @@ app.get("/api/catalog-check.csv", requireCatalogCheck, async (req, res) => {
     return res.status(500).json({ error: "Unable to build the CSV right now." });
   }
 });
+
+// Website vs NetSuite (Andrew 12/21: "We need a wilsonappliance.com <--> NetSuite catalog mismatch alert
+// function for sure"). The second view of Catalog Check. The comparison, the tables and the alert are in
+// lib/website-catalog.js; docs/purchasing/website-vs-netsuite.md says what each count means.
+// The models sold online with sealed stock right now, or null while the shop's catalog is not ready.
+async function websiteCheckInStock() {
+  try {
+    if (!shopCatalogCache) { refreshShopCatalogInBackground(); return null; }
+    const [catalog, sources] = await Promise.all([computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS }), shopDescribeSources()]);
+    return shopFlagList(catalog, sources.displayByItem).filter((m) => m.flags.includes("in_stock")).map((m) => ({ model: m.model, displayModel: m.displayModel || "" }));
+  } catch { return null; }
+}
+let websiteCheckMemo = { at: 0, value: null, promise: null };
+async function websiteCheckCached(force = false) {
+  if (!force && websiteCheckMemo.value && Date.now() - websiteCheckMemo.at < 5 * 60 * 1000) return websiteCheckMemo.value;
+  if (!websiteCheckMemo.promise) {
+    websiteCheckMemo.promise = websiteCheckInStock().then((inStock) => buildWebsiteCheck({ inStock })).then((v) => { websiteCheckMemo = { at: Date.now(), value: v, promise: null }; return v; }).catch((err) => { websiteCheckMemo.promise = null; throw err; });
+  }
+  return websiteCheckMemo.promise;
+}
+app.get("/api/catalog-check/website", requireCatalogCheck, async (req, res) => {
+  try {
+    const result = await websiteCheckCached(req.query.refresh === "1");
+    const issue = String(req.query.issue || "");
+    const rows = issue ? result.rows.filter((r) => r.issues.includes(issue)) : result.rows;
+    // Where the website's list is read from and who is emailed are for executives to see and set.
+    const canSet = isExecutiveUser(req.authUser);
+    return res.json({ ...result, rows: rows.slice(0, 2000), rowsTotal: rows.length, issues: WEBSITE_ISSUES, canSet, ...(canSet ? { settings: await getWebsiteCheckSettings() } : {}) });
+  } catch (err) {
+    console.error("Website check failed:", err.message);
+    return res.status(500).json({ error: "Unable to compare the website with NetSuite right now." });
+  }
+});
+app.get("/api/catalog-check/website.csv", requireCatalogCheck, async (req, res) => {
+  try {
+    const result = await websiteCheckCached(false);
+    const issue = WEBSITE_ISSUES[String(req.query.issue || "")] ? String(req.query.issue) : "";
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="website-vs-netsuite${issue ? "_" + issue : ""}_${new Date().toISOString().slice(0, 10)}.csv"`);
+    return res.send(websiteCheckCsv(result, { issue }));
+  } catch (err) {
+    console.error("Website check CSV failed:", err.message);
+    return res.status(500).json({ error: "Unable to build the CSV right now." });
+  }
+});
+app.post("/api/catalog-check/website/settings", requireCatalogCheck, requireExecutiveApi, async (req, res) => {
+  try {
+    const saved = await saveWebsiteCheckSettings(req.body || {}, { allowedHosts: SHOP_PARTNER_ORIGINS });
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "website_check_settings", targetUserId: null, detail: { ...("listUrl" in saved ? { listUrl: saved.listUrl } : {}), ...("alertEmails" in saved ? { alertEmails: saved.alertEmails.length } : {}) } }).catch(() => {});
+    return res.json({ ok: true, settings: await getWebsiteCheckSettings() });
+  } catch (err) {
+    if (!err?.plain) console.error("Website check settings failed:", err.message);
+    return res.status(err?.plain ? 400 : 500).json({ error: err?.plain ? err.message : "Unable to save right now." });
+  }
+});
+app.post("/api/catalog-check/website/read-list", requireCatalogCheck, requireExecutiveApi, async (req, res) => {
+  try {
+    const settings = await getWebsiteCheckSettings();
+    const read = await readSiteListFrom(settings.listUrl, { allowedHosts: SHOP_PARTNER_ORIGINS });
+    websiteCheckMemo = { at: 0, value: null, promise: null };
+    return res.json({ ok: true, ...read });
+  } catch (err) {
+    if (!err?.plain) console.error("Website list read failed:", err.message);
+    return res.status(err?.plain ? 400 : 500).json({ error: err?.plain ? err.message : "Could not read the website's list right now." });
+  }
+});
+// Written once a minute; read and alerted once an hour. Both are safe when two copies of the server run:
+// a model written twice is one row, and the day's alert is claimed in one statement.
+setInterval(() => { flushWebsiteLookups().catch(() => {}); }, 60 * 1000).unref?.();
+async function websiteCheckHourly() {
+  try {
+    const read = await maybeReadSiteList({ allowedHosts: SHOP_PARTNER_ORIGINS });
+    if (read.read) websiteCheckMemo = { at: 0, value: null, promise: null };
+    await runWebsiteAlert({ inStock: websiteCheckInStock, send: sendAuthEmail, baseUrl: `https://${DASHBOARD_HOST}` });
+  } catch (err) { if (!/DATABASE_URL/.test(String(err?.message))) console.error("Website check (hourly) failed:", err.message); }
+}
+setInterval(websiteCheckHourly, 60 * 60 * 1000).unref?.();
+setTimeout(websiteCheckHourly, 90 * 1000).unref?.();
 
 const requirePoEta = requirePagePermission("/po-eta-import.html");
 const poEtaUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });

@@ -23,7 +23,7 @@ Promo codes are managed on **Online Shop Orders → Promo codes**. A shopper typ
 
 ## Brands excluded from promo codes (12/9)
 
-Andrew, 12/9: "add a checkbox for brand is excluded from promo codes". The box is on **Online Shop Orders → Brands on the website**, one per brand.
+Andrew, 12/9: "add a checkbox for brand is excluded from promo codes". The box is on **Website Brand Rules**, one per brand.
 
 - A code takes nothing off a ticked brand's appliances, or off their installation.
 - Those appliances don't count toward the code's minimum.

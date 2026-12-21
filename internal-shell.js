@@ -356,6 +356,7 @@
           { href: "shop-orders.html", title: "Online Shop Orders" },
           { href: "shop-catalog.html", title: "Express Assortment Catalog" },
           { href: "shop-services.html", title: "Services, Connectors & Accessories" },
+          { href: "website-brand-rules.html", title: "Website Brand Rules" },
           { href: "promo-builder.html", title: "Promo Item Builder" },
           { href: "spec-packages.html", title: "Spec Packages" },
           { href: "terms-signatures.html", title: "Terms & Conditions Signatures" }

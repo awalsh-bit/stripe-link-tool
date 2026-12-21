@@ -2,7 +2,7 @@
 
 *Added 12/9. Andrew: "We need a multi-step don't show these on the website grid by brand." The steps and the checkbox are his: "Show nothing", "Show only open box", "Show any price in cart; MAP on landing", "Show any price on landing", and "a checkbox for brand is excluded from promo codes". The reason: "Gaggenau and SZWC are approved for clearly labeled open box sales online."*
 
-**Online Shop Orders → Brands on the website.** It took the place of *Brands not sold online*, which could only say yes or no. Anyone who can open Online Shop Orders can change it.
+**Sales → Website Brand Rules** (`website-brand-rules.html`). The grid was a section of Online Shop Orders, *Brands on the website*, until 12/21: see *Moved to its own page* at the end. It took the place of *Brands not sold online*, which could only say yes or no. Anyone who can open Online Shop Orders can open it and change it.
 
 ## The four steps
 
@@ -94,3 +94,29 @@ Not tested from here: the real ePASS data, and the main website.
   - Rows are read into memory at start, on every change and every 5 minutes; a change drops the cached catalog and offers.
 - **`lib/shop-seo.js`:** `resolveShopView()` returns `openBox` for a brand page made only of open-box-only units and leaves such brands out of `brands` outside the Outlet; `shopViewMeta()` words the title and description.
 - **`shop.html`** `cartTotals()` mirrors the server's promo amounts (`promoItemsTotal`, `promoDelivery`, `promoInstallTotal`). **`checkout.html`** and **`shop-offers.js`** show `excludes`. **`shop-orders.html`** holds the grid (`drawBrands`, `saveBrand`).
+
+## Moved to its own page (12/21)
+
+Andrew, 12/21, with two workbooks of Trey's: "move the brand page from the online shop orders integrated to a dedicated page for website brand rules only". Earlier that day: "We are going to enhance the brand rules functionality, that's about to hit you as an Excel book that Trey made".
+
+- **The grid is now Website Brand Rules**, in the Sales menu under Services, Connectors & Accessories. Its table, its styles and its script were moved as they were. On its own page the grid opens with the page and uses the height of the window.
+- **Online Shop Orders** has a short card where the grid was, *Brands on the website*, with a button that opens the new page.
+- **Who can use it did not change.** The page rides the Online Shop Orders grant, the way Services, Connectors & Accessories does (`PAGE_IMPLIED_BY`). It can also be granted by itself in User Admin, to someone who should set brand rules and not see web orders.
+- **The rules did not change**, and neither did anything that follows them: the shop, the checkout, the website's lookup, the inventory feed.
+
+**Not built: anything from Trey's workbooks.** They list, by brand, whether lifestyle images are approved, whether a landing page is needed, which product families the brand has, which price may be displayed (MSRP, UMRP, MAP), and who gave permission for product photos and logos. One of them also holds sign-in names and passwords for the makers' asset libraries, which must never be put in Agility or in this folder. Which of those columns become rules on this page is Andrew's to say.
+
+### Tested
+
+Against a made-up grid, in a browser (53 checks): the new page beside the grid as it was on Online Shop Orders, the same 35 rows on the same steps with the same boxes ticked and the same count line; a change that shows less saving at once and one that shows more asking first, each with the same request as before; the promo box; Find a brand; Only brands with a setting; Brand not listed; taking a typed brand off; a typed name with markup shown as text; Online Shop Orders with only the grid's words gone and the button in their place, and no new script error; the menu entry; someone without the page refused; all four colour schemes at desktop and phone width, with all five columns fitting on a phone and the headings staying put.
+
+### Not tested
+
+The full server, so the page's place in User Admin and the grant riding Online Shop Orders are read from the code (they copy Services, Connectors & Accessories line for line), not run. The real grid's data.
+
+### Where the code is
+
+- `website-brand-rules.html` (new).
+- `shop-orders.html`: the grid's styles, card and script removed; the pointer card added.
+- `internal-shell.js`: the menu entry.
+- `server.js`: `/website-brand-rules.html` in `INTERNAL_PAGE_PATHS`, `PAGE_LABELS`, the Sales preset, the Sales category and `PAGE_IMPLIED_BY`; the three `/api/shop/brand-grid` routes accept either page.

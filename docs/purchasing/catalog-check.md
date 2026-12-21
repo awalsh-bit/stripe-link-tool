@@ -2,6 +2,8 @@
 
 Purchasing → **Catalog Check (NetSuite vs ePASS)** (`catalog-check.html`). Added 2026-10-25 for Andrew: NetSuite is to be the source of truth for brand, supplier and the merchandise hierarchy across Agility; this page shows where ePASS and NetSuite disagree so the fix can be made in NetSuite.
 
+**Since 12/21 the page has a second view, Website vs NetSuite:** see [website-vs-netsuite.md](website-vs-netsuite.md). This doc is about the first view, which did not change.
+
 ## How to use it
 
 1. Export items from NetSuite (the saved search that produces `Items436.csv`: Brand, Display Name, Model Number, Type, Base Price, Supplier, Merch Category / Class / Subclass …).

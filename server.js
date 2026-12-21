@@ -318,6 +318,7 @@ import { computePoHealth } from "./lib/po-health.js";
 import { VENDORS as PO_ETA_VENDORS, FIELDS as PO_ETA_FIELDS, readVendorWorkbook, guessMapping as guessPoEtaMapping, applySavedMapping as applyPoEtaSavedMapping, headerSignature as poEtaHeaderSignature, extractRows as extractPoEtaRows, matchRows as matchPoEtaRows, buildImportFile as buildPoEtaFile, IMPORT_FORMATS as PO_ETA_FORMATS, vendorByKey as poEtaVendorByKey } from "./lib/po-eta-import.js";
 import { buildCatalogCheck, catalogCheckCsv, CATALOG_ISSUES } from "./lib/catalog-check.js";
 import { WEBSITE_ISSUES, noteWebsiteLookup, flushWebsiteLookups, buildWebsiteCheck, websiteCheckCsv, getWebsiteCheckSettings, saveWebsiteCheckSettings, readSiteListFrom, maybeReadSiteList, runWebsiteAlert } from "./lib/website-catalog.js";
+import { BRAND_SHEET_FIELDS, listBrandSheet, saveBrandSheetRow, removeBrandSheetRow, brandRowsFromWorkbook, importBrandSheet, listNetsuiteBrands, matchBrandSheet } from "./lib/website-brand-sheet.js";
 import { getCatalog, resolveModel, supplierLabel, shopBucketFor, shopAccessoryBucketFor, invalidateCatalog } from "./lib/catalog-resolver.js";
 import { listServiceMapRows, isSeeded as serviceMapSeeded, isMiscId, overlayAddons, serviceMapView, applyServiceMapOp, resetServiceMap,
   listBrandMapRows, overlayBrandLayer, brandMapView, applyBrandMapOp, brandServicesKey, brandKeyOf,
@@ -794,7 +795,7 @@ const FIRST_PARTY_HOSTS = new Set([DASHBOARD_HOST, ...DASHBOARD_HOST_ALIASES, SE
 // things cross-origin: the stock lookup and the cart handoff. Nothing else.
 const SHOP_PARTNER_ORIGINS = new Set(String(process.env.SHOP_PARTNER_ORIGINS || "wilsonappliance.com,www.wilsonappliance.com,wilsonappliancetestsite.netlify.app")
   .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
-const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability)(\/|$)/;
+const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability|delivery-area)(\/|$)/;
 // True when a browser on the website itself made the request: its Origin is one of the website's hosts.
 function shopPartnerOriginOf(req) {
   try { return SHOP_PARTNER_ORIGINS.has(new URL(String(req.headers.origin || "")).hostname.toLowerCase()); } catch { return false; }
@@ -943,6 +944,7 @@ const SHOP_PUBLIC_API_PREFIXES = [
   "/api/shop/reviews-summary", // the review rating the shop header shows (data/about-wilson.json, 11/20)
   "/api/shop/stock", // the public website's "in stock at Wilson?" lookup (CORS-allowed partner origins)
   "/api/shop/availability", // what a ZIP can do: area, delivery fee, the days on offer (the website's delivery and pickup flags, 12/1)
+  "/api/shop/delivery-area", // the website's delivery ZIP call (12/21): does Wilson deliver to a ZIP and for what fee, or the whole fee table
   "/api/shop/handoff", // website -> shop cart handoff (POST makes a token, GET reads it)
   "/api/shop/checkout", // the standalone checkout's one call: the cart worked out, priced and scheduled (11/30)
   "/api/shop/submit-quote", // a cart of nothing but special-order lines, sent as a pricing request. It was missing here (found 11/30), so the shop's "Request pricing" answered "Authentication required."
@@ -10024,6 +10026,34 @@ app.get("/api/shop/availability", shopAvailabilityLimiter, async (req, res) => {
   } catch (err) { console.error("Shop availability failed:", err.message); return res.status(500).json({ error: "Availability unavailable." }); }
 });
 
+// The website's delivery ZIP call (Andrew 12/21: "we need to answer his delivery ZIP call for the delivery fee
+// table from the delivery zip table in Agility"). The website was already asking this address and nothing
+// answered. Both answers come from the lists on Online Shop Orders (Delivery ZIP codes), through the same
+// shopDeliveryArea and shopDeliveryFeeFor the checkout charges from, so a fee shown on the website is the fee charged.
+//   GET /api/shop/delivery-area?zip=78620   one ZIP: does Wilson deliver there, and for what fee
+//   GET /api/shop/delivery-area             the whole table: every ZIP Wilson delivers to and its fee
+// The days on offer are not here: they are in /api/shop/availability.
+const shopDeliveryAreaRow = (zip) => {
+  const where = shopDeliveryArea(zip);
+  const none = where.area === "none";
+  return { zip: where.zip, delivers: !none, area: where.area, city: where.city || "", fee: none ? null : shopDeliveryFeeFor(where.zip), schedule: none ? null : where.area === "express" ? "pick" : "call" };
+};
+app.get("/api/shop/delivery-area", shopAvailabilityLimiter, (req, res) => {
+  try {
+    const asked = String(req.query.zip ?? "").trim();
+    if (asked) {
+      const zip = cleanShopZip(asked.slice(0, 5));
+      if (!zip) return res.status(400).json({ error: "Pass ?zip=78620 (a 5-digit ZIP code)." });
+      const row = shopDeliveryAreaRow(zip);
+      res.setHeader("Cache-Control", "public, max-age=60");
+      return res.json({ ...row, standardFee: SHOP_DELIVERY_OFFER.price, message: row.delivers ? "" : shopOutsideAreaMessage(zip) });
+    }
+    const zips = [...new Set([...shopZipSet, ...shopDeliveryZipMap.keys()])].map(shopDeliveryAreaRow).filter((r) => r.zip && r.delivers).sort((a, b) => a.zip.localeCompare(b.zip));
+    res.setHeader("Cache-Control", "public, max-age=300");
+    return res.json({ count: zips.length, standardFee: SHOP_DELIVERY_OFFER.price, zips });
+  } catch (err) { console.error("Shop delivery area failed:", err.message); return res.status(500).json({ error: "Delivery area unavailable." }); }
+});
+
 // The whole in-stock list in one call (Gavin, 11/9: an "In Stock" filter
 // has to know every model in a category, not the 50 on screen). Model
 // numbers only — sealed ATS units, sellable online — no prices, no counts.
@@ -15906,6 +15936,63 @@ app.delete("/api/shop/brand-grid/:entry", requirePagePermission("/shop-orders.ht
     recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "shop_brand_rule_removed", targetUserId: null, detail: { brand: String(hit.brand).slice(0, 40), was: { step: hit.step, noPromo: !!hit.noPromo }, removed } }).catch(() => {});
     return res.json({ ok: true, removed, ...shopBrandGridOut() });
   } catch (err) { return res.status(400).json({ error: err.message || "Unable to remove that brand." }); }
+});
+
+// The brand sheet on Website Brand Rules (Andrew 12/21: "I want the brand rules page to have all of the columns
+// from Trey's spreadsheet including the links to the brand page and the distributor sites and I want to control
+// pricing like all of those columns"). One row per brand; lib/website-brand-sheet.js holds the columns and the
+// workbook reader, which never looks at a sign-in or password column. Each row is shown beside its NetSuite
+// brand, flagged when NetSuite has none. The four pricing switches are kept here and are NOT yet followed by
+// the website's lookup (pricingLive: false). See docs/shop/brand-sheet.md.
+const requireBrandRules = requirePagePermission("/shop-orders.html", "/website-brand-rules.html");
+const brandSheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
+const brandSheetFile = (req, res, next) => brandSheetUpload.single("file")(req, res, (err) => (err || !req.file ? res.status(400).json({ error: "Choose the workbook (.xlsx, 8 MB at most)." }) : next()));
+async function brandSheetOut() {
+  const [rows, netsuite] = await Promise.all([listBrandSheet(), listNetsuiteBrands()]);
+  const matched = matchBrandSheet(rows, netsuite);
+  return { fields: BRAND_SHEET_FIELDS, pricingLive: false, rows: matched.rows, netsuite: { known: matched.known, missing: matched.missing, brands: netsuite.map((n) => n.brand), notOnSheet: matched.notOnSheet } };
+}
+const brandSheetFailed = (res, err, fallback) => {
+  if (!err?.plain) console.error("Brand sheet failed:", err.message);
+  return res.status(err?.plain ? 400 : 500).json({ error: err?.plain ? err.message : fallback });
+};
+app.get("/api/shop/brand-sheet", requireBrandRules, async (req, res) => {
+  try { return res.json(await brandSheetOut()); }
+  catch (err) { return brandSheetFailed(res, err, "Unable to load the brand sheet."); }
+});
+// { brand, changes: { field: value } }: the fields of one brand as they should now stand. A brand not on the sheet is added.
+app.post("/api/shop/brand-sheet", requireBrandRules, async (req, res) => {
+  try {
+    const out = await saveBrandSheetRow({ brand: req.body?.brand, changes: req.body?.changes, by: req.authUser?.email || "" });
+    websiteCheckMemo = { at: 0, value: null, promise: null }; // Catalog Check flags a brand NetSuite lacks
+    if (out.added || out.changed.length) recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: out.added ? "brand_sheet_added" : "brand_sheet_set", targetUserId: null, detail: { brand: out.row.brand, fields: out.changed } }).catch(() => {});
+    return res.json({ ok: true, ...(await brandSheetOut()) });
+  } catch (err) { return brandSheetFailed(res, err, "Unable to save that brand."); }
+});
+app.delete("/api/shop/brand-sheet/:brand", requireBrandRules, async (req, res) => {
+  try {
+    const removed = await removeBrandSheetRow(req.params.brand);
+    websiteCheckMemo = { at: 0, value: null, promise: null };
+    if (removed) recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "brand_sheet_removed", targetUserId: null, detail: { brand: removed } }).catch(() => {});
+    return res.json({ ok: true, removed, ...(await brandSheetOut()) });
+  } catch (err) { return brandSheetFailed(res, err, "Unable to remove that brand."); }
+});
+// The workbook itself: its Brands sheet (or its first). Sign-in and password columns are left out by their
+// headings and never read; the pricing columns are left out too, so a brand keeps the switches set here.
+app.post("/api/shop/brand-sheet/import", requireBrandRules, brandSheetFile, async (req, res) => {
+  try {
+    let table = null;
+    try {
+      const book = readWorkbook(req.file.buffer, { type: "buffer" });
+      const sheet = book.Sheets.Brands || book.Sheets[book.SheetNames[0]];
+      table = xlsxUtils.sheet_to_json(sheet, { header: 1, defval: "", blankrows: false });
+    } catch { return res.status(400).json({ error: "That file could not be read as a workbook." }); }
+    const parsed = brandRowsFromWorkbook(table);
+    const imported = await importBrandSheet({ rows: parsed.rows, by: req.authUser?.email || "" });
+    websiteCheckMemo = { at: 0, value: null, promise: null };
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "brand_sheet_imported", targetUserId: null, detail: { ...imported, leftOut: parsed.left.secret.length + parsed.left.pricing.length + parsed.left.unknown.length } }).catch(() => {});
+    return res.json({ ok: true, imported: { ...imported, left: parsed.left }, ...(await brandSheetOut()) });
+  } catch (err) { return brandSheetFailed(res, err, "Unable to bring that workbook in."); }
 });
 
 // Brands whose L1 counts as MAP (Express Assortment Catalog, 11/18). Anyone

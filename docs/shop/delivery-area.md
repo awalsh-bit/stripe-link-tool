@@ -67,3 +67,21 @@ To change what express customers pay: filter "In the express area", then Set fee
 - `shop.html`: the `zipStrip` form and the cart's `czForm`; `applyZipInfo` / `setZip` / `zipAnswerHtml`. The fulfillment payload carries `zip`.
 - `lib/shop-product-page.js` + `data/product-pages/template.html`: the product page's `zipBox` (buy mode only).
 - `shop-orders.html`: the `dzCard` section, and the `Schedule by hand` tag on an order whose `delivery.manualSchedule` is set.
+
+## The website's delivery ZIP call (12/21)
+
+Andrew, 12/21: "from the updates we got from Gavin's work, did it pickup the refreshed delivery fees by ZIP?" It had not: the website was asking `GET /api/shop/delivery-area?zip=`, an address Agility never had, and the only other delivery price it could read was the one standard fee in `/api/shop/services`. Then: "we need to answer his delivery ZIP call for the delivery fee table from the delivery zip table in Agility".
+
+- **`GET /api/shop/delivery-area?zip=78620`** answers for one ZIP: `delivers`, `area`, `city`, `fee`, `schedule`, `standardFee`, `message`.
+- **`GET /api/shop/delivery-area`** with no ZIP answers with every ZIP Wilson delivers to and its fee, for a fee table.
+- Both come from the two lists on Online Shop Orders (the online scheduling ZIPs and Delivery ZIP codes) through `shopDeliveryArea` and `shopDeliveryFeeFor`, the same two the checkout charges from. A ZIP on the delivery list with no fee set is not delivered to yet, as everywhere else.
+- A change to a fee in Agility is in the answer within five minutes, with no deploy.
+- Public on the shop host, callable from the website's own addresses, 120 calls per 10 minutes per address (shared with `/api/shop/availability`). It gives no mileage and no staff name.
+
+The website's side is in `website-integration.md`, section 1d.
+
+**Tested** (18 checks, the route as written in `server.js` with made-up ZIP lists and Agility's own `deliveryAreaFor`): a scheduling-area ZIP with and without its own fee; a wider-area ZIP; a $0 fee; a ZIP listed with no fee; a ZIP on neither list; ZIP+4; four malformed ZIPs refused; the table listing each delivered ZIP once and agreeing with the one-ZIP answer for every row; the website allowed to call it and nothing else opened.
+
+**Not tested:** the full server, the real ZIP lists, and the website calling it. What fields the website's code expects from this address is not known: its note said only that it "should say whether we deliver there and what delivery costs".
+
+**Code:** `shopDeliveryAreaRow` and `GET /api/shop/delivery-area` in `server.js`, after `/api/shop/availability`; the address added to `SHOP_PUBLIC_API_PREFIXES` and `SHOP_PARTNER_PATH`.

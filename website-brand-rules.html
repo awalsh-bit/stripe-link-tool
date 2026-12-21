@@ -58,6 +58,45 @@
     /* On its own page the grid can use the height of the window. */
     .bg-wrap { max-height: max(360px, calc(100vh - 300px)); }
     @media (max-width: 640px) { body { padding: 14px 12px 40px; } .surface { padding: 16px; } }
+    /* The brand sheet (12/21): Trey's columns, one row per brand. Wide by nature: it scrolls sideways in its box,
+       with the brand names staying put. */
+    h3 { margin: 0 0 4px; font-size: 17px; }
+    .bs-wrap { max-height: max(360px, calc(100vh - 260px)); overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: 12px; }
+    table.bs { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
+    table.bs th, table.bs td { padding: 6px 9px; border-bottom: 1px solid #eef2f7; white-space: nowrap; text-align: center; }
+    table.bs thead th { position: sticky; z-index: 2; background: #f8fafc; color: #475569; font-size: 11px; font-weight: 700; line-height: 1.2; }
+    table.bs thead tr.g th { top: 0; height: 26px; text-align: left; border-left: 1px solid var(--border); }
+    table.bs thead tr.l th { top: 26px; border-bottom: 1px solid var(--border); white-space: normal; min-width: 62px; max-width: 110px; vertical-align: bottom; }
+    table.bs thead th:first-child, table.bs tbody th { position: sticky; left: 0; text-align: left; }
+    table.bs thead th:first-child { z-index: 4; border-left: none; }
+    table.bs tbody th { z-index: 1; background: #fff; font-weight: 600; min-width: 170px; max-width: 240px; white-space: normal; }
+    table.bs td.first, table.bs th.first { border-left: 1px solid var(--border); }
+    table.bs td.t { text-align: left; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+    table.bs input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); cursor: pointer; vertical-align: middle; }
+    table.bs select { border: 1px solid var(--border); border-radius: 8px; padding: 3px 6px; font-size: 12.5px; background: #fff; color: inherit; }
+    table.bs a { color: var(--primary); font-weight: 600; }
+    .bs-flag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #ffe4e6; color: #9f1239; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+    .bs-ns { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
+    .bs-edit { border: none; background: none; color: var(--primary); font-size: 11.5px; font-weight: 600; padding: 0; margin-left: 8px; cursor: pointer; text-decoration: underline; }
+    .bs-none { color: var(--muted); padding: 14px; text-align: left; }
+    .ws-snap-meta.bad { color: #991b1b; }
+    dialog.bs-dialog { border: 1px solid var(--border); border-radius: 16px; padding: 20px; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; color: var(--text); background: #fff; }
+    dialog.bs-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+    .bs-form { display: grid; gap: 10px; margin: 12px 0 16px; }
+    .bs-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+    .bs-form input { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 14px; width: 100%; background: #fff; color: var(--text); }
+    .bs-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    button.go { border: none; border-radius: 10px; padding: 9px 16px; font-size: 13px; font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; }
+    button.danger { border: 1px solid #fca5a5; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600; background: #fff; color: #b91c1c; cursor: pointer; margin-left: auto; }
+    html[data-theme="dark"] table.bs thead th { background: #182338; color: #cbd5e1; border-color: #273246; }
+    html[data-theme="dark"] table.bs tbody th { background: #131c2e; color: #e5e7eb; }
+    html[data-theme="dark"] table.bs th, html[data-theme="dark"] table.bs td, html[data-theme="dark"] .bs-wrap { border-color: #273246; }
+    html[data-theme="dark"] table.bs a, html[data-theme="dark"] .bs-edit { color: #7cc48f; }
+    html[data-theme="dark"] .bs-flag { background: #4c0519; color: #fecdd3; }
+    html[data-theme="dark"] .ws-snap-meta.bad { color: #fca5a5; }
+    html[data-theme="dark"] dialog.bs-dialog { background: #131c2e; color: #e5e7eb; border-color: #273246; }
+    html[data-theme="dark"] button.danger { background: #3b1111; color: #fca5a5; border-color: #7f1d1d; }
+    html[data-theme="dark"] button.go { background: #16301d; color: #86efac; }
   </style>
 </head>
 <body data-shell-label="Website Brand Rules" data-shell-icon="sales">
@@ -88,6 +127,38 @@
         <button type="button" class="quiet" id="brandAddBtn">Add</button>
       </div>
     </div>
+
+    <div class="surface" id="sheetCard">
+      <h3>Brand sheet</h3>
+      <div class="exp-sub" id="sheetSummary"></div>
+      <div class="exp-row">
+        <input type="search" class="bg-find" id="sheetFind" placeholder="Find a brand" aria-label="Find a brand on the sheet">
+        <label class="bg-only"><input type="checkbox" id="sheetFlagOnly">Only brands not in NetSuite</label>
+        <button type="button" class="quiet" id="sheetImportBtn">Import workbook</button>
+        <input type="file" id="sheetFile" accept=".xlsx,.xlsm" hidden>
+        <span class="ws-snap-meta" id="sheetStatus" role="status"></span>
+      </div>
+      <div class="bs-wrap">
+        <table class="bs"><thead id="sheetHead"></thead><tbody id="sheetBody"><tr><td class="bs-none">Loading…</td></tr></tbody></table>
+      </div>
+      <div class="exp-row" style="margin-bottom:0;">
+        <input type="text" class="bg-find" id="sheetAdd" placeholder="Add a brand" maxlength="60" aria-label="Add a brand to the sheet">
+        <button type="button" class="quiet" id="sheetAddBtn">Add</button>
+      </div>
+    </div>
+
+    <dialog class="bs-dialog" id="sheetDialog" aria-labelledby="sheetDialogTitle">
+      <h3 id="sheetDialogTitle"></h3>
+      <form method="dialog" id="sheetForm">
+        <div class="bs-form" id="sheetFormFields"></div>
+        <div class="bs-actions">
+          <button type="submit" class="go" value="save">Save</button>
+          <button type="button" class="quiet" id="sheetCancel">Cancel</button>
+          <button type="button" class="danger" id="sheetRemove">Remove from the sheet</button>
+        </div>
+      </form>
+      <datalist id="sheetNsBrands"></datalist>
+    </dialog>
 
     <div id="internal-shell-footer"></div>
   </div>
@@ -179,6 +250,92 @@
       });
       document.getElementById("brandAdd").addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("brandAddBtn").click(); });
       loadBrands();
+
+      // ---- The brand sheet (12/21): Trey's columns, one row per brand, each beside its NetSuite brand ----
+      // A tick or a choice saves at once. Words and links are edited in the box that Edit opens.
+      const $ = (id) => document.getElementById(id);
+      let sheet = null, editing = null;
+      const sheetSay = (text, bad) => { const el = $("sheetStatus"); el.textContent = text || ""; el.classList.toggle("bad", !!bad); };
+      const isLink = (v) => /^https?:\/\//i.test(String(v || ""));
+      const hostOf = (v) => { try { return new URL(v).hostname.replace(/^www\./, ""); } catch { return "link"; } };
+      function drawSheet() {
+        const fields = sheet.fields, q = $("sheetFind").value.trim().toLowerCase(), flagOnly = $("sheetFlagOnly").checked;
+        const groups = []; for (const f of fields) { const g = groups[groups.length - 1]; if (g && g.name === f.group) g.n += 1; else groups.push({ name: f.group, n: 1 }); }
+        const firstOf = new Set(); { let seen = ""; for (const f of fields) { if (f.group !== seen) { firstOf.add(f.id); seen = f.group; } } }
+        $("sheetHead").innerHTML = `<tr class="g"><th scope="col" rowspan="2">Brand</th>${groups.map((g) => `<th colspan="${g.n}" scope="colgroup">${escZ(g.name)}${g.name === "Pricing" && !sheet.pricingLive ? " · not live yet" : ""}</th>`).join("")}</tr>
+          <tr class="l">${fields.map((f) => `<th scope="col" class="${firstOf.has(f.id) ? "first" : ""}">${escZ(f.label)}</th>`).join("")}</tr>`;
+        const rows = sheet.rows.map((r, i) => ({ r, i })).filter(({ r }) => (!q || [r.brand, r.distributor, r.netsuiteName].some((v) => String(v || "").toLowerCase().includes(q))) && (!flagOnly || r.inNetsuite === false));
+        $("sheetBody").innerHTML = rows.map(({ r, i }) => `<tr data-sheet-row="${i}">
+            <th scope="row">${escZ(r.brand)}${r.inNetsuite === false ? '<span class="bs-flag">Not in NetSuite</span>' : ""}<button type="button" class="bs-edit" data-sheet-edit="${i}" aria-label="Edit ${escZ(r.brand)}">Edit</button>${r.netsuiteName && r.netsuiteName.toLowerCase() !== r.brand.toLowerCase() ? `<span class="bs-ns">NetSuite: ${escZ(r.netsuiteName)}</span>` : ""}</th>
+            ${fields.map((f) => { const v = r[f.id], cls = firstOf.has(f.id) ? "first" : "";
+              if (f.kind === "flag") return `<td class="${cls}"><input type="checkbox" data-f="${f.id}"${v ? " checked" : ""} aria-label="${escZ(r.brand)}: ${escZ(f.label)}"></td>`;
+              if (f.kind === "pick") return `<td class="${cls}"><select data-f="${f.id}" aria-label="${escZ(r.brand)}: ${escZ(f.label)}">${f.options.map((o) => `<option value="${escZ(o)}"${o === v ? " selected" : ""}>${escZ(o || "—")}</option>`).join("")}</select></td>`;
+              if (f.kind === "link" && isLink(v)) return `<td class="t ${cls}"><a href="${escZ(v)}" target="_blank" rel="noopener noreferrer" title="${escZ(v)}">${escZ(hostOf(v))}</a></td>`;
+              return `<td class="t ${cls}" title="${escZ(v || "")}">${escZ(v || "")}</td>`; }).join("")}</tr>`).join("")
+          || `<tr><td class="bs-none" colspan="${fields.length + 1}">${sheet.rows.length ? "No brand by that name." : "No brands yet. Import the workbook, or add a brand."}</td></tr>`;
+        const n = sheet.rows.length, miss = sheet.netsuite.known ? sheet.netsuite.missing : null;
+        $("sheetSummary").textContent = `${n} brand${n === 1 ? "" : "s"}${miss == null ? "" : ` · ${miss} not in NetSuite`}`;
+      }
+      function renderSheet(out) { sheet = out; $("sheetNsBrands").innerHTML = (out.netsuite.brands || []).map((b) => `<option value="${escZ(b)}">`).join(""); drawSheet(); }
+      async function loadSheet() {
+        try { renderSheet(await api("/api/shop/brand-sheet")); }
+        catch (err) { $("sheetBody").innerHTML = `<tr><td class="bs-none"></td></tr>`; sheetSay(err.message, true); }
+      }
+      async function saveSheet(brand, changes, done) {
+        sheetSay("Saving…");
+        try { renderSheet(await api("/api/shop/brand-sheet", { method: "POST", body: JSON.stringify({ brand, changes }) })); sheetSay(done || `${brand} saved.`); return true; }
+        catch (err) { sheetSay(err.message, true); drawSheet(); return false; }
+      }
+      $("sheetFind").addEventListener("input", drawSheet);
+      $("sheetFlagOnly").addEventListener("change", drawSheet);
+      $("sheetBody").addEventListener("change", (e) => {
+        const tr = e.target.closest("[data-sheet-row]"), f = e.target.dataset.f; if (!tr || !f) return;
+        const r = sheet.rows[Number(tr.dataset.sheetRow)]; if (!r) return;
+        saveSheet(r.brand, { [f]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+      });
+      $("sheetBody").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-sheet-edit]"); if (!b) return;
+        editing = sheet.rows[Number(b.dataset.sheetEdit)]; if (!editing) return;
+        $("sheetDialogTitle").textContent = editing.brand;
+        $("sheetFormFields").innerHTML = sheet.fields.filter((f) => f.kind === "text" || f.kind === "link").map((f) => `<label>${escZ(f.label)}<input type="text" name="${f.id}" value="${escZ(editing[f.id] || "")}" maxlength="${f.kind === "link" ? 600 : f.max}"${f.id === "netsuiteBrand" ? ' list="sheetNsBrands" placeholder="Pick NetSuite\'s name for this brand"' : ""} autocomplete="off"></label>`).join("");
+        $("sheetDialog").showModal();
+      });
+      $("sheetCancel").addEventListener("click", () => $("sheetDialog").close("cancel"));
+      $("sheetForm").addEventListener("submit", async (e) => {
+        e.preventDefault(); if (!editing) return;
+        const changes = {}; for (const el of $("sheetFormFields").querySelectorAll("input")) if (el.value.trim() !== String(editing[el.name] || "")) changes[el.name] = el.value;
+        $("sheetDialog").close("save");
+        if (Object.keys(changes).length) await saveSheet(editing.brand, changes);
+      });
+      $("sheetRemove").addEventListener("click", async () => {
+        if (!editing || !confirm(`Remove ${editing.brand} from the sheet? Its row and its settings here are deleted.`)) return;
+        $("sheetDialog").close("remove"); sheetSay("Removing…");
+        try { renderSheet(await api(`/api/shop/brand-sheet/${encodeURIComponent(editing.brand)}`, { method: "DELETE" })); sheetSay(`${editing.brand} removed.`); }
+        catch (err) { sheetSay(err.message, true); }
+      });
+      $("sheetAddBtn").addEventListener("click", async () => {
+        const box = $("sheetAdd"), name = box.value.replace(/\s+/g, " ").trim(); if (!name) { box.focus(); return; }
+        const have = sheet && sheet.rows.find((r) => r.brand.toLowerCase() === name.toLowerCase());
+        if (have) { $("sheetFind").value = have.brand; $("sheetFlagOnly").checked = false; drawSheet(); box.value = ""; sheetSay(`${have.brand} is on the sheet.`); return; }
+        if (await saveSheet(name, {}, `${name} added.`)) { box.value = ""; $("sheetFind").value = name; $("sheetFlagOnly").checked = false; drawSheet(); }
+      });
+      $("sheetAdd").addEventListener("keydown", (e) => { if (e.key === "Enter") $("sheetAddBtn").click(); });
+      $("sheetImportBtn").addEventListener("click", () => $("sheetFile").click());
+      $("sheetFile").addEventListener("change", async () => {
+        const file = $("sheetFile").files[0]; if (!file) return;
+        sheetSay("Reading the workbook…"); $("sheetImportBtn").disabled = true;
+        try {
+          const body = new FormData(); body.append("file", file);
+          const res = await fetch("/api/shop/brand-sheet/import", { method: "POST", credentials: "same-origin", body });
+          const out = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(out.error || "Request failed.");
+          renderSheet(out);
+          const im = out.imported, secret = im.left.secret.length;
+          sheetSay(`${im.brands} brands read: ${im.added} added, ${im.updated} updated.${secret ? ` ${secret} sign-in and password column${secret === 1 ? " was" : "s were"} not read.` : ""}${im.left.unknown.length ? ` Not recognised: ${im.left.unknown.join(", ")}.` : ""}`);
+        } catch (err) { sheetSay(err.message, true); }
+        finally { $("sheetImportBtn").disabled = false; $("sheetFile").value = ""; }
+      });
+      loadSheet();
     })();
   </script>
 </body>

@@ -12,7 +12,9 @@ Everything is on `https://shop.wilsonappliance.com`. No key, no cookies. Callabl
 | --- | --- | --- |
 | Stock, the price that may be shown, and what the checkout will do with a model (up to 50 at a time) | `GET /api/shop/stock?models=A,B&zip=78620` | 1 |
 | Every model in stock; chips and filters for the whole catalog | `GET /api/shop/stock/in-stock`, `GET /api/shop/stock/flags` | 1b, 1c |
-| Does Wilson deliver to this ZIP, what delivery costs, and the days on offer | `GET /api/shop/availability?zip=78620` | 1d |
+| Does Wilson deliver to this ZIP, and what delivery costs there | `GET /api/shop/delivery-area?zip=78620` | 1d |
+| Every ZIP Wilson delivers to and its fee, in one call | `GET /api/shop/delivery-area` | 1d |
+| The days on offer for a ZIP, for delivery and for pickup | `GET /api/shop/availability?zip=78620` | 1d |
 | Installation, connector, accessory and delivery prices, and which go with which model | `GET /api/shop/services` | 2b, 2c |
 | Send the cart, with its add-ons and ZIP, to the checkout | `POST /api/shop/handoff` with `view: "checkout"` | 2a |
 | A quote for anything not sold online | `POST /api/shop/quote-request` | 3 |
@@ -27,7 +29,7 @@ Everything is on `https://shop.wilsonappliance.com`. No key, no cookies. Callabl
 
 | Asked for | Where it stands |
 | --- | --- |
-| A delivery ZIP check at `GET /api/shop/delivery-area?zip=` | **That address does not exist and never did.** The ZIP check is `GET /api/shop/availability?zip=` (section 1d, since 12/1): `area`, `canOrderOnline`, `delivery.fee`, and `message` to show when Wilson does not deliver there. Change the address the site calls. |
+| A delivery ZIP check at `GET /api/shop/delivery-area?zip=` | **Answered since 12/21** (section 1d): `delivers`, `fee`, `area`, `city`, and `message` to show when Wilson does not deliver there. Before 12/21 that address did not exist, so the site was getting nothing back. The fee is the one set for that ZIP in Agility, and it is the fee the checkout charges. |
 | A call that lists open delivery days for a ZIP | **The same call.** `delivery.days`, `pickup.days` and `delivery.sameDay`. They are the lists the checkout schedules from. |
 | The handoff to take add-ons per line and the ZIP | **It does** (section 2a): `items[].addons` as ids and quantities, and `zip`. |
 | The handoff to take delivery or pickup, the delivery day, and the customer's name, email, phone and address | **Not built.** The handoff takes none of these today and drops them if sent. The checkout page asks for them. |
@@ -238,6 +240,25 @@ For the "Delivering to 78620" line and anything that depends on where the shoppe
 | `express` | yes | yes | `schedule: "pick"` with the days on offer | the pickup days on offer |
 | `extended` | yes | no (they become quotes) | that ZIP's own `fee`, `schedule: "call"`, no days | the pickup days on offer |
 | `none` | no | no | `available: false` | `available: false`; show `message` |
+
+**The delivery ZIP call: `GET /api/shop/delivery-area` (added 12/21).** The plain answer to "do you deliver here, and for how much", from the delivery ZIP table Wilson keeps in Agility.
+
+```json
+GET /api/shop/delivery-area?zip=78620
+{ "zip": "78620", "delivers": true, "area": "express", "city": "Dripping Springs",
+  "fee": 49.95, "schedule": "pick", "standardFee": 49.95, "message": "" }
+
+GET /api/shop/delivery-area
+{ "count": 212, "standardFee": 49.95,
+  "zips": [ { "zip": "78610", "delivers": true, "area": "express", "city": "Buda", "fee": 49.95, "schedule": "pick" }, … ] }
+```
+
+- **`fee` is the delivery fee for that ZIP**: the one Wilson set for it, or `standardFee` where none is set. It is what the checkout charges. `null` when `delivers` is false. A fee of `0` is free delivery, not a missing fee.
+- `area` and `schedule` mean what they mean above: `express` and `pick` (the shopper picks a day), `extended` and `call` (Wilson sets the day), `none`.
+- With no `zip`, the answer is every ZIP Wilson delivers to, in order, for a fee table. A ZIP that is not in it is not delivered to.
+- **Do not copy the table into the site.** Wilson changes fees in Agility and the answer follows within five minutes. Hold the one-ZIP answer no longer than a minute and the table no longer than five.
+- The days on offer are not in this call. They are in `/api/shop/availability`, which also carries the same fee as `delivery.fee`.
+- Same origins and limit as `/api/shop/availability`. A ZIP that isn't five digits answers `400`.
 
 `city` is filled in when the ZIP is on the delivery list with one, and blank otherwise. The days are the same lists the checkout schedules from, including closed days and holidays, so a day shown on the website is a day the checkout offers. They move through the day (same-day and same-day pickup have cutoffs), so do not hold them longer than a minute. `sameDay` applies only to models flagged `same_day` and is `null` when the program is off or the ZIP is outside the scheduling area. 120 calls per 10 minutes per address; a missing or short ZIP answers `400`.
 

@@ -65,6 +65,7 @@
     .tag.stock_not_on_site { background: #fef3c7; color: #92400e; }
     .tag.brand_differs { background: #ede9fe; color: #5b21b6; }
     .tag.category_differs { background: #dbeafe; color: #1e40af; }
+    .tag.brand_not_in_netsuite { background: #ffe4e6; color: #9f1239; }
     .tile .w { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
     .wset { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); display: grid; gap: 10px; }
     .wset label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); flex: 1 1 320px; max-width: 520px; }
@@ -170,7 +171,7 @@
         <h3 id="wRowsTitle">Models with issues</h3>
         <div class="scroll">
           <table class="t">
-            <thead><tr><th>Model</th><th>Issues</th><th>Website brand</th><th>Website category</th><th>NetSuite brand</th><th>Merch class / subclass</th><th>Last asked</th></tr></thead>
+            <thead><tr><th>Model or brand</th><th>Issues</th><th>Website brand</th><th>Website category</th><th>NetSuite brand</th><th>Merch class / subclass</th><th>Last asked</th></tr></thead>
             <tbody id="wRows"></tbody>
           </table>
         </div>
@@ -303,7 +304,8 @@
         { k: "site_not_in_netsuite", v: fmt(c.site_not_in_netsuite), l: d.issues.site_not_in_netsuite, cls: c.site_not_in_netsuite ? "bad" : "" },
         { k: "stock_not_on_site", v: c.stock_not_on_site == null ? "–" : fmt(c.stock_not_on_site), l: d.issues.stock_not_on_site, w: stockWhy, cls: c.stock_not_on_site ? "warn" : "" },
         { k: "brand_differs", v: needsList ? "–" : fmt(c.brand_differs), l: d.issues.brand_differs, w: needsList, cls: c.brand_differs ? "warn" : "" },
-        { k: "category_differs", v: needsList ? "–" : fmt(c.category_differs), l: d.issues.category_differs, w: needsList, cls: c.category_differs ? "warn" : "" }
+        { k: "category_differs", v: needsList ? "–" : fmt(c.category_differs), l: d.issues.category_differs, w: needsList, cls: c.category_differs ? "warn" : "" },
+        { k: "brand_not_in_netsuite", v: d.brandSync && d.brandSync.known ? fmt(c.brand_not_in_netsuite) : "–", l: d.issues.brand_not_in_netsuite, w: d.brandSync && d.brandSync.known ? "" : "Not judged yet", cls: c.brand_not_in_netsuite ? "warn" : "" }
       ];
       $("wTiles").innerHTML = tiles.map((t) => `<div class="tile ${t.cls} ${t.k && t.k === siteIssue ? "on" : ""}" ${t.cls === "static" ? "" : `data-issue="${t.k}"`}><div class="v">${esc(t.v)}</div><div class="l">${esc(t.l)}</div>${t.w ? `<div class="w">${esc(t.w)}</div>` : ""}</div>`).join("");
       for (const el of $("wTiles").querySelectorAll(".tile[data-issue]")) el.addEventListener("click", () => { siteIssue = siteIssue === el.dataset.issue ? "" : el.dataset.issue; loadSite(false); });
@@ -321,9 +323,9 @@
         const s = r.site || {}, n = r.netsuite || {};
         const brandDiff = r.issues.includes("brand_differs"), catDiff = r.issues.includes("category_differs");
         return `<tr>
-          <td class="mono">${esc(r.model)}</td>
+          <td class="${r.isBrand ? "" : "mono"}">${esc(r.model)}</td>
           <td>${r.issues.map((i) => `<span class="tag ${i}">${esc(site.issues[i] || i)}</span>`).join("")}</td>
-          <td class="${brandDiff ? "diff" : ""}">${esc(s.brand || "")}</td>
+          <td class="${brandDiff ? "diff" : ""}">${r.isBrand ? "" : esc(s.brand || "")}</td>
           <td class="${catDiff ? "diff" : ""}">${esc(s.category || "")}${s.type ? `<div class="mut">${esc(s.type)}</div>` : ""}</td>
           <td class="${brandDiff ? "diff" : ""}">${esc(n.brand || "")}</td>
           <td class="${catDiff ? "diff" : ""}">${n.cls ? esc(n.cls) + `<div class="mut">${esc(n.subclass || "")}</div>` : `<span class="mut">—</span>`}${catDiff && r.expectedClass ? `<div class="mut">most are ${esc(r.expectedClass)}</div>` : ""}</td>

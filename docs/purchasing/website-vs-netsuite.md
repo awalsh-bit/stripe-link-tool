@@ -13,6 +13,10 @@
 | **Brand differs** | The website and NetSuite name a different brand for the same model. Aliases Catalog Check already knows (GE and GE Appliances, SZ and Sub-Zero) are not reported. | Correct whichever is wrong. |
 | **Category differs** | The website files the model under a category whose other models nearly all sit in one NetSuite merch class, and this one sits in another. The row says which class "most are". | Correct the website's category or the item's merch class. |
 
+| **Brand not in NetSuite** (added later on 12/21) | A brand on Website Brand Rules' brand sheet that NetSuite has no brand for. Andrew: "I need the brands to sync against the brands in NetSuite and a flag for when the brand doesn't exist in NetSuite", then "brand sync things should happen on the catalog sync." | Add the brand in NetSuite, or on the brand sheet pick NetSuite's name for it. See `docs/shop/brand-sheet.md`. |
+
+A brand row has the brand's name where a model would be. It is in the CSV and in the alert email like any other row. With no NetSuite brands on file, or the brand sheet unreadable, no brand is flagged and yesterday's are not announced again.
+
 **Category differs needs no mapping to keep up.** A website category is judged once NetSuite classifies at least five of its models and four in five of them share a merch class. The table at the foot of the view, *Website category → NetSuite merch class*, shows every category and how cleanly it lands. A category split between classes is not judged at all.
 
 A model number is matched with spacing, dashes and case ignored. A model the website knows by its name and NetSuite by its item number (Miele) is matched through NetSuite's display name, the way the stock lookup does it.

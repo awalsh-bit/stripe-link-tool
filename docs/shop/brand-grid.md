@@ -104,7 +104,7 @@ Andrew, 12/21, with two workbooks of Trey's: "move the brand page from the onlin
 - **Who can use it did not change.** The page rides the Online Shop Orders grant, the way Services, Connectors & Accessories does (`PAGE_IMPLIED_BY`). It can also be granted by itself in User Admin, to someone who should set brand rules and not see web orders.
 - **The rules did not change**, and neither did anything that follows them: the shop, the checkout, the website's lookup, the inventory feed.
 
-**Not built: anything from Trey's workbooks.** They list, by brand, whether lifestyle images are approved, whether a landing page is needed, which product families the brand has, which price may be displayed (MSRP, UMRP, MAP), and who gave permission for product photos and logos. One of them also holds sign-in names and passwords for the makers' asset libraries, which must never be put in Agility or in this folder. Which of those columns become rules on this page is Andrew's to say.
+**Trey's brand workbook became the brand sheet the same evening**, under the grid on this page: see [brand-sheet.md](brand-sheet.md). Its pricing switches are not wired to the website yet, so the grid is still what decides what a brand shows. The second workbook, the image permissions checklist, is not in Agility: its permission column was blank for every photo and logo.
 
 ### Tested
 

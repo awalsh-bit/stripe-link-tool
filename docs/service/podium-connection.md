@@ -22,11 +22,27 @@ Andrew, 12/20, after pushing the change below, ticking Read users and Read phone
 
 A 400 is Podium answering and turning the request down, so the permission was no longer the problem. Agility had always asked for the list with `?limit=100`. Podium's docs give this list two parameters, `types` and `locationUid`, and no `limit`.
 
-- **Agility now asks in the plain form**, with nothing added. If Podium turns that down it asks again naming the location, and last in the old form. Only a turned-down request moves on to the next form; a refusal or an outage is reported as it is. The form that worked is remembered.
+- **Agility now asks in the plain form**, with nothing added. If Podium turns that down it asks again naming the location, and last in the old form. Only a turned-down request moves on to the next form; a refusal or an outage is reported as it is. (Changed again the same afternoon: see the third cause.)
 - **A template's words are read from wherever Podium puts them**: `text` as before, or item by item (`templateItems`), which is how Podium's docs describe a template.
 - **A turned-down request is no longer called "did not answer".** The page says *Podium turned down Agility's request for templates (400). This needs a fix in Agility.* and adds what Podium wrote back, so the cause can be read off the screen.
 
 Whether the first empty list was the permission or this cannot be told from the code. Both are fixed.
+
+## The third cause: one template out of many
+
+Andrew, 12/20, after pushing the second change, with the list showing a single template: "It looks like there's only one feedback template, and we have a lot more templates than that in podium". His screenshot of Podium's own template list shows SO1 request, Service Request, SO5, 48- Hour Quote Follow-up, Payment Request: Stripe and more.
+
+The plain request worked and Podium answered it with one template. Podium's docs give a template an access level, *organization* or *location*, and let the list be asked for by location. The likely reading: asked plainly, Podium hands over only what belongs to the whole organization, and the rest belong to the location. **This is not confirmed.** The check below is how to find out.
+
+- **The list is now put together** from the plain answer and the answer for each location Podium has (up to ten), each template once, in A to Z order. A way of asking that Podium turns down is skipped as long as another is answered. A refusal or an outage is still reported as it is. The old `?limit=100` form is tried only when every other way was turned down.
+- **A further page** of a location's templates is asked for with the location kept beside the cursor, then with the cursor alone if Podium turns that down.
+- **`/api/podium/call-check` now starts with templates.** For each way of asking (plain, each location, every type, the old form) it says how many templates Podium sent, how many have a name and words, how many of each type and access level, and the names of the fields. Then one line on fill-in fields (below). Counts and field names only: no template's name or words.
+
+### Fill-in fields: Podium's own are not filled by Agility
+
+Andrew's templates are written with Podium's fields: `:contact_first_name:`, `:contact:`, `:location:`. Podium's inbox fills those when a person sends the template. Podium's send endpoint does not ("you must fill in the variables yourself"), and Agility fills only its own: `{{first_name}}`, `{{name}}`, `{{reference}}`, `{{appliance}}` (`docs/service/request-received-text.md`).
+
+**So a template written with Podium's fields, picked for an automated text, would reach the client with `:contact_first_name:` showing.** Nothing in this change alters that. Until Agility fills Podium's fields, pick a template for an automation only if it uses the `{{ }}` fields, and use **Send test** first. The check's fill-in line names the fields the templates use, which is what building it needs. Not built: it was not asked for, and which fields exist is not yet known.
 
 ## What changed
 
@@ -66,7 +82,8 @@ Podium's published docs describe a call log and voicemail under `read_phones`: w
 So Agility has a read-only check, for executives: open **`/api/podium/call-check`** while signed in.
 
 - It reads the three newest calls and asks Podium for each one's details, its voicemail, and five guesses at where call content might be (transcript, transcription, recording, summary, content).
-- **It answers with the names of the fields Podium sends and how each read was answered. It never returns a phone number, a name, a word that was said, a link or an id**, and it keeps nothing. It is safe to paste into a chat.
+- Since the afternoon of 12/20 it first asks for the template list each way (the third cause, above).
+- **It answers with the names of the fields Podium sends and how each read was answered. It never returns a phone number, a name, a word that was said, a template's name or words, a link or an id**, and it keeps nothing. It is safe to paste into a chat.
 - Each use is written to the audit log (`podium_call_check`).
 
 What it shows decides whether reviewing calls can be built. **Result: not run yet.**
@@ -90,14 +107,22 @@ The second change, the same way:
 - **Asking for templates** (20 checks): a Podium that turns down `?limit=100` gave the old code a 400 and gives the new code its templates in one request; one that insists on the location is asked a second time and the working form remembered; one that accepts either gives exactly the list the old code reads; all forms turned down reports the first refusal with Podium's words; a refusal or an outage is one request, reported as it is; words kept item by item; a second page; the ten-minute keep.
 - The earlier 26 code checks and the browser checks (64 now) were run again on the new code.
 
+The third change, the same way:
+
+- **Putting the list together** (31 checks, replacing the 20 above, which tested the order of requests this change alters): a Podium that gives one template when asked plainly gave the midday code one, "Feedback", and gives the new code all five, each once, A to Z; the requests are the locations, the plain ask and one per location, all GETs; review invites stay out; the locations unreadable, and the location Agility texts from stands in; each Podium from the second round (turns down `limit`, insists on a location, accepts anything, turns down everything, refuses, connection not accepted, down, words item by item, two pages, no templates) still comes out right; a location's second page asked for with the location kept; the ten-minute keep; a template found by name and filled in as before.
+- **The check** (in the 31): the counts for each way of asking; the fill-in line; a time ("8:30 to 5:00") not taken for a field; the answer searched for every made-up template name, word, location, number and id, finding none; every request a GET; with the call log refused, the template part still answers.
+- The first round's 26 code checks and the browser checks (66 now, with the one-template Podium added) were run again on the new code. On the page the only difference is the order of the templates.
+
 ## Not tested
 
 - **Why real Podium answered 400.** That it is the `limit` parameter is read from Podium's docs, not confirmed. If the list is still empty after this push, the page now shows what Podium wrote back.
+- **Why real Podium answered with one template.** That the others belong to the location is a reading of Podium's docs. If the list is still short after the third change, the templates may be saved under one person rather than the location, or be of a type Agility does not ask for; `/api/podium/call-check` shows the counts either way.
+- **A template sent with Podium's own fill-in fields.** Not changed and not tested.
 - **Real Podium.** It cannot be reached from where this was built. In particular, whether Podium knows the permission by the name `read_call_content` is read off the portal's label, not confirmed. If the connect page ever refuses over a name, set `PODIUM_SCOPES` in Render to the list without it.
 - The full server.
 
 ## Where the code is
 
-- `lib/podium.js`: `DEFAULT_PODIUM_SCOPES`, `PODIUM_SCOPES`, `podiumProblem`, `podiumSaid`, `listMessageTemplates` (`templateForms`, `templateText`), `fieldNames`, `CALL_PARTS`, `podiumCallCheck`.
+- `lib/podium.js`: `DEFAULT_PODIUM_SCOPES`, `PODIUM_SCOPES`, `podiumProblem`, `podiumSaid`, `listMessageTemplates` (`templateLocations`, `templatePages`, `templateText`, `templateTitle`), `podiumTemplateCheck`, `fieldNames`, `CALL_PARTS`, `podiumCallCheck`.
 - `server.js`: `GET /api/podium/automations` returns `templateProblem`; `GET /api/podium/call-check` is new. Both executives only.
 - `message-automations.html`: `#taProblem`, `#taReconnect`.

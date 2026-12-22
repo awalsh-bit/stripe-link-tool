@@ -319,7 +319,7 @@ import { VENDORS as PO_ETA_VENDORS, FIELDS as PO_ETA_FIELDS, readVendorWorkbook,
 import { buildCatalogCheck, catalogCheckCsv, CATALOG_ISSUES } from "./lib/catalog-check.js";
 import { WEBSITE_ISSUES, noteWebsiteLookup, flushWebsiteLookups, buildWebsiteCheck, websiteCheckCsv, getWebsiteCheckSettings, saveWebsiteCheckSettings, readSiteListFrom, maybeReadSiteList, runWebsiteAlert } from "./lib/website-catalog.js";
 import { hashPartnerPass, createPartnerPass, partnerPassUsable, redeemPartnerPass, clearShopHandoffSignIn } from "./lib/shop-postgres.js";
-import { BRAND_SHEET_FIELDS, listBrandSheet, saveBrandSheetRow, removeBrandSheetRow, brandRowsFromWorkbook, importBrandSheet, brandSheetLoaded, listNetsuiteBrands, matchBrandSheet } from "./lib/website-brand-sheet.js";
+import { BRAND_SHEET_FIELDS, listBrandSheet, saveBrandSheetRow, removeBrandSheetRow, brandRowsFromWorkbook, importBrandSheet, brandSheetLoaded, setBrandSheetArchived, listNetsuiteBrands, matchBrandSheet } from "./lib/website-brand-sheet.js";
 import { getCatalog, resolveModel, supplierLabel, shopBucketFor, shopAccessoryBucketFor, invalidateCatalog } from "./lib/catalog-resolver.js";
 import { listServiceMapRows, isSeeded as serviceMapSeeded, isMiscId, overlayAddons, serviceMapView, applyServiceMapOp, resetServiceMap,
   listBrandMapRows, overlayBrandLayer, brandMapView, applyBrandMapOp, brandServicesKey, brandKeyOf,
@@ -16139,6 +16139,18 @@ app.delete("/api/shop/brand-sheet/:brand", requireBrandRules, async (req, res) =
     return res.json({ ok: true, removed, ...(await brandSheetOut()) });
   } catch (err) { return brandSheetFailed(res, err, "Unable to remove that brand."); }
 });
+// { brand, archived: true | false } (Andrew 12/21: "We need to archive a brand so that it goes away until
+// specifically called to expose archived"). An archived brand leaves the page, the website's brand rules and
+// Catalog Check's brand flag. What the shop does with the brand is not touched: its step and its promo box stand.
+app.post("/api/shop/brand-sheet/archive", requireBrandRules, async (req, res) => {
+  try {
+    const out = await setBrandSheetArchived({ brand: req.body?.brand, archived: req.body?.archived === true, by: req.authUser?.email || "" });
+    websiteCheckMemo = { at: 0, value: null, promise: null };
+    brandRulesMemo = { at: 0, value: null };
+    if (out.changed) recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: out.archived ? "brand_sheet_archived" : "brand_sheet_restored", targetUserId: null, detail: { brand: out.brand } }).catch(() => {});
+    return res.json({ ok: true, ...(await brandSheetOut()) });
+  } catch (err) { return brandSheetFailed(res, err, "Unable to archive that brand."); }
+});
 // The workbook itself: its Brands sheet (or its first). Sign-in and password columns are left out by their
 // headings and never read; the pricing columns are left out too, so a brand keeps the switches set here.
 app.post("/api/shop/brand-sheet/import", requireBrandRules, brandSheetFile, async (req, res) => {
@@ -16174,7 +16186,11 @@ app.post("/api/shop/brand-sheet/import", requireBrandRules, brandSheetFile, asyn
 // consistently updated only in Agility going forward"). One answer the website reads: every brand on Website
 // Brand Rules, what it shows and what the sheet says about it. Never the distributor, the asset links, the
 // notes or the sales rep: those are for Wilson's team. Held for a minute.
-//   GET /api/shop/brand-rules
+//   GET /api/shop/brand-rules              every brand that is not archived
+//   GET /api/shop/brand-rules?archived=1   archived brands too, each marked `archived: true | false`
+// pricing (12/21, Andrew: "choose a strikethrough price (from MSRP / UMRP) for the high price and then a selling
+// price (from MSRP / UMRP / MAP)"): onSite, strikethrough ("", MSRP, UMRP), selling (MSRP, UMRP, MAP). Not
+// followed by the stock lookup yet: pricingLive stays false until it is.
 let brandRulesMemo = { at: 0, value: null };
 async function brandRulesForWebsite() {
   if (brandRulesMemo.value && Date.now() - brandRulesMemo.at < 60 * 1000) return brandRulesMemo.value;
@@ -16190,7 +16206,8 @@ async function brandRulesForWebsite() {
     addToSite: Boolean(s?.addToSite),
     brandPage: /^https:\/\//i.test(s?.brandPage || "") ? s.brandPage : "",
     carries: { appliancesIndoor: Boolean(s?.appliancesIndoor), appliancesOutdoor: Boolean(s?.appliancesOutdoor), cabinetryIndoor: Boolean(s?.cabinetryIndoor), cabinetryOutdoor: Boolean(s?.cabinetryOutdoor), sinksFaucets: Boolean(s?.sinksFaucets), countertops: Boolean(s?.countertops), hardware: Boolean(s?.hardware) },
-    pricing: { onSite: s ? s.pricingOnSite !== false : true, msrp: Boolean(s?.showMsrp), umrp: Boolean(s?.showUmrp), map: s ? s.showMap !== false : true }
+    pricing: { onSite: s ? s.pricingOnSite !== false : true, strikethrough: s?.strikePrice || "", selling: s?.sellPrice || "MAP" },
+    archived: s?.archived === true
   });
   const out = new Map(), used = new Set();
   for (const g of [...(grid.brands || []), ...(grid.others || [])]) {
@@ -16204,8 +16221,11 @@ async function brandRulesForWebsite() {
   return value;
 }
 app.get("/api/shop/brand-rules", shopStockLimiter, async (req, res) => {
-  try { return res.json(await brandRulesForWebsite()); }
-  catch (err) { console.error("Brand rules for the website failed:", err.message); return res.status(500).json({ error: "Brand rules unavailable." }); }
+  try {
+    const all = await brandRulesForWebsite();
+    if (String(req.query.archived || "") === "1") return res.json(all);
+    return res.json({ ...all, brands: all.brands.filter((b) => !b.archived).map(({ archived, ...b }) => b) });
+  } catch (err) { console.error("Brand rules for the website failed:", err.message); return res.status(500).json({ error: "Brand rules unavailable." }); }
 });
 
 // Brands whose L1 counts as MAP (Express Assortment Catalog, 11/18). Anyone

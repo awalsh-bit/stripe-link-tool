@@ -293,7 +293,7 @@ Wilson's rules for every brand, as they stand on Agility's Website Brand Rules p
       "lifestyleImagesApproved": "Yes", "needsLandingPage": true, "addToSite": false,
       "brandPage": "https://www.wilsonappliance.com/example-brand/",
       "carries": { "appliancesIndoor": true, "appliancesOutdoor": false, "cabinetryIndoor": false, "cabinetryOutdoor": false, "sinksFaucets": false, "countertops": false, "hardware": false },
-      "pricing": { "onSite": true, "msrp": false, "umrp": false, "map": true } } ] }
+      "pricing": { "onSite": true, "strikethrough": "MSRP", "selling": "MAP" } } ] }
 ```
 
 | Field | What it means |
@@ -305,10 +305,11 @@ Wilson's rules for every brand, as they stand on Agility's Website Brand Rules p
 | `needsLandingPage`, `addToSite` | Wilson's ticks: the brand should have a landing page; the brand should be added to the site. |
 | `brandPage` | The brand's page on the website when Wilson has entered it, always `https`, or `""`. |
 | `carries` | What Wilson carries from the brand. |
-| `pricing` | Four switches Wilson keeps per brand: prices on the site at all, and which of MSRP, UMRP and MAP to display. **Not in force yet** while `pricingLive` is `false`: until it is `true`, show what `offer` says (section 1) and nothing else. |
+| `pricing` | What Wilson has chosen for the brand's prices (changed on 12/21, evening: it was four yes/no switches for a few minutes). `onSite`: prices on the site at all. `selling`: the price to show as the selling price, `"MSRP"`, `"UMRP"` or `"MAP"`. `strikethrough`: the higher price to show struck through beside it, `"MSRP"`, `"UMRP"`, or `""` for none; it is always above `selling` (MSRP over UMRP over MAP). **Not in force yet** while `pricingLive` is `false`: until it is `true`, show what `offer` says (section 1) and nothing else. |
 
 - **Read it when a page is built or shown, and hold it five minutes at most.** A change in Agility is in the answer within about a minute.
-- A brand that is not in the list follows the usual rule (`map`), with nothing else known about it.
+- **Archived brands are left out.** Wilson archives a brand it is not working with. `GET /api/shop/brand-rules?archived=1` lists them too, and every entry then has `archived: true` or `false`.
+- **A brand that is not in the list** is one Wilson has archived or does not know. Build no brand page for it. Its models still follow the stock lookup (section 1), which is what decides whether anything of the brand may be shown or sold.
 - **A price still comes only from the stock lookup.** Nothing here is a price, and nothing here makes a model buyable: `inquireOnly`, `paused` and `offer` decide that.
 - The answer never holds Wilson's distributor, asset links, notes or sales rep contacts. Do not ask for them here.
 

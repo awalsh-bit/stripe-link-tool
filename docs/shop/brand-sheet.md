@@ -14,6 +14,19 @@ Andrew, with the page live and the sheet empty: "brand rules - it looks like not
 - **Trey's workbook is brought in once.** The button is there until a workbook has been brought in, and then it is gone: the rules are kept on this page from then on. See *Bringing the workbook in*.
 - **The website reads the rules** from `GET /api/shop/brand-rules`: see *What the website reads*.
 
+## Fewer columns, and Archive (12/21, evening)
+
+Andrew, after bringing the workbook in: "I did the import which worked, but there are a lot of brands we can delete and the information is a bit overwhelming. Can we do a single carries gear with a pop-up drawer? We need to archive a brand so that it goes away until specifically called to expose archived". And a minute later: "Then for pricing we need to have a single $ gear in the column row and we can choose a strikethrough price (from MSRP / UMRP) for the high price and then a selling price (from MSRP / UMRP / MAP)".
+
+- **Carries is one column: a gear.** It opens a drawer with the seven ticks. Beside the gear the row says what is ticked. The drawer is down the right-hand side on a desktop and comes up from the bottom on a phone. Done, Escape or a click outside closes it.
+- **Pricing is one column: a $.** Its drawer has *Display pricing on site*, then **Strikethrough price** (None, MSRP, UMRP) and **Selling price** (MSRP, UMRP, MAP). Beside the $ the row says what is chosen: `MAP`, or the high price struck through and then the selling price, or `Off`. See *Pricing* below.
+- **A tick or a choice in a drawer saves at once**, one after another in the order made, and the drawer says *Saved.*
+- **Archive**, beside Edit under each brand's name, takes the brand off the list. **Show archived** brings archived brands back into view, marked *Archived*, each with **Restore**. The count line counts the brands in use and ends with how many are archived.
+- **An archived brand is also left out of** the website's brand rules call (unless it asks for archived brands) and of Catalog Check's *Brand not in NetSuite*.
+- **Archiving never changes what the shop does with a brand.** Its step and its promo box stand, and so do its row's settings. To stop a brand showing online, set *What it shows*; archiving is for getting it out of the way here.
+- Adding a brand that is archived shows it and says it is archived; no second row is made.
+- Two things put right on the way: scrolled sideways, the heading over the brand names stays *Brand* (the first heading of the second row used to slide over it); and in the dark scheme the pinned headings have a solid background (the shell's stylesheet made them see-through, so rows showed through them while scrolling).
+
 ## What Andrew settled, 12/21
 
 Put to him as three points, his answers in capitals:
@@ -30,8 +43,8 @@ Then: "I need the brands to sync against the brands in NetSuite and a flag for w
 | --- | --- |
 | Source | NetSuite brand, Distributor / direct |
 | Website | Lifestyle images approved (Yes, Pending, No), Needs landing page, Add to site, Brand page |
-| Carries | Appliances indoor, Appliances outdoor, Cabinetry indoor, Cabinetry outdoor, Sinks / faucets, Countertops, Hardware |
-| Pricing | Display pricing on site, Display MSRP, Display UMRP, Display MAP |
+| Carries (one gear, a drawer) | Appliances indoor, Appliances outdoor, Cabinetry indoor, Cabinetry outdoor, Sinks / faucets, Countertops, Hardware |
+| Pricing (one $, a drawer) | Display pricing on site, Strikethrough price (None, MSRP, UMRP), Selling price (MSRP, UMRP, MAP) |
 | Links | Digital asset link, 2nd digital asset link, Note |
 | Sales rep | Sales rep, Rep email, Rep phone |
 
@@ -46,9 +59,15 @@ Trey's workbook has columns with the sign-in names and passwords for the makers'
 
 ## Pricing: where every brand starts, and what it does today
 
-**Every brand starts with Display pricing on site ticked and Display MAP ticked**, MSRP and UMRP unticked. The workbook's own pricing ticks are not read: all 81 were unticked there, and following them would have taken every price off the website.
+**Every brand starts with Display pricing on site ticked and MAP as the selling price**, nothing struck through. The workbook's own pricing ticks are not read: all 81 were unticked there, and following them would have taken every price off the website.
 
-**The four switches do not change anything yet.** The group is headed *Pricing · not live yet* on the page. They are saved and audited, and the website's stock lookup does not read them. Wiring them is the next piece, and it needs these settled first:
+**Two choices in place of three ticks (12/21, evening).** Until then the group was Display MSRP, Display UMRP and Display MAP, starting on MAP. Andrew: "we can choose a strikethrough price (from MSRP / UMRP) for the high price and then a selling price (from MSRP / UMRP / MAP)".
+
+- **The high price has to be the higher one**: MSRP over UMRP over MAP. A strikethrough that is not above the selling price cannot be picked, and one that stops being above it (the selling price is raised) clears itself. So with MSRP as the selling price nothing is struck through.
+- **A row saved while there were three ticks reads as what the ticks meant**: MAP ticked is selling price MAP, with MSRP (or UMRP) struck through if that was ticked too; MAP unticked makes UMRP, then MSRP, the selling price. The first save of such a row writes the two choices and lets the ticks go.
+- Pricing off keeps the two choices for when it is back on.
+
+**The pricing choices do not change anything yet.** The group is headed *Pricing · not live yet* on the page. They are saved and audited, and the website's stock lookup does not read them. Wiring them is the next piece, and it needs these settled first:
 
 - With pricing off for a brand: no price on the website at all, or "See price in cart" for what is in stock?
 - Whether Agility can tell a UMRP from a MAP. The nightly price file gives one advertised floor per model.
@@ -74,9 +93,10 @@ The route still answers after the button has gone (`POST /api/shop/brand-sheet/i
 
 `GET https://shop.wilsonappliance.com/api/shop/brand-rules`, no key, callable from the website's addresses like the stock lookup. Written up for the website in `website-integration.md`, section 1f.
 
-- One entry per brand, the same rows as the page: `brand`, `shows` (`none`, `open_box`, `map`, `any`), `promoCodes`, `lifestyleImagesApproved`, `needsLandingPage`, `addToSite`, `brandPage`, `carries` (the seven ticks) and `pricing` (the four switches).
+- One entry per brand, the same rows as the page: `brand`, `shows` (`none`, `open_box`, `map`, `any`), `promoCodes`, `lifestyleImagesApproved`, `needsLandingPage`, `addToSite`, `brandPage`, `carries` (the seven ticks) and `pricing` (`onSite`, `strikethrough`, `selling`).
 - **Not sent:** the distributor, the asset links, the note, the sales rep, the NetSuite brand, who changed the row. Those are for Wilson's team.
-- `pricingLive: false` says the four pricing switches are not followed by the stock lookup yet.
+- `pricingLive: false` says the pricing choices are not followed by the stock lookup yet.
+- **Archived brands are left out.** `?archived=1` lists them too, each entry then carrying `archived: true` or `false`.
 - Held for a minute on the server, so a change on the page is in the answer within about a minute. A load of the workbook is in it at once.
 
 ## Against NetSuite's brands
@@ -102,14 +122,23 @@ On a local database with made-up brands. Nothing was sent anywhere.
 - **In a browser** (47 checks), on a stand-in with the routes as written in `server.js`: one table under one heading; before a load, the shop's brands with their steps and promo boxes as set; a tick made before the load leaving the button there and landing on the same row as the workbook's; after the load the workbook's brands joined to the shop's, each once, and the button gone, still gone after a reload; showing less saving at once and showing more asking first, each with the request the grid has always made; a setting on a brand the shop does not sell; both filters; ticks, a link and a step surviving a reload; add and remove; the website's call listing every brand once with what was just set, and none of the distributor, asset links, note, rep or editor in it; someone without the page refused; all four colour schemes at desktop and phone width with the brand names staying put while the columns scroll.
 - **The sheet's code**: the 34 earlier checks pass unchanged on the new file, and 6 new ones: a hand-saved row is not a load, a load is remembered, and a hand-set tick is kept through it.
 
+### The gear, the $ and Archive (12/21, evening)
+
+On a local database with made-up brands. Nothing was sent anywhere.
+
+- **In a browser** (112 checks), on a stand-in with the routes as written in `server.js`: the same groups with no columns left under Carries and Pricing; each heading over its button; the Carries drawer's seven ticks saving at once with the row behind saying so, on a workbook brand and on one that was never in it; Done, Escape and a click outside; the Pricing drawer's switch and two choices, a high price that is not above the selling price greyed and clearing itself, *Off*; the rest of the row saving as before; Archive taking a brand off the list, out of Find a brand, out of the NetSuite filter, out of Catalog Check's count and out of the website's call, and `?archived=1` listing and marking it; archiving a brand the shop sells sending nothing to the shop's rules; Show archived, Restore, adding an archived brand, the audit log, a reload; the website's call carrying pricing as the switch and the two choices and still none of the private columns; someone without the page refused; all four colour schemes at desktop and phone width: every word readable on the table and in both drawers, the drawer down the side on a desktop and up from the bottom on a phone with Done in reach, buttons big enough to press, the Brand heading staying over the brand names, and solid pinned headings.
+- **The earlier one-table browser test** (47 checks) passes on the new page, with the three steps that used a carries or pricing tick in the table restated with a tick that is still there.
+- **The sheet's code** (29 new checks): the pricing fields; a new brand's start; six rows saved under the three ticks read as the two choices, and written back that way on a save; every pairing of high price and selling price; a price that is not a choice refused; archiving changing nothing else in a row, surviving a save and a workbook load, restoring, a brand with no row, and an archived brand left out of the count of brands NetSuite lacks. The 34 earlier checks pass, four of them restated in the new pricing fields; the 6 load checks and Catalog Check's 74 pass unchanged.
+
 ## Not tested
 
 - The full server. The real NetSuite brands. Trey's workbook through the page (only through the reader). The real shop brand list, so how many of Trey's 81 names fall on a shop brand's row is not known. The website calling `/api/shop/brand-rules`.
-- **The pricing switches against the website**, because they are not wired.
+- **The pricing choices against the website**, because they are not wired.
+- The real brand sheet as it stands after the import of 12/21: the new code was not run against it. Its rows were saved under the three ticks, which is the case the six made-up rows cover.
 
 ## Where the code is
 
-- `lib/website-brand-sheet.js` (new): table `website_brand_sheet`, made on first use; `BRAND_SHEET_FIELDS`, `PRICING_START`; `listBrandSheet`, `saveBrandSheetRow`, `removeBrandSheetRow`; `brandRowsFromWorkbook`, `importBrandSheet`, `brandSheetLoaded` (table `website_brand_sheet_loads`); `listNetsuiteBrands`, `matchBrandSheet`.
+- `lib/website-brand-sheet.js` (new): table `website_brand_sheet`, made on first use; `BRAND_SHEET_FIELDS`, `PRICING_START`; `listBrandSheet`, `saveBrandSheetRow`, `removeBrandSheetRow`; `brandRowsFromWorkbook`, `importBrandSheet`, `brandSheetLoaded` (table `website_brand_sheet_loads`); `setBrandSheetArchived` (column `archived`, added on first use); `fromTicks` and `strikeFits` for pricing; `listNetsuiteBrands`, `matchBrandSheet`.
 - `lib/website-catalog.js`: `brand_not_in_netsuite`, `brandSync`.
-- `server.js`: `GET` / `POST /api/shop/brand-sheet`, `DELETE /api/shop/brand-sheet/:brand`, `POST /api/shop/brand-sheet/import`, behind the Website Brand Rules or Online Shop Orders grant. Audited as `brand_sheet_set`, `brand_sheet_added`, `brand_sheet_removed`, `brand_sheet_imported`. `GET /api/shop/brand-rules` (`brandRulesForWebsite`), public on the shop host, in `SHOP_PARTNER_PATH` and `SHOP_PUBLIC_API_PREFIXES`, on the stock lookup's rate limit.
-- `website-brand-rules.html`: the one table (`join`, `drawSheet`, `saveShows`, `saveSheet`) and its Edit box. `catalog-check.html`: the sixth tile.
+- `server.js`: `GET` / `POST /api/shop/brand-sheet`, `DELETE /api/shop/brand-sheet/:brand`, `POST /api/shop/brand-sheet/import`, behind the Website Brand Rules or Online Shop Orders grant. `POST /api/shop/brand-sheet/archive` (`{ brand, archived }`). Audited as `brand_sheet_set`, `brand_sheet_added`, `brand_sheet_removed`, `brand_sheet_imported`, `brand_sheet_archived`, `brand_sheet_restored`. `GET /api/shop/brand-rules` (`brandRulesForWebsite`), public on the shop host, in `SHOP_PARTNER_PATH` and `SHOP_PUBLIC_API_PREFIXES`, on the stock lookup's rate limit.
+- `website-brand-rules.html`: the one table (`join`, `columns`, `drawSheet`, `saveShows`, `saveSheet`), its Edit box, the drawer (`DRAWERS`, `openDrawer`, `drawDrawer`) and `setArchived`. `catalog-check.html`: the sixth tile.

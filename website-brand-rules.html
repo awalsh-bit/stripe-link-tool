@@ -67,8 +67,9 @@
     table.bs thead th { position: sticky; z-index: 2; background: #f8fafc; color: #475569; font-size: 11px; font-weight: 700; line-height: 1.2; }
     table.bs thead tr.g th { top: 0; height: 26px; text-align: left; border-left: 1px solid var(--border); }
     table.bs thead tr.l th { top: 26px; border-bottom: 1px solid var(--border); white-space: normal; min-width: 62px; max-width: 110px; vertical-align: bottom; }
-    table.bs thead th:first-child, table.bs tbody th { position: sticky; left: 0; text-align: left; }
-    table.bs thead th:first-child { z-index: 4; border-left: none; }
+    table.bs thead tr.g th:first-child, table.bs tbody th { position: sticky; left: 0; text-align: left; }
+    table.bs thead tr.g th:first-child { z-index: 4; border-left: none; }
+    table.bs thead tr.l th:first-child { text-align: left; }
     table.bs tbody th { z-index: 1; background: #fff; font-weight: 600; min-width: 170px; max-width: 240px; white-space: normal; }
     table.bs td.first, table.bs th.first { border-left: 1px solid var(--border); }
     table.bs td.t { text-align: left; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
@@ -91,7 +92,7 @@
     .bs-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     button.go { border: none; border-radius: 10px; padding: 9px 16px; font-size: 13px; font-weight: 700; background: var(--primary); color: #fff; cursor: pointer; }
     button.danger { border: 1px solid #fca5a5; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600; background: #fff; color: #b91c1c; cursor: pointer; margin-left: auto; }
-    html[data-theme="dark"] table.bs thead th { background: #182338; color: #cbd5e1; border-color: #273246; }
+    html[data-theme="dark"] table.bs thead th { background: #182338 !important; color: #cbd5e1; border-color: #273246; }
     html[data-theme="dark"] table.bs tbody th { background: #131c2e; color: #e5e7eb; }
     html[data-theme="dark"] table.bs th, html[data-theme="dark"] table.bs td, html[data-theme="dark"] .bs-wrap { border-color: #273246; }
     html[data-theme="dark"] table.bs a, html[data-theme="dark"] .bs-edit { color: #7cc48f; }
@@ -100,6 +101,42 @@
     html[data-theme="dark"] dialog.bs-dialog { background: #131c2e; color: #e5e7eb; border-color: #273246; }
     html[data-theme="dark"] button.danger { background: #3b1111; color: #fca5a5; border-color: #7f1d1d; }
     html[data-theme="dark"] button.go { background: #16301d; color: #86efac; }
+    /* One button a group (12/21): what we carry behind a gear, pricing behind a $. Each opens a drawer. */
+    table.bs td.gear, table.bs thead th.gear { text-align: left; }
+    .bs-gear { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 9px; background: #fff; color: var(--primary); font-size: 16px; font-weight: 700; line-height: 1; cursor: pointer; vertical-align: middle; }
+    .bs-gear svg { width: 17px; height: 17px; }
+    .bs-gear:hover { background: var(--primary-tint, #f1f5f9); }
+    .bs-sum { display: inline-block; margin-left: 8px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; color: #4b5563; font-size: 12px; }
+    .bs-sum s { margin-right: 5px; }
+    dialog.bs-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(340px, 100vw); max-width: 100vw; height: 100%; max-height: 100%; border: none; border-left: 1px solid var(--border); border-radius: 18px 0 0 18px; padding: 22px 20px; overflow: auto; background: #fff; color: var(--text); box-shadow: -14px 0 34px rgba(15, 23, 42, 0.18); }
+    dialog.bs-drawer::backdrop { background: rgba(15, 23, 42, 0.35); }
+    dialog.bs-drawer[open] { animation: bsDrawerIn 0.16s ease-out; }
+    @keyframes bsDrawerIn { from { transform: translateX(28px); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { dialog.bs-drawer[open] { animation: none; } }
+    .bs-ticks { display: grid; gap: 2px; margin: 14px 0 18px; }
+    .bs-ticks label { display: flex; align-items: center; gap: 11px; padding: 9px 6px; border-radius: 10px; font-size: 14.5px; cursor: pointer; }
+    .bs-ticks label:hover { background: var(--primary-tint, #f1f5f9); }
+    .bs-ticks input { width: 19px; height: 19px; margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
+    .bs-ticks fieldset { border: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; min-width: 0; }
+    .bs-ticks legend { padding: 0 6px 2px; font-size: 12px; font-weight: 700; color: #4b5563; }
+    .bs-ticks label.off { color: #6b7280; cursor: default; }
+    .bs-ticks label.off:hover { background: none; }
+    /* Archived (12/21): gone from the list until Show archived is ticked. */
+    .bs-arch { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #e5e7eb; color: #374151; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+    table.bs tbody tr.arch th { color: #6b7280; }
+    @media (max-width: 640px) {
+      dialog.bs-drawer { inset: auto 0 0 0; width: 100%; height: auto; max-height: 86vh; border-left: none; border-top: 1px solid var(--border); border-radius: 18px 18px 0 0; box-shadow: 0 -14px 34px rgba(15, 23, 42, 0.18); }
+      @keyframes bsDrawerIn { from { transform: translateY(28px); opacity: 0; } }
+      .bs-gear { width: 36px; height: 36px; }
+    }
+    html[data-theme="dark"] .bs-gear { background: #182338; color: #7cc48f; border-color: #334155; }
+    html[data-theme="dark"] .bs-gear:hover, html[data-theme="dark"] .bs-ticks label:hover { background: #1e2a44; }
+    html[data-theme="dark"] .bs-ticks label.off:hover { background: none; }
+    html[data-theme="dark"] .bs-sum, html[data-theme="dark"] .bs-ticks legend { color: #b6bfcc; }
+    html[data-theme="dark"] .bs-ticks label.off { color: #9aa3b2; }
+    html[data-theme="dark"] dialog.bs-drawer { background: #131c2e; color: #e5e7eb; border-color: #273246; }
+    html[data-theme="dark"] .bs-arch { background: #334155; color: #e5e7eb; }
+    html[data-theme="dark"] table.bs tbody tr.arch th { color: #9aa3b2; }
   </style>
 </head>
 <body data-shell-label="Website Brand Rules" data-shell-icon="sales">
@@ -113,6 +150,7 @@
         <input type="search" class="bg-find" id="sheetFind" placeholder="Find a brand" aria-label="Find a brand on the sheet">
         <label class="bg-only"><input type="checkbox" id="sheetSetOnly">Only brands with a setting</label>
         <label class="bg-only"><input type="checkbox" id="sheetFlagOnly">Only brands not in NetSuite</label>
+        <label class="bg-only"><input type="checkbox" id="sheetArchShow">Show archived</label>
         <button type="button" class="quiet" id="sheetImportBtn" hidden>Import workbook</button>
         <input type="file" id="sheetFile" accept=".xlsx,.xlsm" hidden>
         <span class="ws-snap-meta" id="sheetStatus" role="status"></span>
@@ -139,6 +177,16 @@
       <datalist id="sheetNsBrands"></datalist>
     </dialog>
 
+    <dialog class="bs-drawer" id="sheetDrawer" aria-labelledby="sheetDrawerTitle">
+      <h3 id="sheetDrawerTitle"></h3>
+      <div class="exp-sub" id="sheetDrawerSub"></div>
+      <div class="bs-ticks" id="sheetDrawerBody"></div>
+      <div class="bs-actions">
+        <button type="button" class="go" id="sheetDrawerDone">Done</button>
+        <span class="ws-snap-meta" id="sheetDrawerStatus" role="status"></span>
+      </div>
+    </dialog>
+
     <div id="internal-shell-footer"></div>
   </div>
 
@@ -161,12 +209,23 @@
       // Every brand once. First what it shows on the website (the four steps and the promo-code box, as they have
       // been since 12/9), then the brand sheet's columns. A tick or a choice saves at once; words and links are
       // edited in the box that Edit opens. A step that shows more of a brand asks first.
+      // Two groups are one button each, opening a drawer: what we carry behind a gear, pricing behind a $.
+      // An archived brand is left off the list until Show archived is ticked.
       const $ = (id) => document.getElementById(id);
       const STEPS = [["none", "Show nothing"], ["open_box", "Show only open box"], ["map", "Any price in cart, MAP on landing"], ["any", "Any price on landing"]];
       const RANK = { none: 0, open_box: 1, map: 2, any: 3 };
       const stepName = (step) => (STEPS.find((x) => x[0] === step) || ["", step])[1];
       const loose = (v) => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
-      let sheet = null, grid = null, rows = [], editing = null;
+      let sheet = null, grid = null, rows = [], editing = null, drawer = null;
+      const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+      // The groups kept behind one button, and what the button says for a brand without opening it.
+      const PRICE_RANK = { MSRP: 3, UMRP: 2, MAP: 1 };
+      const DRAWERS = {
+        Carries: { icon: GEAR, about: "what we carry", sum: (r) => { const names = sheet.fields.filter((f) => f.group === "Carries" && r[f.id]).map((f) => f.label); return { text: names.join(", "), html: escZ(names.join(", ")) }; } },
+        Pricing: { icon: "$", about: "pricing", sum: (r) => (r.pricingOnSite === false ? { text: "Off", html: "Off" } : { text: `${r.strikePrice ? `${r.strikePrice} struck through, ` : ""}${r.sellPrice || "MAP"}`, html: `${r.strikePrice ? `<s>${escZ(r.strikePrice)}</s>` : ""}${escZ(r.sellPrice || "MAP")}` }) }
+      };
+      const columns = () => { const out = []; for (const f of sheet.fields) { if (!DRAWERS[f.group]) out.push({ f, group: f.group }); else if (!out.some((c) => c.drawer === f.group)) out.push({ drawer: f.group, group: f.group }); } return out; };
+      const rowKey = (r) => loose(r.sheetBrand || r.brand);
       const sheetSay = (text, bad) => { const el = $("sheetStatus"); el.textContent = text || ""; el.classList.toggle("bad", !!bad); };
       const isLink = (v) => /^https?:\/\//i.test(String(v || ""));
       const hostOf = (v) => { try { return new URL(v).hostname.replace(/^www\./, ""); } catch { return "link"; } };
@@ -178,7 +237,7 @@
         for (const g of [...(grid.brands || []), ...(grid.others || [])]) {
           const keys = [loose(g.brand), ...((g.keys || []).map(loose))];
           const k = keys.find((x) => by.has(x)) || keys[0];
-          const cur = by.get(k) || { brand: g.brand, ...blank, pricingOnSite: true, showMap: true, onSheet: false, inNetsuite: null, netsuiteName: "" };
+          const cur = by.get(k) || { brand: g.brand, ...blank, pricingOnSite: true, sellPrice: "MAP", archived: false, onSheet: false, inNetsuite: null, netsuiteName: "" };
           // The name shown is the shop's own for the brand, which is the one the website shows; the sheet's row
           // is still saved under the name it was made with.
           by.set(k, { ...cur, brand: g.brand, step: g.step, noPromo: !!g.noPromo, gridBrand: g.brand, typed: !!g.other });
@@ -187,37 +246,85 @@
       }
       const isSet = (r) => r.step !== (grid.standard || "map") || r.noPromo;
       function drawSheet() {
-        const fields = sheet.fields, q = $("sheetFind").value.trim().toLowerCase(), flagOnly = $("sheetFlagOnly").checked, setOnly = $("sheetSetOnly").checked;
-        const groups = [{ name: "On the website", n: 2 }]; for (const f of fields) { const g = groups[groups.length - 1]; if (g && g.name === f.group) g.n += 1; else groups.push({ name: f.group, n: 1 }); }
-        const firstOf = new Set(); { let seen = ""; for (const f of fields) { if (f.group !== seen) { firstOf.add(f.id); seen = f.group; } } }
-        $("sheetHead").innerHTML = `<tr class="g"><th scope="col" rowspan="2">Brand</th>${groups.map((g) => `<th colspan="${g.n}" scope="colgroup">${escZ(g.name)}${g.name === "Pricing" && !sheet.pricingLive ? " · not live yet" : ""}</th>`).join("")}</tr>
-          <tr class="l"><th scope="col" class="first">What it shows</th><th scope="col">Excluded from promo codes</th>${fields.map((f) => `<th scope="col" class="${firstOf.has(f.id) ? "first" : ""}">${escZ(f.label)}</th>`).join("")}</tr>`;
-        const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) => (!q || [r.brand, r.distributor, r.netsuiteName].some((v) => String(v || "").toLowerCase().includes(q))) && (!flagOnly || r.inNetsuite === false) && (!setOnly || isSet(r)));
-        $("sheetBody").innerHTML = shown.map(({ r, i }) => `<tr data-sheet-row="${i}"${isSet(r) ? ' class="set"' : ""}>
-            <th scope="row">${escZ(r.brand)}${r.inNetsuite === false ? '<span class="bs-flag">Not in NetSuite</span>' : ""}<button type="button" class="bs-edit" data-sheet-edit="${i}" aria-label="Edit ${escZ(r.brand)}">Edit</button>${r.netsuiteName && r.netsuiteName.toLowerCase() !== r.brand.toLowerCase() ? `<span class="bs-ns">NetSuite: ${escZ(r.netsuiteName)}</span>` : ""}</th>
+        const cols = columns(), q = $("sheetFind").value.trim().toLowerCase(), flagOnly = $("sheetFlagOnly").checked, setOnly = $("sheetSetOnly").checked, archShow = $("sheetArchShow").checked;
+        const groups = [{ name: "On the website", n: 2 }]; for (const c of cols) { const g = groups[groups.length - 1]; if (!c.drawer && g && g.name === c.group && !g.drawer) g.n += 1; else groups.push({ name: c.group, n: 1, drawer: c.drawer }); }
+        const firstOf = new Set(); { let seen = ""; for (const c of cols) { if (c.group !== seen) { if (c.f) firstOf.add(c.f.id); seen = c.group; } } }
+        const groupName = (g) => `${escZ(g.name)}${g.name === "Pricing" && !sheet.pricingLive ? " · not live yet" : ""}`;
+        $("sheetHead").innerHTML = `<tr class="g"><th scope="col" rowspan="2">Brand</th>${groups.map((g) => (g.drawer ? `<th scope="col" rowspan="2" class="gear">${groupName(g)}</th>` : `<th colspan="${g.n}" scope="colgroup">${groupName(g)}</th>`)).join("")}</tr>
+          <tr class="l"><th scope="col" class="first">What it shows</th><th scope="col">Excluded from promo codes</th>${cols.filter((c) => c.f).map((c) => `<th scope="col" class="${firstOf.has(c.f.id) ? "first" : ""}">${escZ(c.f.label)}</th>`).join("")}</tr>`;
+        const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) => (archShow || !r.archived) && (!q || [r.brand, r.distributor, r.netsuiteName].some((v) => String(v || "").toLowerCase().includes(q))) && (!flagOnly || r.inNetsuite === false) && (!setOnly || isSet(r)));
+        $("sheetBody").innerHTML = shown.map(({ r, i }) => `<tr data-sheet-row="${i}" class="${isSet(r) ? "set" : ""}${r.archived ? " arch" : ""}">
+            <th scope="row">${escZ(r.brand)}${r.archived ? '<span class="bs-arch">Archived</span>' : ""}${r.inNetsuite === false ? '<span class="bs-flag">Not in NetSuite</span>' : ""}<button type="button" class="bs-edit" data-sheet-edit="${i}" aria-label="Edit ${escZ(r.brand)}">Edit</button><button type="button" class="bs-edit" data-sheet-archive="${i}" aria-label="${r.archived ? "Restore" : "Archive"} ${escZ(r.brand)}">${r.archived ? "Restore" : "Archive"}</button>${r.netsuiteName && r.netsuiteName.toLowerCase() !== r.brand.toLowerCase() ? `<span class="bs-ns">NetSuite: ${escZ(r.netsuiteName)}</span>` : ""}</th>
             <td class="first"><select class="step" data-step aria-label="${escZ(r.brand)}: what it shows on the website">${STEPS.map(([k, name]) => `<option value="${k}"${r.step === k ? " selected" : ""}>${escZ(name)}</option>`).join("")}</select></td>
             <td><input type="checkbox" data-promo${r.noPromo ? " checked" : ""} aria-label="${escZ(r.brand)}: excluded from promo codes"></td>
-            ${fields.map((f) => { const v = r[f.id], cls = firstOf.has(f.id) ? "first" : "";
+            ${cols.map((c) => {
+              if (c.drawer) { const d = DRAWERS[c.drawer], sum = d.sum(r); return `<td class="first gear"><button type="button" class="bs-gear" data-drawer="${c.drawer}" aria-label="${escZ(r.brand)}: ${d.about}">${d.icon}</button><span class="bs-sum" title="${escZ(sum.text)}">${sum.html}</span></td>`; }
+              const f = c.f, v = r[f.id], cls = firstOf.has(f.id) ? "first" : "";
               if (f.kind === "flag") return `<td class="${cls}"><input type="checkbox" data-f="${f.id}"${v ? " checked" : ""} aria-label="${escZ(r.brand)}: ${escZ(f.label)}"></td>`;
               if (f.kind === "pick") return `<td class="${cls}"><select data-f="${f.id}" aria-label="${escZ(r.brand)}: ${escZ(f.label)}">${f.options.map((o) => `<option value="${escZ(o)}"${o === v ? " selected" : ""}>${escZ(o || "—")}</option>`).join("")}</select></td>`;
               if (f.kind === "link" && isLink(v)) return `<td class="t ${cls}"><a href="${escZ(v)}" target="_blank" rel="noopener noreferrer" title="${escZ(v)}">${escZ(hostOf(v))}</a></td>`;
               return `<td class="t ${cls}" title="${escZ(v || "")}">${escZ(v || "")}</td>`; }).join("")}</tr>`).join("")
-          || `<tr><td class="bs-none" colspan="${fields.length + 3}">${rows.length ? "No brand by that name." : "No brands yet."}</td></tr>`;
-        const count = (test) => rows.filter(test).length, n = rows.length;
-        const parts = [[count((r) => r.step === "none"), "show nothing"], [count((r) => r.step === "open_box"), "open box only"], [count((r) => r.step === "any"), "any price on landing"], [count((r) => r.noPromo), "no promo codes"], [sheet.netsuite.known ? count((r) => r.inNetsuite === false) : 0, "not in NetSuite"]];
+          || `<tr><td class="bs-none" colspan="${cols.length + 3}">${q ? "No brand by that name." : rows.length ? "No brands to show." : "No brands yet."}</td></tr>`;
+        // The count line is about the brands in use. Archived brands are counted once, at the end.
+        const live = rows.filter((r) => !r.archived), count = (test) => live.filter(test).length, n = live.length;
+        const parts = [[count((r) => r.step === "none"), "show nothing"], [count((r) => r.step === "open_box"), "open box only"], [count((r) => r.step === "any"), "any price on landing"], [count((r) => r.noPromo), "no promo codes"], [sheet.netsuite.known ? count((r) => r.inNetsuite === false) : 0, "not in NetSuite"], [rows.length - n, "archived"]];
         $("sheetSummary").textContent = [`${n} brand${n === 1 ? "" : "s"}`, ...parts.filter((p) => p[0]).map((p) => `${p[0]} ${p[1]}`)].join(" · ");
         // Trey's workbook is brought in once. After that the rules are kept here.
         $("sheetImportBtn").hidden = sheet.workbookLoaded != null ? sheet.workbookLoaded === true : sheet.rows.length > 0;
       }
       function renderAll() { join(); $("sheetNsBrands").innerHTML = (sheet.netsuite.brands || []).map((b) => `<option value="${escZ(b)}">`).join(""); drawSheet(); }
+      // ---- the drawer: one group of a brand's settings. A tick or a choice saves at once. ----
+      function drawDrawer() {
+        if (!drawer) return;
+        const r = rows.find((x) => rowKey(x) === drawer.key); if (!r) return;
+        const tick = (f) => `<label><input type="checkbox" data-f="${f.id}"${r[f.id] ? " checked" : ""}>${escZ(f.label)}</label>`;
+        const fs = sheet.fields.filter((f) => f.group === drawer.group);
+        $("sheetDrawerTitle").textContent = r.brand;
+        if (drawer.group === "Pricing") {
+          // The high price has to be above the selling price: MSRP over UMRP over MAP.
+          const sell = r.sellPrice || "MAP", fits = (o) => !o || PRICE_RANK[o] > PRICE_RANK[sell];
+          const pick = (id, legend, options, value, usable) => `<fieldset><legend>${legend}</legend>${options.map((o) => `<label class="${usable(o) ? "" : "off"}"><input type="radio" name="${id}" data-f="${id}" value="${o}"${o === value ? " checked" : ""}${usable(o) ? "" : " disabled"}>${o || "None"}</label>`).join("")}</fieldset>`;
+          $("sheetDrawerSub").textContent = `Pricing${sheet.pricingLive ? "" : " · not live yet"}`;
+          $("sheetDrawerBody").innerHTML = fs.filter((f) => f.kind === "flag").map(tick).join("")
+            + pick("strikePrice", "Strikethrough price", ["", "MSRP", "UMRP"], r.strikePrice || "", fits)
+            + pick("sellPrice", "Selling price", ["MSRP", "UMRP", "MAP"], sell, () => true);
+        } else {
+          $("sheetDrawerSub").textContent = drawer.group;
+          $("sheetDrawerBody").innerHTML = fs.map(tick).join("");
+        }
+      }
+      function openDrawer(group, r) { drawer = { group, key: rowKey(r) }; $("sheetDrawerStatus").textContent = ""; drawDrawer(); $("sheetDrawer").showModal(); }
+      $("sheetDrawer").addEventListener("close", () => { if (!$("sheetDrawer").open) drawer = null; }); // not if it has been opened again since
+      $("sheetDrawer").addEventListener("click", (e) => { if (e.target === $("sheetDrawer")) $("sheetDrawer").close(); }); // a click outside the drawer
+      $("sheetDrawerDone").addEventListener("click", () => $("sheetDrawer").close());
+      $("sheetDrawerBody").addEventListener("change", async (e) => {
+        const f = e.target.dataset.f, r = drawer && rows.find((x) => rowKey(x) === drawer.key); if (!f || !r) return;
+        const say = $("sheetDrawerStatus"); say.classList.remove("bad"); say.textContent = "Saving…";
+        const ok = await saveSheet(r.sheetBrand || r.brand, { [f]: e.target.type === "checkbox" ? e.target.checked : e.target.value }, `${r.brand} saved.`);
+        if (!ok) drawerBad = $("sheetStatus").textContent;
+        if (saveWaiting) return; // more ticks are on their way: the drawer is redrawn once, after the last
+        say.textContent = drawerBad || "Saved."; say.classList.toggle("bad", !!drawerBad); drawerBad = "";
+        drawDrawer();
+      });
+      async function setArchived(r, archived) {
+        sheetSay("Saving…");
+        try { sheet = await api("/api/shop/brand-sheet/archive", { method: "POST", body: JSON.stringify({ brand: r.sheetBrand || r.brand, archived }) }); renderAll(); sheetSay(`${r.brand} ${archived ? "archived" : "restored"}.`); }
+        catch (err) { sheetSay(err.message, true); }
+      }
       async function loadSheet() {
         try { [sheet, grid] = await Promise.all([api("/api/shop/brand-sheet"), api("/api/shop/brand-grid")]); renderAll(); }
         catch (err) { $("sheetBody").innerHTML = `<tr><td class="bs-none"></td></tr>`; sheetSay(err.message, true); }
       }
-      async function saveSheet(brand, changes, done) {
-        sheetSay("Saving…");
-        try { sheet = await api("/api/shop/brand-sheet", { method: "POST", body: JSON.stringify({ brand, changes }) }); renderAll(); sheetSay(done || `${brand} saved.`); return true; }
-        catch (err) { sheetSay(err.message, true); drawSheet(); return false; }
+      // One save at a time, in the order asked, so quick ticks in a drawer land in that order.
+      let saveQueue = Promise.resolve(), saveWaiting = 0, drawerBad = "";
+      function saveSheet(brand, changes, done) {
+        saveWaiting += 1;
+        return (saveQueue = saveQueue.then(async () => {
+          sheetSay("Saving…");
+          try { sheet = await api("/api/shop/brand-sheet", { method: "POST", body: JSON.stringify({ brand, changes }) }); renderAll(); sheetSay(done || `${brand} saved.`); return true; }
+          catch (err) { sheetSay(err.message, true); drawSheet(); return false; }
+          finally { saveWaiting -= 1; }
+        }));
       }
       // What a brand shows, and its promo-code box: the same request the grid has made since 12/9.
       async function saveShows(r, change) {
@@ -230,6 +337,7 @@
       $("sheetFind").addEventListener("input", drawSheet);
       $("sheetFlagOnly").addEventListener("change", drawSheet);
       $("sheetSetOnly").addEventListener("change", drawSheet);
+      $("sheetArchShow").addEventListener("change", drawSheet);
       $("sheetBody").addEventListener("change", (e) => {
         const tr = e.target.closest("[data-sheet-row]"); if (!tr) return;
         const r = rows[Number(tr.dataset.sheetRow)]; if (!r) return;
@@ -239,6 +347,10 @@
         saveSheet(r.sheetBrand || r.brand, { [f]: e.target.type === "checkbox" ? e.target.checked : e.target.value }, `${r.brand} saved.`);
       });
       $("sheetBody").addEventListener("click", (e) => {
+        const d = e.target.closest("[data-drawer]");
+        if (d) { const r = rows[Number(d.closest("[data-sheet-row]").dataset.sheetRow)]; if (r) openDrawer(d.dataset.drawer, r); return; }
+        const a = e.target.closest("[data-sheet-archive]");
+        if (a) { const r = rows[Number(a.dataset.sheetArchive)]; if (r) setArchived(r, !r.archived); return; }
         const b = e.target.closest("[data-sheet-edit]"); if (!b) return;
         editing = rows[Number(b.dataset.sheetEdit)]; if (!editing) return;
         $("sheetDialogTitle").textContent = editing.brand;
@@ -266,7 +378,7 @@
         const box = $("sheetAdd"), name = box.value.replace(/\s+/g, " ").trim(); if (!name) { box.focus(); return; }
         const have = rows.find((r) => loose(r.brand) === loose(name));
         const showRow = (brand) => { $("sheetFind").value = brand; $("sheetFlagOnly").checked = false; $("sheetSetOnly").checked = false; drawSheet(); };
-        if (have) { showRow(have.brand); box.value = ""; sheetSay(`${have.brand} is on the list.`); return; }
+        if (have) { if (have.archived) $("sheetArchShow").checked = true; showRow(have.brand); box.value = ""; sheetSay(have.archived ? `${have.brand} is archived.` : `${have.brand} is on the list.`); return; }
         if (await saveSheet(name, {}, `${name} added.`)) { box.value = ""; showRow(name); }
       });
       $("sheetAdd").addEventListener("keydown", (e) => { if (e.key === "Enter") $("sheetAddBtn").click(); });

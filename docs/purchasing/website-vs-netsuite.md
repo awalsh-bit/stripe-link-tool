@@ -15,7 +15,7 @@
 
 | **Brand not in NetSuite** (added later on 12/21) | A brand on Website Brand Rules' brand sheet that NetSuite has no brand for. Andrew: "I need the brands to sync against the brands in NetSuite and a flag for when the brand doesn't exist in NetSuite", then "brand sync things should happen on the catalog sync." | Add the brand in NetSuite, or on the brand sheet pick NetSuite's name for it. See `docs/shop/brand-sheet.md`. |
 
-A brand row has the brand's name where a model would be. It is in the CSV and in the alert email like any other row. With no NetSuite brands on file, or the brand sheet unreadable, no brand is flagged and yesterday's are not announced again.
+A brand archived on Website Brand Rules is not flagged (12/21, evening): it is out of sight there, so it is not reported here. A brand row has the brand's name where a model would be. It is in the CSV and in the alert email like any other row. With no NetSuite brands on file, or the brand sheet unreadable, no brand is flagged and yesterday's are not announced again.
 
 **Category differs needs no mapping to keep up.** A website category is judged once NetSuite classifies at least five of its models and four in five of them share a merch class. The table at the foot of the view, *Website category → NetSuite merch class*, shows every category and how cleanly it lands. A category split between classes is not judged at all.
 

@@ -1,6 +1,6 @@
 # Plan: the client signs in on wilsonappliance.com, and the handoff carries the rest
 
-*Written 12/21. Nothing in this file is built. It is the plan and the draft of the calls, for Andrew to settle and for the website to read before either side builds.*
+*Written 12/21 as the plan. **Agility's side was built the same evening** (Andrew: "we need to build it now"): what was built, tested and not tested is in `checkout.md`, under "Opened from the website with choices already made". The website's clean copy is `website-sign-in-handoff.md`. This file is the record of what was decided and when.*
 
 Andrew, 12/21: "yes, the handoff needs to carry the client details instead of our checkout so we can keep the customer on wilsonappliance.com as long as possible. I'd prefer the sign-in for the client happened over there".
 

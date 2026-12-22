@@ -43,6 +43,8 @@ A cart with no excluded brand is priced exactly as before.
 
 ## Using the grid
 
+**Since 12/21 the grid is the first two columns of the one table on Website Brand Rules**, *What it shows* and *Excluded from promo codes*, with the brand sheet's columns beside them: see [brand-sheet.md](brand-sheet.md). The steps, the rules and the requests are the same. What follows describes the grid as it was until then, where it differs: the steps are a list on each row now, not four columns; a brand is added with **Add a brand**; and a typed brand is taken off in its Edit box.
+
 - **Find a brand** filters as you type. **Only brands with a setting** lists the brands that are off the third step or have the box ticked.
 - The line beside the title counts them: "1 show nothing · 4 open box only".
 - The grid lists every brand the shop has a name for (`data/shop-brand-names.json`). **Brand not listed** adds a name by hand on the third step; pick its step after. A name added by hand has a ✕ to take it off. A brand on the list has none: put it back on the third step.
@@ -93,7 +95,7 @@ Not tested from here: the real ePASS data, and the main website.
   - Routes: `GET` and `POST /api/shop/brand-grid` (`{ brand, step, noPromo }`, or `{ brand, add: true }`), `DELETE /api/shop/brand-grid/:entry` (hand-typed names only). `/api/shop/blocked-brands` is gone. Audit: `shop_brand_rule_set` (with `was`), `shop_brand_rule_removed`.
   - Rows are read into memory at start, on every change and every 5 minutes; a change drops the cached catalog and offers.
 - **`lib/shop-seo.js`:** `resolveShopView()` returns `openBox` for a brand page made only of open-box-only units and leaves such brands out of `brands` outside the Outlet; `shopViewMeta()` words the title and description.
-- **`shop.html`** `cartTotals()` mirrors the server's promo amounts (`promoItemsTotal`, `promoDelivery`, `promoInstallTotal`). **`checkout.html`** and **`shop-offers.js`** show `excludes`. **`shop-orders.html`** holds the grid (`drawBrands`, `saveBrand`).
+- **`shop.html`** `cartTotals()` mirrors the server's promo amounts (`promoItemsTotal`, `promoDelivery`, `promoInstallTotal`). **`checkout.html`** and **`shop-offers.js`** show `excludes`. **`website-brand-rules.html`** holds the grid's two columns (`saveShows`); until 12/21 it was `shop-orders.html` (`drawBrands`, `saveBrand`).
 
 ## Moved to its own page (12/21)
 
@@ -104,7 +106,7 @@ Andrew, 12/21, with two workbooks of Trey's: "move the brand page from the onlin
 - **Who can use it did not change.** The page rides the Online Shop Orders grant, the way Services, Connectors & Accessories does (`PAGE_IMPLIED_BY`). It can also be granted by itself in User Admin, to someone who should set brand rules and not see web orders.
 - **The rules did not change**, and neither did anything that follows them: the shop, the checkout, the website's lookup, the inventory feed.
 
-**Trey's brand workbook became the brand sheet the same evening**, under the grid on this page: see [brand-sheet.md](brand-sheet.md). Its pricing switches are not wired to the website yet, so the grid is still what decides what a brand shows. The second workbook, the image permissions checklist, is not in Agility: its permission column was blank for every photo and logo.
+**Trey's brand workbook became the brand sheet the same evening**, and the grid and the sheet became one table: see [brand-sheet.md](brand-sheet.md). Its pricing switches are not wired to the website yet, so the grid is still what decides what a brand shows. The second workbook, the image permissions checklist, is not in Agility: its permission column was blank for every photo and logo.
 
 ### Tested
 

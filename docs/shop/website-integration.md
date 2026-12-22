@@ -19,11 +19,12 @@ Everything is on `https://shop.wilsonappliance.com`. No key, no cookies. Callabl
 | Send the cart, with its add-ons and ZIP, to the checkout | `POST /api/shop/handoff` with `view: "checkout"` | 2a |
 | A quote for anything not sold online | `POST /api/shop/quote-request` | 3 |
 | Wilson to be told when the website and NetSuite disagree about a model | A file the website publishes | 1e |
+| Wilson's rules for each brand: what it shows, whether it gets a landing page, its brand page, what Wilson carries from it | `GET /api/shop/brand-rules` | 1f |
 
 - **Pricing.** Never work a price out and never hold one longer than a minute. Show what `offer` says for the model (section 1): a price, "See price in cart", the advertised floor with a lower price in the cart, or no price.
 - **Stock.** `offer.kind`, `stockLevel` and `flags`.
 - **Services, connectors, accessories and required pairings.** All live, from `GET /api/shop/services`, looked up at the moment they are shown (sections 2b and 2c). Wilson edits them on Agility's Services, Connectors & Accessories page, required pairings included, and a change is in the answer within about ten minutes. **The appendix at the end of this file is a picture from 11/12 and is out of date. Build nothing from it.**
-- **Brand rules.** They have no call of their own. Wilson sets each brand on a grid in Agility, and the answer for each model already follows it: `inquireOnly`, `offer.kind: "quote"`, and `outlet` for an open-box unit that may be sold. Follow those fields and never a list of brand names. **Wilson is about to extend these rules (12/21)**, so anything keyed to a brand name on the website will go wrong.
+- **Brand rules.** Wilson keeps them in Agility, on Website Brand Rules, and nowhere else (12/21). **For a model**, the stock lookup already follows them: `inquireOnly`, `offer.kind: "quote"`, and `outlet` for an open-box unit that may be sold. Follow those fields for anything about a model. **For a brand** (its landing page, its brand page, whether it belongs on the site, what Wilson carries from it), read `GET /api/shop/brand-rules` (section 1f). Keep no list of brands or brand rules in the website's own code.
 
 ### What the website asked for on 12/21, and where each stands
 
@@ -32,8 +33,8 @@ Everything is on `https://shop.wilsonappliance.com`. No key, no cookies. Callabl
 | A delivery ZIP check at `GET /api/shop/delivery-area?zip=` | **Answered since 12/21** (section 1d): `delivers`, `fee`, `area`, `city`, and `message` to show when Wilson does not deliver there. Before 12/21 that address did not exist, so the site was getting nothing back. The fee is the one set for that ZIP in Agility, and it is the fee the checkout charges. |
 | A call that lists open delivery days for a ZIP | **The same call.** `delivery.days`, `pickup.days` and `delivery.sameDay`. They are the lists the checkout schedules from. |
 | The handoff to take add-ons per line and the ZIP | **It does** (section 2a): `items[].addons` as ids and quantities, and `zip`. |
-| The handoff to take delivery or pickup, the delivery day, and the customer's name, email, phone and address | **Not built.** The handoff takes none of these today and drops them if sent. The checkout page asks for them. |
-| Guest checkout | **There is no account to create.** A new shopper gives a phone number and a short form: name, how to reach them, and the delivery address. No password. A phone number Wilson already knows is asked for the last name, the password or the client code before its saved details are shown. |
+| The handoff to take delivery or pickup, the delivery day, and the customer's name, email, phone and address | **Built 12/21**, with sign-in on the website: `fulfillment`, `pass`, `client` and `returnUrl`. See `website-sign-in-handoff.md`. A pickup cannot include installation: Agility takes it off and tells the client. |
+| Guest checkout | **Kept, and now possible on the website too** (`POST /api/shop/partner/register`). **There is no account to create.** A new shopper gives a phone number and a short form: name, how to reach them, and the delivery address. No password. A phone number Wilson already knows is asked for the last name, the password or the client code before its saved details are shown. |
 | Which payment processor, and a call that creates the payment for the cart total | **Stripe. Nothing is charged at checkout, so there is no such call.** The checkout saves a card with Stripe's own card fields on the shop's page. A consultant confirms the order and the final total with the client, then charges it. |
 | The card step on wilsonappliance.com | **Not offered. Andrew has not decided this.** |
 | An email copy to the customer for orders and quote requests | **Not built.** Agility sends a customer nothing automated for either. The consultant who claims it makes the contact. |
@@ -280,6 +281,36 @@ Wilson compares the website's catalog with NetSuite every day: a model the websi
 - Agility reads it once a day. Rebuild it with the site.
 
 **Until the file exists** Agility works from the model numbers the site's pages already ask the stock lookup about (section 1), so nothing has to be built for the first two checks. The brand and category checks need the file. From those lookups Agility keeps the model number only.
+
+### 1f. Brand rules — `GET /api/shop/brand-rules` (added 12/21)
+
+Wilson's rules for every brand, as they stand on Agility's Website Brand Rules page. Wilson changes them there and only there. No key. Callable from the website's addresses, like the stock lookup.
+
+```json
+{ "asOf": "2026-12-21T23:10:00.000Z", "pricingLive": false,
+  "brands": [
+    { "brand": "Example Brand", "shows": "map", "promoCodes": true,
+      "lifestyleImagesApproved": "Yes", "needsLandingPage": true, "addToSite": false,
+      "brandPage": "https://www.wilsonappliance.com/example-brand/",
+      "carries": { "appliancesIndoor": true, "appliancesOutdoor": false, "cabinetryIndoor": false, "cabinetryOutdoor": false, "sinksFaucets": false, "countertops": false, "hardware": false },
+      "pricing": { "onSite": true, "msrp": false, "umrp": false, "map": true } } ] }
+```
+
+| Field | What it means |
+| --- | --- |
+| `brand` | Wilson's name for the brand, the one the stock lookup uses. A to Z. Each brand once. |
+| `shows` | `none`: nothing of the brand is sold online. `open_box`: only clearly labelled open-box units. `map`: the usual rule, any price in the cart and the advertised floor on the page. `any`: any price on the page. **The stock lookup already applies this to every model**; it is here so a brand page can say the right thing without a model in hand. |
+| `promoCodes` | `false` when promo codes leave the brand out. |
+| `lifestyleImagesApproved` | `"Yes"`, `"Pending"`, `"No"`, or `""` when Wilson has not said. Use a brand's lifestyle images only on `"Yes"`. |
+| `needsLandingPage`, `addToSite` | Wilson's ticks: the brand should have a landing page; the brand should be added to the site. |
+| `brandPage` | The brand's page on the website when Wilson has entered it, always `https`, or `""`. |
+| `carries` | What Wilson carries from the brand. |
+| `pricing` | Four switches Wilson keeps per brand: prices on the site at all, and which of MSRP, UMRP and MAP to display. **Not in force yet** while `pricingLive` is `false`: until it is `true`, show what `offer` says (section 1) and nothing else. |
+
+- **Read it when a page is built or shown, and hold it five minutes at most.** A change in Agility is in the answer within about a minute.
+- A brand that is not in the list follows the usual rule (`map`), with nothing else known about it.
+- **A price still comes only from the stock lookup.** Nothing here is a price, and nothing here makes a model buyable: `inquireOnly`, `paused` and `offer` decide that.
+- The answer never holds Wilson's distributor, asset links, notes or sales rep contacts. Do not ask for them here.
 
 ## 2. Hand a cart to the shop — `POST https://shop.wilsonappliance.com/api/shop/handoff`
 

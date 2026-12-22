@@ -233,6 +233,7 @@
 
   const S = {
     handoff: "", lines: null, zip: "", method: "delivery", date: "", promo: "",
+    back: "", pickupOff: null, pickupNote: [], // back: the website's own cart, when the handoff named it. pickupOff / pickupNote: installation taken off for a pickup (12/21)
     token: keep.get(TOKEN_KEY, localStorage),
     view: null, profile: null, busy: false, loadError: "", notice: "", promoNote: "", zipEdit: false, zipError: "",
     adding: -1, needDay: false,
@@ -242,6 +243,40 @@
     clientSecret: "", savedFor: "", repeatSafe: false, // savedFor: the card entry Stripe has already confirmed (the card IS saved)
     done: null
   };
+
+  // ---------- back to the website (12/21) ----------
+  // "Keep shopping" and "Back to" go to the website's own cart when the handoff named it, and to the website
+  // otherwise. After an order the address carries placed=1, which tells the website to empty its cart. The
+  // server only ever sends one of the website's own addresses; it is checked again here before it is used.
+  const safeBack = (u) => { try { const x = new URL(String(u || "")); return x.protocol === "https:" && !x.username && /^(www\.)?wilsonappliance\.com$|^wilsonappliancetestsite\.netlify\.app$/.test(x.hostname) ? x.toString() : ""; } catch { return ""; } };
+  const backUrl = () => S.back || SITE;
+  const doneUrl = () => { if (!S.back) return SITE; try { const u = new URL(S.back); u.searchParams.set("placed", "1"); return u.toString(); } catch { return SITE; } };
+  const setLogo = () => { const a = document.querySelector(".co-head a"); if (a) a.href = backUrl(); };
+
+  // ---------- pickup and installation (12/21) ----------
+  // Wilson's team does not come out on a pickup, so installation comes off the order, with a note saying so.
+  // Parts stay. Choosing delivery again puts back what was taken off, where the appliance is still on the order.
+  const offerInstalls = (v) => (S.method === "pickup" ? [] : v.offer["installs"]);
+  const nameList = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+  function installsOff() {
+    const A = S.view?.addons || {}, off = [], names = [];
+    for (const l of S.lines || []) {
+      const gone = (l.addons || []).filter((a) => A[a.id]?.type === "install");
+      if (!gone.length) continue;
+      l.addons = l.addons.filter((a) => A[a.id]?.type !== "install");
+      off.push({ model: l.model, addons: gone });
+      for (const g of gone) if (!names.includes(A[g.id].name)) names.push(A[g.id].name);
+    }
+    S.pickupOff = off.length ? off : null; S.pickupNote = names;
+  }
+  function installsBack() {
+    for (const o of S.pickupOff || []) {
+      const l = (S.lines || []).find((x) => x.model === o.model); if (!l) continue;
+      l.addons = l.addons || [];
+      for (const a of o.addons) if (!l.addons.some((x) => x.id === a.id)) l.addons.push(a);
+    }
+    S.pickupOff = null; S.pickupNote = [];
+  }
 
   // ---------- measurement (the shop's own steps; model numbers and totals only, never a name or a number) ----------
   function gaPush(event, ecommerce) {
@@ -322,7 +357,7 @@
     return true;
   }
   function save() {
-    keep.set(SAVE_KEY, S.lines && S.lines.length ? JSON.stringify({ handoff: S.handoff, add: S.addSpec || "", lines: S.lines, method: S.method, date: S.date, promo: S.promo }) : "", sessionStorage);
+    keep.set(SAVE_KEY, S.lines && S.lines.length ? JSON.stringify({ handoff: S.handoff, add: S.addSpec || "", lines: S.lines, method: S.method, date: S.date, promo: S.promo, back: S.back, pickupOff: S.pickupOff, pickupNote: S.pickupNote }) : "", sessionStorage);
     keep.set(ZIP_KEY, S.zip, sessionStorage);
   }
   let seq = 0;
@@ -339,12 +374,22 @@
       S.loadError = j.error || "We couldn't load your order just now."; S.view = null; return render();
     }
     S.loadError = "";
+    if (j.opening?.returnUrl) { S.back = safeBack(j.opening.returnUrl); setLogo(); }
     if (j.placed) { S.already = j.orderNumber || ""; S.view = j; keep.set(SAVE_KEY, "", sessionStorage); return render(); }
     S.view = j; S.lines = j.lines || [];
+    // A handoff opened for the first time (12/21): the delivery choice and day made on the website, and the
+    // client who signed in there. The server used both for this answer already.
+    let askedDay = "";
+    if (j.opening) {
+      if (j.opening.method) { S.method = j.opening.method === "pickup" ? "pickup" : "delivery"; S.date = askedDay = j.opening.date || ""; }
+      if (j.opening.token) { S.token = j.opening.token; keep.set(TOKEN_KEY, S.token, localStorage); }
+    }
+    if (j.pickupRemoved?.length) S.pickupNote = j.pickupRemoved; // the server took installation off a pickup that arrived with it
     if (j.zip) S.zip = j.zip;
     S.profile = j.shopper || null;
     if (S.profile && S.who.forCode !== S.profile.clientCode && S.who.mode !== "edit") { fillFormFromProfile(); S.who.forCode = S.profile.clientCode; }
     if (j.schedule?.mode === "pick") { if (S.date && S.date !== j.schedule.picked) S.date = ""; } else S.date = "";
+    if (askedDay && !S.date && j.schedule?.mode === "pick") S.notice = "The day you chose is no longer open. Please choose another.";
     if (j.promoError) { S.promoNote = j.promoError; S.promo = ""; }
     if (S.adding >= S.lines.length) S.adding = -1;
     save(); render();
@@ -392,13 +437,14 @@
     }).join("");
     const uncrate = delivered && sold && !hasInstall ? `<div class="svc"><div class="s-what">${esc(S.view.uncrate?.name || "Uncrate, set in place")}<span class="s-req">No installation selected</span></div><div class="num">Included</div></div>` : "";
     const offerAcc = v.offer.accessories || []; // the third kind (12/1): goes with the product, never required
-    const canAdd = !locked() && (v.offer.installs.length || v.offer.connectors.length || offerAcc.length) && v.parts.some((p) => p.kind !== "gone");
+    const canAdd = !locked() && (offerInstalls(v).length || v.offer.connectors.length || offerAcc.length) && v.parts.some((p) => p.kind !== "gone");
     const more = (ids) => ids.filter((id) => A[id] && !v.services.some((s) => s.id === id));
     const chooser = S.adding === i && canAdd ? `<div class="chooser">
-        ${more(v.offer.installs).length ? `<h3>Installation</h3><div class="ch-list">${more(v.offer.installs).map((id) => chItem(A[id], i)).join("")}</div>` : ""}
+        ${more(offerInstalls(v)).length ? `<h3>Installation</h3><div class="ch-list">${more(offerInstalls(v)).map((id) => chItem(A[id], i)).join("")}</div>` : ""}
         ${more(v.offer.connectors).length ? `<h3>Parts for the connection</h3><div class="ch-list">${more(v.offer.connectors).map((id) => chItem(A[id], i)).join("")}</div>` : ""}
         ${more(offerAcc).length ? `<h3>Accessories</h3><div class="ch-list">${more(offerAcc).map((id) => chItem(A[id], i)).join("")}</div>` : ""}
-        ${!more(v.offer.installs).length && !more(v.offer.connectors).length && !more(offerAcc).length ? '<p class="small muted">Everything we offer for this model is already on your order.</p>' : ""}
+        ${S.method === "pickup" && v.offer["installs"].length ? '<p class="small muted">Installation is available with delivery.</p>' : ""}
+        ${!more(offerInstalls(v)).length && !more(v.offer.connectors).length && !more(offerAcc).length ? '<p class="small muted">Everything we offer for this model is already on your order.</p>' : ""}
         <button type="button" class="btn ghost" data-act="adddone" style="margin-top:4px;">Done</button>
       </div>` : "";
     return `<div class="line">
@@ -414,7 +460,7 @@
       ${svcs || uncrate ? `<div class="svcs">${svcs}${uncrate}</div>` : ""}
       ${locked() ? "" : `<div class="line-tools">
         <span class="qty"><button type="button" data-act="qty" data-i="${i}" data-d="-1" aria-label="One less ${esc(v.shown)}"${v.qty <= 1 ? " disabled" : ""}>−</button><span aria-label="Quantity">${v.qty}</span><button type="button" data-act="qty" data-i="${i}" data-d="1" aria-label="One more ${esc(v.shown)}"${v.qty >= 10 ? " disabled" : ""}>+</button></span>
-        ${canAdd && S.adding !== i ? `<button type="button" class="link" data-act="add" data-i="${i}">${v.offer.installs.length ? "Add installation or parts" : "Add parts or accessories"}</button>` : ""}
+        ${canAdd && S.adding !== i ? `<button type="button" class="link" data-act="add" data-i="${i}">${offerInstalls(v).length ? "Add installation or parts" : "Add parts or accessories"}</button>` : ""}
         <button type="button" class="link" data-act="remove" data-i="${i}">Remove</button>
       </div>`}
       ${chooser}
@@ -482,6 +528,7 @@
         ${opt("delivery", V.delivery.name, V.delivery.price, V.delivery.note)}
         ${opt("pickup", V.pickup.name, 0, "We confirm when your order is ready, by your preferred contact method.")}
       </div>
+      ${S.method === "pickup" && S.pickupNote.length ? `<div class="note" role="status" id="pickupNote" style="margin-top:12px;">Our team doesn't come out for a pickup order, so it can't include installation. We've taken ${esc(nameList(S.pickupNote))} off your order. Choose delivery to have us install.</div>` : ""}
       ${V.canPay ? when : ""}
     </section>`;
   }
@@ -590,16 +637,16 @@
   function render() {
     if (S.done) return renderDone();
     const V = S.view;
-    if (S.already) { app.innerHTML = `<div class="card co-done"><h1>This cart has already been sent</h1><p>It reached us as <span class="ref">${esc(S.already)}</span>. A Wilson consultant will be in touch, or call 512-894-0907 with any question.</p><div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a></div></div>`; return; }
-    if (S.loadError) { app.innerHTML = `<div class="card co-done"><h1>We couldn't open that cart</h1><p>${esc(S.loadError)}</p><div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a><a class="btn ghost" href="tel:512-894-0907">Call 512-894-0907</a></div></div>`; return; }
+    if (S.already) { app.innerHTML = `<div class="card co-done"><h1>This cart has already been sent</h1><p>It reached us as <span class="ref">${esc(S.already)}</span>. A Wilson consultant will be in touch, or call 512-894-0907 with any question.</p><div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to wilsonappliance.com</a></div></div>`; return; }
+    if (S.loadError) { app.innerHTML = `<div class="card co-done"><h1>We couldn't open that cart</h1><p>${esc(S.loadError)}</p><div class="btn-row"><a class="btn primary" href="${esc(backUrl())}">Back to wilsonappliance.com</a><a class="btn ghost" href="tel:512-894-0907">Call 512-894-0907</a></div></div>`; return; }
     if (!V) { app.innerHTML = '<p class="muted">Loading your order…</p>'; return; }
-    if (V.empty || !(V.view || []).length) { app.innerHTML = `<div class="card co-done"><h1>Your cart is empty</h1><p>Pick the appliances you'd like on wilsonappliance.com and choose Checkout to come back here.</p><div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a></div></div>`; return; }
+    if (V.empty || !(V.view || []).length) { app.innerHTML = `<div class="card co-done"><h1>Your cart is empty</h1><p>Pick the appliances you'd like on wilsonappliance.com and choose Checkout to come back here.</p><div class="btn-row"><a class="btn primary" href="${esc(backUrl())}">Back to wilsonappliance.com</a></div></div>`; return; }
     // The card form lives in the page: once it is open, only the parts around it are redrawn.
     const keepPay = S.pay.open && document.getElementById("payCard");
     const noticeHtml = S.notice ? `<div class="note" role="alert" style="margin-bottom:16px;">${esc(S.notice)}</div>` : "";
     if (keepPay) { document.getElementById("coNotice").innerHTML = noticeHtml; return; }
     app.innerHTML = `
-      <div class="co-title"><h1>Checkout</h1><a href="${SITE}" class="small">Keep shopping on wilsonappliance.com</a></div>
+      <div class="co-title"><h1>Checkout</h1><a href="${esc(backUrl())}" class="small">Keep shopping on wilsonappliance.com</a></div>
       <p class="co-lede">Your selection from wilsonappliance.com. Nothing is charged today.</p>
       <div id="coNotice">${noticeHtml}</div>
       <div class="co-grid">
@@ -614,12 +661,12 @@
     app.innerHTML = d.quote
       ? `<div class="card co-done">${check}<h1>Pricing request received</h1><p>Your reference is <span class="ref">${esc(d.reference)}</span></p>
           <p>A Wilson consultant will price your selection, with any installation you chose, and reach you by your preferred contact method, usually within one business day.</p>${code}
-          <div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a></div></div>`
+          <div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to wilsonappliance.com</a></div></div>`
       : `<div class="card co-done">${check}<h1>Order received</h1><p>Your order number is <span class="ref">${esc(d.orderNumber)}</span></p>
           <p><b>${esc(d.when)}</b></p>
           <p>Your card is securely on file and has not been charged. A Wilson consultant will reach you by your preferred contact method to confirm your order and final total${d.total ? ` (estimated ${money(d.total)})` : ""}.</p>
           ${d.quoteReference ? `<p>The items priced by a consultant were sent to our sales team with this order (reference <span class="mono">${esc(d.quoteReference)}</span>).</p>` : ""}${code}
-          <div class="btn-row"><a class="btn primary" href="${SITE}">Back to wilsonappliance.com</a></div></div>`;
+          <div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to wilsonappliance.com</a></div></div>`;
     window.scrollTo({ top: 0 });
   }
 
@@ -881,7 +928,11 @@
   app.addEventListener("change", (e) => {
     const el = e.target, act = el.dataset?.act;
     if (act === "method" || act === "day" || act === "swap") S.notice = "";
-    if (act === "method") { S.method = el.value === "pickup" ? "pickup" : "delivery"; S.date = ""; S.needDay = false; return refresh(); }
+    if (act === "method") {
+      const to = el.value === "pickup" ? "pickup" : "delivery";
+      if (to !== S.method) { if (to === "pickup") installsOff(); else installsBack(); }
+      S.method = to; S.date = ""; S.needDay = false; return refresh();
+    }
     if (act === "day") { S.date = el.value; S.needDay = false; return refresh(); }
     if (act === "swap") return swapSvc(el.dataset.i, el.dataset.id, el.value);
     if (act === "consent") { S.pay.consent = el.checked; const b = document.getElementById("placeBtn"); if (b && !S.pay.busy) b.disabled = !el.checked || S.pay.loading || Boolean(S.pay.noCard); return; }
@@ -921,6 +972,7 @@
     const useSaved = saved && Array.isArray(saved.lines) && saved.lines.length && ((cart && saved.handoff === cart) || (!cart && add && saved.add === add) || (!cart && !add));
     if (useSaved) { // a reload, or coming back in the same tab: the order as it was left
       S.handoff = saved.handoff || ""; S.addSpec = saved.add || ""; S.lines = saved.lines; S.method = saved.method === "pickup" ? "pickup" : "delivery"; S.date = saved.date || ""; S.promo = saved.promo || "";
+      S.back = safeBack(saved.back); S.pickupOff = Array.isArray(saved.pickupOff) ? saved.pickupOff : null; S.pickupNote = Array.isArray(saved.pickupNote) ? saved.pickupNote : [];
     } else if (cart) S.handoff = cart;
     else if (add) {
       S.addSpec = add;
@@ -928,6 +980,7 @@
     } else S.lines = [];
     // A card entry whose order this page never saw confirmed (12/4): ask about it before anything else, so a
     // shopper whose order did reach us is told so, not shown the order as if it were still to place.
+    setLogo();
     checkPending().catch(() => false).then((placed) => { if (!placed) refresh(); });
   })();
 })();

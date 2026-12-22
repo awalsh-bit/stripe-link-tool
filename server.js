@@ -318,7 +318,8 @@ import { computePoHealth } from "./lib/po-health.js";
 import { VENDORS as PO_ETA_VENDORS, FIELDS as PO_ETA_FIELDS, readVendorWorkbook, guessMapping as guessPoEtaMapping, applySavedMapping as applyPoEtaSavedMapping, headerSignature as poEtaHeaderSignature, extractRows as extractPoEtaRows, matchRows as matchPoEtaRows, buildImportFile as buildPoEtaFile, IMPORT_FORMATS as PO_ETA_FORMATS, vendorByKey as poEtaVendorByKey } from "./lib/po-eta-import.js";
 import { buildCatalogCheck, catalogCheckCsv, CATALOG_ISSUES } from "./lib/catalog-check.js";
 import { WEBSITE_ISSUES, noteWebsiteLookup, flushWebsiteLookups, buildWebsiteCheck, websiteCheckCsv, getWebsiteCheckSettings, saveWebsiteCheckSettings, readSiteListFrom, maybeReadSiteList, runWebsiteAlert } from "./lib/website-catalog.js";
-import { BRAND_SHEET_FIELDS, listBrandSheet, saveBrandSheetRow, removeBrandSheetRow, brandRowsFromWorkbook, importBrandSheet, listNetsuiteBrands, matchBrandSheet } from "./lib/website-brand-sheet.js";
+import { hashPartnerPass, createPartnerPass, partnerPassUsable, redeemPartnerPass, clearShopHandoffSignIn } from "./lib/shop-postgres.js";
+import { BRAND_SHEET_FIELDS, listBrandSheet, saveBrandSheetRow, removeBrandSheetRow, brandRowsFromWorkbook, importBrandSheet, brandSheetLoaded, listNetsuiteBrands, matchBrandSheet } from "./lib/website-brand-sheet.js";
 import { getCatalog, resolveModel, supplierLabel, shopBucketFor, shopAccessoryBucketFor, invalidateCatalog } from "./lib/catalog-resolver.js";
 import { listServiceMapRows, isSeeded as serviceMapSeeded, isMiscId, overlayAddons, serviceMapView, applyServiceMapOp, resetServiceMap,
   listBrandMapRows, overlayBrandLayer, brandMapView, applyBrandMapOp, brandServicesKey, brandKeyOf,
@@ -795,7 +796,7 @@ const FIRST_PARTY_HOSTS = new Set([DASHBOARD_HOST, ...DASHBOARD_HOST_ALIASES, SE
 // things cross-origin: the stock lookup and the cart handoff. Nothing else.
 const SHOP_PARTNER_ORIGINS = new Set(String(process.env.SHOP_PARTNER_ORIGINS || "wilsonappliance.com,www.wilsonappliance.com,wilsonappliancetestsite.netlify.app")
   .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
-const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability|delivery-area)(\/|$)/;
+const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability|delivery-area|partner|brand-rules)(\/|$)/;
 // True when a browser on the website itself made the request: its Origin is one of the website's hosts.
 function shopPartnerOriginOf(req) {
   try { return SHOP_PARTNER_ORIGINS.has(new URL(String(req.headers.origin || "")).hostname.toLowerCase()); } catch { return false; }
@@ -945,6 +946,8 @@ const SHOP_PUBLIC_API_PREFIXES = [
   "/api/shop/stock", // the public website's "in stock at Wilson?" lookup (CORS-allowed partner origins)
   "/api/shop/availability", // what a ZIP can do: area, delivery fee, the days on offer (the website's delivery and pickup flags, 12/1)
   "/api/shop/delivery-area", // the website's delivery ZIP call (12/21): does Wilson deliver to a ZIP and for what fee, or the whole fee table
+  "/api/shop/partner/", // the client's sign-in on wilsonappliance.com (12/21): identify, sign-in, register. Each answers with a one-time pass.
+  "/api/shop/brand-rules", // the brand rules the website follows (12/21): what each brand shows, and the brand sheet's website columns
   "/api/shop/handoff", // website -> shop cart handoff (POST makes a token, GET reads it)
   "/api/shop/checkout", // the standalone checkout's one call: the cart worked out, priced and scheduled (11/30)
   "/api/shop/submit-quote", // a cart of nothing but special-order lines, sent as a pricing request. It was missing here (found 11/30), so the shop's "Request pricing" answered "Authentication required."
@@ -10229,6 +10232,126 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
 //   -> { token, url, expiresAt, items: [{ model, qty, inStock, available, inquireOnly }] }
 //   GET  /api/shop/handoff/:token -> { items, source, zip }   (shop.html uses this)
 const shopHandoffLimiter = rateLimit("shop-handoff", 60, 10 * 60 * 1000);
+// Where the checkout's "Keep shopping" and "Back to" links may go (12/21): the website's own cart, and nowhere
+// else. An address is kept only when it is https and on one of the website's hosts; anything else is dropped,
+// so a link made by a stranger cannot send a client off to another site.
+function shopReturnUrl(value) {
+  try {
+    const u = new URL(String(value || "").trim().slice(0, 300));
+    if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443") || !SHOP_PARTNER_ORIGINS.has(u.hostname.toLowerCase())) return "";
+    u.hash = "";
+    return u.toString();
+  } catch { return ""; }
+}
+// What a signed-in client changed on the website: how to reach them, their email, their delivery address. Only
+// these; a name or a phone number is never changed this way. It is checked like any profile edit when it is saved.
+function shopPartnerClientChanges(c) {
+  if (!c || typeof c !== "object") return null;
+  const text = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+  const out = {};
+  if (typeof c.email === "string") out.email = text(c.email, 160);
+  if (["Call", "Text", "Email"].includes(c.preferredContact)) out.preferredContact = c.preferredContact;
+  if (c.address && typeof c.address === "object") out.address = { line1: text(c.address.line1, 120), line2: text(c.address.line2, 120), city: text(c.address.city, 80), state: text(c.address.state, 20) || "TX", zip: text(c.address.zip, 10) };
+  return Object.keys(out).length ? out : null;
+}
+// A handoff opened for the first time in a tab. Gives the checkout what the website's cart settled, and, when
+// the handoff carries a good pass, the client it stands for. The pass is used up here (one statement, so two
+// openings at once cannot both sign in) and it and the client's changes are taken off the handoff either way,
+// so the same link opened again signs nobody in.
+async function shopOpenHandoff(token, h, ip) {
+  const x = h?.extra && typeof h.extra === "object" ? h.extra : {};
+  const out = { ...(x.fulfillment ? { method: x.fulfillment.method === "pickup" ? "pickup" : "delivery", date: String(x.fulfillment.date || "") } : {}), ...(x.returnUrl ? { returnUrl: String(x.returnUrl) } : {}) };
+  if (!x.passHash) return out;
+  try {
+    const id = await redeemPartnerPass(x.passHash);
+    let shopper = id ? await getShopperById(id) : null;
+    if (shopper && x.client) {
+      // the client's own edits, checked as the profile page checks them; one that does not pass is left out
+      const checked = validateShopperFields({ ...shopperProfilePayload(shopper), ...x.client });
+      if (!checked.error) shopper = (await updateShopperProfileById({ id: shopper.id, ...checked.fields })) || shopper;
+    }
+    if (shopper) {
+      out.shopper = shopper;
+      recordAudit({ ip, actorUserId: null, action: "shop_shopper_partner_opened", targetUserId: null, detail: { clientCode: shopper.clientCode } }).catch(() => {});
+    }
+  } catch (err) { console.error("Handoff sign-in failed:", err.message); }
+  await clearShopHandoffSignIn(token).catch(() => {});
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Sign-in on wilsonappliance.com (Andrew 12/21: "the handoff needs to carry the client details instead of
+// our checkout so we can keep the customer on wilsonappliance.com as long as possible. I'd prefer the sign-in
+// for the client happened over there"; "The website should get the full details"; "it needs to allow for
+// guest checkout"). The website asks the client the question the shop asks, sends the answer here, and gets
+// back a one-time pass and the client's saved details. The pass goes in the handoff; the checkout opens
+// signed in. The same look-ups, the same rules and the same per-address limits as the shop's own sign-in:
+// a phone number alone opens nothing, and a profile with a password is not opened by a last name (10/24).
+// Guest checkout is /register: no account, no password. docs/shop/website-sign-in-handoff.md is the website's copy.
+//   POST /api/shop/partner/identify  { phone }                                   -> { exists, hasPassword }
+//   POST /api/shop/partner/sign-in   { phone, lastName | password | clientCode } -> { pass, expiresAt, client }
+//   POST /api/shop/partner/register  { firstName, lastName, phone, email, preferredContact, address } -> the same
+// ---------------------------------------------------------------------------
+function shopPartnerMayTry(req, res, kind, max) {
+  const now = Date.now(), key = `partner-${kind}:` + String(req.ip || "");
+  const attempts = (shopLookupAttempts.get(key) || []).filter((t) => now - t < 60 * 60 * 1000);
+  if (attempts.length >= max) { res.status(429).json({ error: "Too many attempts. Please try again later." }); return false; }
+  attempts.push(now);
+  shopLookupAttempts.set(key, attempts);
+  if (shopLookupAttempts.size > 5000) shopLookupAttempts.clear(); // bounded memory
+  return true;
+}
+// The saved details the website is given. Never the client code, the password, a card or an order.
+const shopPartnerClient = (s) => ({ firstName: s.firstName, lastName: s.lastName, phone: s.phone, email: s.email, preferredContact: s.preferredContact, address: s.address });
+async function shopPartnerAnswer(req, res, shopper, how) {
+  const { pass, expiresAt } = await createPartnerPass(shopper.id);
+  recordAudit({ ip: req.ip, actorUserId: null, action: "shop_shopper_partner_signin", targetUserId: null, detail: { clientCode: shopper.clientCode, how } }).catch(() => {});
+  res.setHeader("Cache-Control", "no-store");
+  return res.json({ pass, expiresAt, client: shopPartnerClient(shopper) });
+}
+app.post("/api/shop/partner/identify", async (req, res) => {
+  try {
+    if (!shopPartnerMayTry(req, res, "identify", 30)) return;
+    const digits = String(req.body?.phone || "").replace(/\D/g, "");
+    if (digits.length !== 10 && !(digits.length === 11 && digits.startsWith("1"))) return res.status(400).json({ error: "Please enter a 10-digit phone number." });
+    const hint = await shopperAuthHintByPhone(digits);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ exists: hint.exists, hasPassword: hint.hasPassword });
+  } catch (err) { console.error("Partner identify failed:", err.message); return res.status(500).json({ error: "Unable to check that right now." }); }
+});
+app.post("/api/shop/partner/sign-in", async (req, res) => {
+  try {
+    if (!shopPartnerMayTry(req, res, "sign-in", 20)) return;
+    const b = req.body && typeof req.body === "object" ? req.body : {};
+    if (b.password) {
+      const shopper = await verifyShopperLogin({ phone: b.phone, password: b.password });
+      if (!shopper) return res.status(401).json({ error: "That phone number and password don't match." });
+      return await shopPartnerAnswer(req, res, shopper, "password");
+    }
+    if (b.clientCode) {
+      const shopper = await findShopperByCodeAndPhone({ clientCode: b.clientCode, phone: b.phone });
+      if (!shopper) return res.status(401).json({ error: "We couldn't match that client code and phone number." });
+      return await shopPartnerAnswer(req, res, shopper, "client code");
+    }
+    const shopper = await findShopperByPhoneAndLastName({ phone: b.phone, lastName: b.lastName });
+    if (!shopper) return res.status(401).json({ error: "That last name doesn't match what we have for this number. Please check the spelling." });
+    if (shopper.hasPassword) return res.status(403).json({ hasPassword: true, error: "This profile has a password. Please sign in with your phone number and password, or your client code." });
+    return await shopPartnerAnswer(req, res, shopper, "last name");
+  } catch (err) { console.error("Partner sign-in failed:", err.message); return res.status(500).json({ error: "Unable to sign in right now." }); }
+});
+app.post("/api/shop/partner/register", async (req, res) => {
+  try {
+    if (!shopPartnerMayTry(req, res, "register", 20)) return;
+    const checked = validateShopperFields(req.body);
+    if (checked.error) return res.status(400).json({ error: checked.error });
+    const { firstName, lastName, email, phone, preferredContact, address } = checked.fields;
+    // The same guard as the shop's own form: the same phone and last name is the same person.
+    const existing = await findShopperByPhoneAndLastName({ phone, lastName }).catch(() => null);
+    if (existing) return res.status(409).json({ duplicate: true, hasPassword: existing.hasPassword, error: existing.hasPassword ? "You already have a profile with this phone number. Please sign in with your phone number and password." : "You already have a profile with this phone number. Please sign in with your last name." });
+    const shopper = await createShopper({ firstName, lastName, email, phone, preferredContact, address });
+    return await shopPartnerAnswer(req, res, shopper, "new client");
+  } catch (err) { console.error("Partner register failed:", err.message); return res.status(500).json({ error: "Unable to save your details right now." }); }
+});
 app.post("/api/shop/handoff", shopHandoffLimiter, async (req, res) => {
   try {
     const raw = Array.isArray(req.body?.items) ? req.body.items : [];
@@ -10258,7 +10381,21 @@ app.post("/api/shop/handoff", shopHandoffLimiter, async (req, res) => {
     const zip = String(req.body?.zip || "").trim().slice(0, 10);
     const source = String(req.body?.source || "website").trim().slice(0, 40);
     const ref = String(req.body?.ref || "").trim().slice(0, 120);
-    const { token, expiresAt } = await createShopHandoff({ items: sellable.map(({ model, itemModel, qty, addons, outlet, brand, description, product, servicesKey, brandServicesKey: bsk, inquireOnly, inStock }) => ({ model: itemModel || model, qty, ...(addons?.length ? { addons } : {}), ...(outlet ? { outlet: true } : {}), brand, description, product, servicesKey, brandServicesKey: bsk, inquireOnly, inStock })), zip, source, ref, ip: req.ip });
+    // What the website's cart has already settled (12/21): delivery or pickup and the day, where the checkout's
+    // links go back to, and the pass of a client who signed in on the website with what they changed there.
+    // A pass that is unknown, spent or too old is dropped here, and the client's changes with it.
+    const extra = {};
+    const hf = req.body?.fulfillment;
+    if (hf && typeof hf === "object") { const day = String(hf.date || "").trim().slice(0, 12); extra.fulfillment = { method: hf.method === "pickup" ? "pickup" : "delivery", date: /^\d{4}-\d{2}-\d{2}$/.test(day) || day === "later" ? day : "" }; }
+    const returnUrl = shopReturnUrl(req.body?.returnUrl);
+    if (returnUrl) extra.returnUrl = returnUrl;
+    const passHash = hashPartnerPass(req.body?.pass);
+    if (passHash && (await partnerPassUsable(passHash))) {
+      extra.passHash = passHash;
+      const changed = shopPartnerClientChanges(req.body?.client);
+      if (changed) extra.client = changed;
+    }
+    const { token, expiresAt } = await createShopHandoff({ extra, items: sellable.map(({ model, itemModel, qty, addons, outlet, brand, description, product, servicesKey, brandServicesKey: bsk, inquireOnly, inStock }) => ({ model: itemModel || model, qty, ...(addons?.length ? { addons } : {}), ...(outlet ? { outlet: true } : {}), brand, description, product, servicesKey, brandServicesKey: bsk, inquireOnly, inStock })), zip, source, ref, ip: req.ip });
     // `view: "checkout"` sends the shopper to the standalone checkout; without it, the Express shop as before.
     const checkoutUrl = `https://${SHOP_PUBLIC_HOST}/checkout?cart=${encodeURIComponent(token)}`;
     const url = String(req.body?.view || "").trim().toLowerCase() === "checkout" ? checkoutUrl : `https://${SHOP_PUBLIC_HOST}/shop.html?cart=${encodeURIComponent(token)}`;
@@ -10481,11 +10618,15 @@ app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
     const b = req.body && typeof req.body === "object" ? req.body : {};
     const handoff = String(b.handoff || "").trim().slice(0, 80);
     let lines = shopCheckoutLines(b.lines), source = "", handoffZip = "";
+    // `opening`: a handoff read for the first time in this tab (12/21). It carries what the website's cart
+    // settled (delivery or pickup, the day, where the links go back to) and, with a good pass, the signed-in client.
+    let opening = null;
     if (!Array.isArray(b.lines) && handoff) {
       const h = await getShopHandoff(handoff, { markOpened: true });
       if (!h) return res.status(404).json({ expired: true, error: "That cart link has expired. Please pick the items again on wilsonappliance.com." });
-      if (h.orderNumber) return res.json({ ok: true, placed: true, orderNumber: h.orderNumber, lines: [], view: [] });
+      if (h.orderNumber) return res.json({ ok: true, placed: true, orderNumber: h.orderNumber, lines: [], view: [], ...(h.extra?.returnUrl ? { opening: { returnUrl: String(h.extra.returnUrl) } } : {}) });
       lines = shopCheckoutLines(h.items); source = h.source; handoffZip = h.zip;
+      opening = await shopOpenHandoff(handoff, h, req.ip);
     } else if (handoff) {
       // Once the page has loaded it sends its own lines, so the check above is passed over on a reload in the same
       // tab. A cart that has since become an order (the card was saved and the order filed, but the answer never
@@ -10496,8 +10637,24 @@ app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
     }
     if (!lines.length) return res.json({ ok: true, empty: true, lines: [], view: [] });
 
-    const shopper = b.token ? await getShopperByToken(b.token).catch(() => null) : null;
-    const method = b.fulfillment?.method === "pickup" ? "pickup" : "delivery";
+    const shopper = opening?.shopper || (b.token ? await getShopperByToken(b.token).catch(() => null) : null);
+    // On a first opening the website's choice stands in for the page's, which has not been made yet.
+    const asked = opening?.method ? { method: opening.method, date: opening.date } : b.fulfillment;
+    const method = asked?.method === "pickup" ? "pickup" : "delivery";
+    // Pickup (Andrew 12/21: "remove install services when the client chooses pickup during checkout with a
+    // warning"): Wilson's team does not come out on a pickup, so an installation cannot be on the order. It is
+    // taken off here, whoever sent it, and named in the answer so the page can say so. Parts stay.
+    let pickupRemoved = [];
+    if (method === "pickup" && lines.some((l) => (l.addons || []).length)) {
+      const installs = new Map(((await loadShopData()).addons?.installs || []).map((a) => [a.id, a.name]));
+      lines = lines.map((l) => {
+        const off = (l.addons || []).filter((a) => installs.has(a.id));
+        if (!off.length) return l;
+        pickupRemoved.push(...off.map((a) => installs.get(a.id)));
+        return { ...l, addons: l.addons.filter((a) => !installs.has(a.id)) };
+      });
+      pickupRemoved = [...new Set(pickupRemoved)];
+    }
     const zip = shopCheckoutZip(shopper, { method, zip: b.zip || handoffZip });
     const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS });
     const r = await shopResolveCheckout({ lines, zip, catalog, prefer: b.itemIds });
@@ -10508,7 +10665,7 @@ app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
 
     let priced = null, promoError = "";
     if (canPay) {
-      const fulfillment = { method, date: String(b.fulfillment?.date || "").slice(0, 12), zip };
+      const fulfillment = { method, date: String(asked?.date || "").slice(0, 12), zip };
       const extra = { special: r.special, preview: true };
       priced = priceShopCart(catalog, r.cart, fulfillment, null, extra);
       if (!priced.totals) priced = null;
@@ -10550,6 +10707,9 @@ app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
       totals: priced ? priced.totals : null,
       promo: priced?.promo ? { code: priced.promo.code, description: priced.promo.description || "", discount: priced.promo.discount, ...(priced.promo.excludes?.length ? { excludes: priced.promo.excludes } : {}) } : null,
       ...(promoError ? { promoError } : {}),
+      ...(pickupRemoved.length ? { pickupRemoved } : {}),
+      // First opening only: the page takes its delivery choice, its day, its return link and its sign-in from here.
+      ...(opening ? { opening: { ...(opening.method ? { method: opening.method, date: opening.date } : {}), ...(opening.returnUrl ? { returnUrl: opening.returnUrl } : {}), ...(opening.shopper ? { token: opening.shopper.token } : {}) } } : {}),
       shopper: shopper ? { ...shopperProfilePayload(shopper), hasAddress: shopperHasDeliveryAddress(shopper) } : null
     });
   } catch (err) {
@@ -15948,9 +16108,11 @@ const requireBrandRules = requirePagePermission("/shop-orders.html", "/website-b
 const brandSheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1 } });
 const brandSheetFile = (req, res, next) => brandSheetUpload.single("file")(req, res, (err) => (err || !req.file ? res.status(400).json({ error: "Choose the workbook (.xlsx, 8 MB at most)." }) : next()));
 async function brandSheetOut() {
-  const [rows, netsuite] = await Promise.all([listBrandSheet(), listNetsuiteBrands()]);
+  const [rows, netsuite, workbookLoaded] = await Promise.all([listBrandSheet(), listNetsuiteBrands(), brandSheetLoaded()]);
   const matched = matchBrandSheet(rows, netsuite);
-  return { fields: BRAND_SHEET_FIELDS, pricingLive: false, rows: matched.rows, netsuite: { known: matched.known, missing: matched.missing, brands: netsuite.map((n) => n.brand), notOnSheet: matched.notOnSheet } };
+  // workbookLoaded: Trey's workbook is brought in once. After that the page stops offering it (Andrew 12/21:
+  // "the brand rules for the website should be consistently updated only in Agility going forward").
+  return { fields: BRAND_SHEET_FIELDS, pricingLive: false, workbookLoaded, rows: matched.rows, netsuite: { known: matched.known, missing: matched.missing, brands: netsuite.map((n) => n.brand), notOnSheet: matched.notOnSheet } };
 }
 const brandSheetFailed = (res, err, fallback) => {
   if (!err?.plain) console.error("Brand sheet failed:", err.message);
@@ -15988,11 +16150,62 @@ app.post("/api/shop/brand-sheet/import", requireBrandRules, brandSheetFile, asyn
       table = xlsxUtils.sheet_to_json(sheet, { header: 1, defval: "", blankrows: false });
     } catch { return res.status(400).json({ error: "That file could not be read as a workbook." }); }
     const parsed = brandRowsFromWorkbook(table);
+    // A brand the shop already knows goes on that brand's one row, whatever the workbook calls it (the shop's
+    // "Kitchen Maker Appliances" and the workbook's "Kitchen Maker"), so the page and the website each show it
+    // once. If two workbook rows are the same shop brand, the first takes the row and the rest keep their names.
+    const shopBrands = shopBrandGrid().brands || [], onSheet = await listBrandSheet(), rowTaken = new Set();
+    for (const r of parsed.rows) {
+      const k = brandKey(r.brand), g = shopBrands.find((x) => (x.keys || []).includes(k));
+      if (!g || rowTaken.has(g.brand)) continue;
+      rowTaken.add(g.brand);
+      const keys = new Set([brandKey(g.brand), ...(g.keys || [])]);
+      r.brand = onSheet.find((s) => keys.has(brandKey(s.brand)))?.brand || g.brand;
+    }
     const imported = await importBrandSheet({ rows: parsed.rows, by: req.authUser?.email || "" });
     websiteCheckMemo = { at: 0, value: null, promise: null };
+    brandRulesMemo = { at: 0, value: null };
     recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "brand_sheet_imported", targetUserId: null, detail: { ...imported, leftOut: parsed.left.secret.length + parsed.left.pricing.length + parsed.left.unknown.length } }).catch(() => {});
     return res.json({ ok: true, imported: { ...imported, left: parsed.left }, ...(await brandSheetOut()) });
   } catch (err) { return brandSheetFailed(res, err, "Unable to bring that workbook in."); }
+});
+
+// The brand rules for wilsonappliance.com (Andrew 12/21: "I want to enhance the brand rules to include the brand
+// sheet as the columns and use that on wilsonappliance.com"; "the brand rules for the website should be
+// consistently updated only in Agility going forward"). One answer the website reads: every brand on Website
+// Brand Rules, what it shows and what the sheet says about it. Never the distributor, the asset links, the
+// notes or the sales rep: those are for Wilson's team. Held for a minute.
+//   GET /api/shop/brand-rules
+let brandRulesMemo = { at: 0, value: null };
+async function brandRulesForWebsite() {
+  if (brandRulesMemo.value && Date.now() - brandRulesMemo.at < 60 * 1000) return brandRulesMemo.value;
+  const grid = shopBrandGrid();
+  const sheet = await listBrandSheet();
+  const sheetByKey = new Map(sheet.map((s) => [brandKey(s.brand), s]));
+  const rule = (name, s, g) => ({
+    brand: name,
+    shows: g ? g.step : SHOP_BRAND_STEP_DEFAULT, // none | open_box | map | any, as on the page
+    promoCodes: !(g && g.noPromo),
+    lifestyleImagesApproved: s?.imagesApproved || "",
+    needsLandingPage: Boolean(s?.needsLandingPage),
+    addToSite: Boolean(s?.addToSite),
+    brandPage: /^https:\/\//i.test(s?.brandPage || "") ? s.brandPage : "",
+    carries: { appliancesIndoor: Boolean(s?.appliancesIndoor), appliancesOutdoor: Boolean(s?.appliancesOutdoor), cabinetryIndoor: Boolean(s?.cabinetryIndoor), cabinetryOutdoor: Boolean(s?.cabinetryOutdoor), sinksFaucets: Boolean(s?.sinksFaucets), countertops: Boolean(s?.countertops), hardware: Boolean(s?.hardware) },
+    pricing: { onSite: s ? s.pricingOnSite !== false : true, msrp: Boolean(s?.showMsrp), umrp: Boolean(s?.showUmrp), map: s ? s.showMap !== false : true }
+  });
+  const out = new Map(), used = new Set();
+  for (const g of [...(grid.brands || []), ...(grid.others || [])]) {
+    const k = [brandKey(g.brand), ...(g.keys || [])].find((x) => sheetByKey.has(x));
+    if (k) used.add(k);
+    out.set(brandKey(g.brand), rule(g.brand, k ? sheetByKey.get(k) : null, g));
+  }
+  for (const s of sheet) if (!used.has(brandKey(s.brand)) && !out.has(brandKey(s.brand))) out.set(brandKey(s.brand), rule(s.brand, s, null));
+  const value = { asOf: new Date().toISOString(), pricingLive: false, brands: [...out.values()].sort((a, b) => a.brand.localeCompare(b.brand, "en", { sensitivity: "base" })) };
+  brandRulesMemo = { at: Date.now(), value };
+  return value;
+}
+app.get("/api/shop/brand-rules", shopStockLimiter, async (req, res) => {
+  try { return res.json(await brandRulesForWebsite()); }
+  catch (err) { console.error("Brand rules for the website failed:", err.message); return res.status(500).json({ error: "Brand rules unavailable." }); }
 });
 
 // Brands whose L1 counts as MAP (Express Assortment Catalog, 11/18). Anyone

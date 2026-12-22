@@ -74,6 +74,9 @@
     table.bs td.t { text-align: left; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
     table.bs input[type="checkbox"] { width: 17px; height: 17px; margin: 0; accent-color: var(--primary); cursor: pointer; vertical-align: middle; }
     table.bs select { border: 1px solid var(--border); border-radius: 8px; padding: 3px 6px; font-size: 12.5px; background: #fff; color: inherit; }
+    table.bs select.step { max-width: 230px; }
+    table.bs tbody tr.set th { color: var(--primary); }
+    html[data-theme="dark"] table.bs tbody tr.set th { color: #7cc48f; }
     table.bs a { color: var(--primary); font-weight: 600; }
     .bs-flag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #ffe4e6; color: #9f1239; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
     .bs-ns { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
@@ -103,38 +106,14 @@
   <div class="wrap">
     <div id="internal-shell-header"></div>
 
-    <div class="surface">
-      <h2>Website Brand Rules</h2>
-      <div class="exp-sub" id="brandSummaryLine">What each brand shows.</div>
-      <div class="exp-row">
-        <input type="search" class="bg-find" id="brandFind" placeholder="Find a brand" aria-label="Find a brand">
-        <label class="bg-only"><input type="checkbox" id="brandSetOnly">Only brands with a setting</label>
-        <span class="ws-snap-meta" id="brandStatus" role="status"></span>
-      </div>
-      <div class="bg-wrap">
-        <table class="bg">
-          <thead><tr><th scope="col">Brand</th>
-            <th scope="col" title="Show nothing"><span class="f">Show nothing</span><span class="s">Nothing</span></th>
-            <th scope="col" title="Show only open box"><span class="f">Show only open box</span><span class="s">Open box</span></th>
-            <th scope="col" title="Any price in cart, MAP on landing"><span class="f">Any price in cart, MAP on landing</span><span class="s">MAP on landing</span></th>
-            <th scope="col" title="Any price on landing"><span class="f">Any price on landing</span><span class="s">Any price</span></th>
-            <th scope="col" class="bg-promo" title="Excluded from promo codes"><span class="f">Excluded from promo codes</span><span class="s">No promo</span></th></tr></thead>
-          <tbody id="brandGridBody"><tr><td colspan="6" class="bg-none">Loading…</td></tr></tbody>
-        </table>
-      </div>
-      <div class="exp-row" style="margin-bottom:0;">
-        <input type="text" class="bg-find" id="brandAdd" placeholder="Brand not listed" maxlength="40" aria-label="Brand not listed">
-        <button type="button" class="quiet" id="brandAddBtn">Add</button>
-      </div>
-    </div>
-
     <div class="surface" id="sheetCard">
-      <h3>Brand sheet</h3>
+      <h2>Website Brand Rules</h2>
       <div class="exp-sub" id="sheetSummary"></div>
       <div class="exp-row">
         <input type="search" class="bg-find" id="sheetFind" placeholder="Find a brand" aria-label="Find a brand on the sheet">
+        <label class="bg-only"><input type="checkbox" id="sheetSetOnly">Only brands with a setting</label>
         <label class="bg-only"><input type="checkbox" id="sheetFlagOnly">Only brands not in NetSuite</label>
-        <button type="button" class="quiet" id="sheetImportBtn">Import workbook</button>
+        <button type="button" class="quiet" id="sheetImportBtn" hidden>Import workbook</button>
         <input type="file" id="sheetFile" accept=".xlsx,.xlsm" hidden>
         <span class="ws-snap-meta" id="sheetStatus" role="status"></span>
       </div>
@@ -178,126 +157,93 @@
         return data;
       }
 
-      // ---- Brands on the website (12/9): one row per brand, its step and the promo-code switch ----
-      // The steps are Andrew's: show nothing, show only open box, any price in cart with MAP on landing (the
-      // usual rules), any price on landing. A change saves at once and the shop follows on its next page load.
-      // A change that shows more of a brand asks first.
-      const BRAND_STEPS = [["none", "Show nothing"], ["open_box", "Show only open box"], ["map", "Any price in cart, MAP on landing"], ["any", "Any price on landing"]];
-      const brandRank = { none: 0, open_box: 1, map: 2, any: 3 };
-      const brandStepName = (step) => (BRAND_STEPS.find((x) => x[0] === step) || ["", step])[1];
-      const brandLoose = (v) => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
-      let brandRows = [];
-      function drawBrands() {
-        const q = document.getElementById("brandFind").value.trim().toLowerCase();
-        const setOnly = document.getElementById("brandSetOnly").checked;
-        const rows = brandRows.map((b, i) => ({ b, i })).filter(({ b }) => (!q || b.brand.toLowerCase().includes(q)) && (!setOnly || b.step !== "map" || b.noPromo));
-        document.getElementById("brandGridBody").innerHTML = rows.map(({ b, i }) => `<tr data-brand-row="${i}"${b.step !== "map" || b.noPromo ? ' class="set"' : ""}>
-            <th scope="row">${escZ(b.brand)}${b.other ? `<button type="button" class="bg-rm" data-brand-rm="${i}" aria-label="Remove ${escZ(b.brand)}">✕</button>` : ""}</th>
-            ${BRAND_STEPS.map(([key, name]) => `<td><input type="radio" name="bstep${i}" value="${key}"${b.step === key ? " checked" : ""} aria-label="${escZ(b.brand)}: ${escZ(name)}"></td>`).join("")}
-            <td class="bg-promo"><input type="checkbox" data-brand-promo="${i}"${b.noPromo ? " checked" : ""} aria-label="${escZ(b.brand)}: excluded from promo codes"></td></tr>`).join("")
-          || `<tr><td colspan="6" class="bg-none">${!q ? "No brand has a setting." : setOnly && brandRows.some((b) => b.brand.toLowerCase().includes(q)) ? "No brand by that name has a setting." : "No brand by that name."}</td></tr>`;
-      }
-      function renderBrands(out) {
-        brandRows = [...(out.brands || []), ...(out.others || [])];
-        const count = (test) => brandRows.filter(test).length;
-        const parts = [[count((b) => b.step === "none"), "show nothing"], [count((b) => b.step === "open_box"), "open box only"], [count((b) => b.step === "any"), "any price on landing"], [count((b) => b.noPromo), "no promo codes"]];
-        document.getElementById("brandSummaryLine").textContent = parts.filter((p) => p[0]).map((p) => `${p[0]} ${p[1]}`).join(" · ") || "What each brand shows.";
-        drawBrands();
-      }
-      async function loadBrands() {
-        try { renderBrands(await api("/api/shop/brand-grid")); }
-        catch (err) { document.getElementById("brandStatus").textContent = err.message; }
-      }
-      async function saveBrand(i, change) {
-        const b = brandRows[i]; if (!b) return;
-        const status = document.getElementById("brandStatus");
-        const want = { step: b.step, noPromo: !!b.noPromo, ...change };
-        if (brandRank[want.step] > brandRank[b.step] && !confirm(`Show more of ${b.brand} on the website?\n\nNow: ${brandStepName(b.step)}\nNew: ${brandStepName(want.step)}`)) { drawBrands(); return; }
-        status.textContent = "Saving…";
-        try {
-          renderBrands(await api("/api/shop/brand-grid", { method: "POST", body: JSON.stringify({ brand: b.brand, step: want.step, noPromo: want.noPromo }) }));
-          status.textContent = `${b.brand} saved.`;
-        } catch (err) { status.textContent = err.message; drawBrands(); }
-      }
-      document.getElementById("brandFind").addEventListener("input", drawBrands);
-      document.getElementById("brandSetOnly").addEventListener("change", drawBrands);
-      document.getElementById("brandGridBody").addEventListener("change", (e) => {
-        const row = e.target.closest("[data-brand-row]"); if (!row) return;
-        const i = Number(row.dataset.brandRow);
-        if (e.target.type === "radio") saveBrand(i, { step: e.target.value });
-        else if (e.target.type === "checkbox") saveBrand(i, { noPromo: e.target.checked });
-      });
-      document.getElementById("brandGridBody").addEventListener("click", async (e) => {
-        const rm = e.target.closest("[data-brand-rm]"); if (!rm) return;
-        const b = brandRows[Number(rm.dataset.brandRm)]; if (!b) return;
-        if (brandRank[b.step] < brandRank.map && !confirm(`Remove ${b.brand}? It will follow the usual rules again.`)) return;
-        const status = document.getElementById("brandStatus");
-        try { renderBrands(await api(`/api/shop/brand-grid/${encodeURIComponent(b.brand)}`, { method: "DELETE" })); status.textContent = `${b.brand} removed.`; }
-        catch (err) { status.textContent = err.message; }
-      });
-      document.getElementById("brandAddBtn").addEventListener("click", async () => {
-        const status = document.getElementById("brandStatus"), box = document.getElementById("brandAdd"), find = document.getElementById("brandFind");
-        const name = box.value.replace(/\s+/g, " ").trim();
-        if (!name) { box.focus(); return; }
-        const have = brandRows.find((b) => brandLoose(b.brand) === brandLoose(name));
-        const showRow = (brand) => { find.value = brand; document.getElementById("brandSetOnly").checked = false; drawBrands(); }; // the row has to be on screen, whatever was ticked
-        if (have) { showRow(have.brand); box.value = ""; status.textContent = `${have.brand} is on the grid.`; return; }
-        status.textContent = "Saving…";
-        try {
-          renderBrands(await api("/api/shop/brand-grid", { method: "POST", body: JSON.stringify({ brand: name, step: "map", noPromo: false, add: true }) }));
-          box.value = ""; showRow(name); status.textContent = `${name} added. Pick its step.`;
-        } catch (err) { status.textContent = err.message; }
-      });
-      document.getElementById("brandAdd").addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("brandAddBtn").click(); });
-      loadBrands();
-
-      // ---- The brand sheet (12/21): Trey's columns, one row per brand, each beside its NetSuite brand ----
-      // A tick or a choice saves at once. Words and links are edited in the box that Edit opens.
+      // ---- Website Brand Rules: one table (12/21) ----
+      // Every brand once. First what it shows on the website (the four steps and the promo-code box, as they have
+      // been since 12/9), then the brand sheet's columns. A tick or a choice saves at once; words and links are
+      // edited in the box that Edit opens. A step that shows more of a brand asks first.
       const $ = (id) => document.getElementById(id);
-      let sheet = null, editing = null;
+      const STEPS = [["none", "Show nothing"], ["open_box", "Show only open box"], ["map", "Any price in cart, MAP on landing"], ["any", "Any price on landing"]];
+      const RANK = { none: 0, open_box: 1, map: 2, any: 3 };
+      const stepName = (step) => (STEPS.find((x) => x[0] === step) || ["", step])[1];
+      const loose = (v) => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+      let sheet = null, grid = null, rows = [], editing = null;
       const sheetSay = (text, bad) => { const el = $("sheetStatus"); el.textContent = text || ""; el.classList.toggle("bad", !!bad); };
       const isLink = (v) => /^https?:\/\//i.test(String(v || ""));
       const hostOf = (v) => { try { return new URL(v).hostname.replace(/^www\./, ""); } catch { return "link"; } };
+      // The two lists as one: a brand on the sheet, a brand the shop sells, or both under one name.
+      function join() {
+        const blank = {}; for (const f of sheet.fields) blank[f.id] = f.kind === "flag" ? false : "";
+        const by = new Map();
+        for (const r of sheet.rows) by.set(loose(r.brand), { ...r, sheetBrand: r.brand, onSheet: true, step: grid.standard || "map", noPromo: false, gridBrand: "", typed: false });
+        for (const g of [...(grid.brands || []), ...(grid.others || [])]) {
+          const keys = [loose(g.brand), ...((g.keys || []).map(loose))];
+          const k = keys.find((x) => by.has(x)) || keys[0];
+          const cur = by.get(k) || { brand: g.brand, ...blank, pricingOnSite: true, showMap: true, onSheet: false, inNetsuite: null, netsuiteName: "" };
+          // The name shown is the shop's own for the brand, which is the one the website shows; the sheet's row
+          // is still saved under the name it was made with.
+          by.set(k, { ...cur, brand: g.brand, step: g.step, noPromo: !!g.noPromo, gridBrand: g.brand, typed: !!g.other });
+        }
+        rows = [...by.values()].sort((x, y) => x.brand.localeCompare(y.brand, "en", { sensitivity: "base" }));
+      }
+      const isSet = (r) => r.step !== (grid.standard || "map") || r.noPromo;
       function drawSheet() {
-        const fields = sheet.fields, q = $("sheetFind").value.trim().toLowerCase(), flagOnly = $("sheetFlagOnly").checked;
-        const groups = []; for (const f of fields) { const g = groups[groups.length - 1]; if (g && g.name === f.group) g.n += 1; else groups.push({ name: f.group, n: 1 }); }
+        const fields = sheet.fields, q = $("sheetFind").value.trim().toLowerCase(), flagOnly = $("sheetFlagOnly").checked, setOnly = $("sheetSetOnly").checked;
+        const groups = [{ name: "On the website", n: 2 }]; for (const f of fields) { const g = groups[groups.length - 1]; if (g && g.name === f.group) g.n += 1; else groups.push({ name: f.group, n: 1 }); }
         const firstOf = new Set(); { let seen = ""; for (const f of fields) { if (f.group !== seen) { firstOf.add(f.id); seen = f.group; } } }
         $("sheetHead").innerHTML = `<tr class="g"><th scope="col" rowspan="2">Brand</th>${groups.map((g) => `<th colspan="${g.n}" scope="colgroup">${escZ(g.name)}${g.name === "Pricing" && !sheet.pricingLive ? " · not live yet" : ""}</th>`).join("")}</tr>
-          <tr class="l">${fields.map((f) => `<th scope="col" class="${firstOf.has(f.id) ? "first" : ""}">${escZ(f.label)}</th>`).join("")}</tr>`;
-        const rows = sheet.rows.map((r, i) => ({ r, i })).filter(({ r }) => (!q || [r.brand, r.distributor, r.netsuiteName].some((v) => String(v || "").toLowerCase().includes(q))) && (!flagOnly || r.inNetsuite === false));
-        $("sheetBody").innerHTML = rows.map(({ r, i }) => `<tr data-sheet-row="${i}">
+          <tr class="l"><th scope="col" class="first">What it shows</th><th scope="col">Excluded from promo codes</th>${fields.map((f) => `<th scope="col" class="${firstOf.has(f.id) ? "first" : ""}">${escZ(f.label)}</th>`).join("")}</tr>`;
+        const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) => (!q || [r.brand, r.distributor, r.netsuiteName].some((v) => String(v || "").toLowerCase().includes(q))) && (!flagOnly || r.inNetsuite === false) && (!setOnly || isSet(r)));
+        $("sheetBody").innerHTML = shown.map(({ r, i }) => `<tr data-sheet-row="${i}"${isSet(r) ? ' class="set"' : ""}>
             <th scope="row">${escZ(r.brand)}${r.inNetsuite === false ? '<span class="bs-flag">Not in NetSuite</span>' : ""}<button type="button" class="bs-edit" data-sheet-edit="${i}" aria-label="Edit ${escZ(r.brand)}">Edit</button>${r.netsuiteName && r.netsuiteName.toLowerCase() !== r.brand.toLowerCase() ? `<span class="bs-ns">NetSuite: ${escZ(r.netsuiteName)}</span>` : ""}</th>
+            <td class="first"><select class="step" data-step aria-label="${escZ(r.brand)}: what it shows on the website">${STEPS.map(([k, name]) => `<option value="${k}"${r.step === k ? " selected" : ""}>${escZ(name)}</option>`).join("")}</select></td>
+            <td><input type="checkbox" data-promo${r.noPromo ? " checked" : ""} aria-label="${escZ(r.brand)}: excluded from promo codes"></td>
             ${fields.map((f) => { const v = r[f.id], cls = firstOf.has(f.id) ? "first" : "";
               if (f.kind === "flag") return `<td class="${cls}"><input type="checkbox" data-f="${f.id}"${v ? " checked" : ""} aria-label="${escZ(r.brand)}: ${escZ(f.label)}"></td>`;
               if (f.kind === "pick") return `<td class="${cls}"><select data-f="${f.id}" aria-label="${escZ(r.brand)}: ${escZ(f.label)}">${f.options.map((o) => `<option value="${escZ(o)}"${o === v ? " selected" : ""}>${escZ(o || "—")}</option>`).join("")}</select></td>`;
               if (f.kind === "link" && isLink(v)) return `<td class="t ${cls}"><a href="${escZ(v)}" target="_blank" rel="noopener noreferrer" title="${escZ(v)}">${escZ(hostOf(v))}</a></td>`;
               return `<td class="t ${cls}" title="${escZ(v || "")}">${escZ(v || "")}</td>`; }).join("")}</tr>`).join("")
-          || `<tr><td class="bs-none" colspan="${fields.length + 1}">${sheet.rows.length ? "No brand by that name." : "No brands yet. Import the workbook, or add a brand."}</td></tr>`;
-        const n = sheet.rows.length, miss = sheet.netsuite.known ? sheet.netsuite.missing : null;
-        $("sheetSummary").textContent = `${n} brand${n === 1 ? "" : "s"}${miss == null ? "" : ` · ${miss} not in NetSuite`}`;
+          || `<tr><td class="bs-none" colspan="${fields.length + 3}">${rows.length ? "No brand by that name." : "No brands yet."}</td></tr>`;
+        const count = (test) => rows.filter(test).length, n = rows.length;
+        const parts = [[count((r) => r.step === "none"), "show nothing"], [count((r) => r.step === "open_box"), "open box only"], [count((r) => r.step === "any"), "any price on landing"], [count((r) => r.noPromo), "no promo codes"], [sheet.netsuite.known ? count((r) => r.inNetsuite === false) : 0, "not in NetSuite"]];
+        $("sheetSummary").textContent = [`${n} brand${n === 1 ? "" : "s"}`, ...parts.filter((p) => p[0]).map((p) => `${p[0]} ${p[1]}`)].join(" · ");
+        // Trey's workbook is brought in once. After that the rules are kept here.
+        $("sheetImportBtn").hidden = sheet.workbookLoaded != null ? sheet.workbookLoaded === true : sheet.rows.length > 0;
       }
-      function renderSheet(out) { sheet = out; $("sheetNsBrands").innerHTML = (out.netsuite.brands || []).map((b) => `<option value="${escZ(b)}">`).join(""); drawSheet(); }
+      function renderAll() { join(); $("sheetNsBrands").innerHTML = (sheet.netsuite.brands || []).map((b) => `<option value="${escZ(b)}">`).join(""); drawSheet(); }
       async function loadSheet() {
-        try { renderSheet(await api("/api/shop/brand-sheet")); }
+        try { [sheet, grid] = await Promise.all([api("/api/shop/brand-sheet"), api("/api/shop/brand-grid")]); renderAll(); }
         catch (err) { $("sheetBody").innerHTML = `<tr><td class="bs-none"></td></tr>`; sheetSay(err.message, true); }
       }
       async function saveSheet(brand, changes, done) {
         sheetSay("Saving…");
-        try { renderSheet(await api("/api/shop/brand-sheet", { method: "POST", body: JSON.stringify({ brand, changes }) })); sheetSay(done || `${brand} saved.`); return true; }
+        try { sheet = await api("/api/shop/brand-sheet", { method: "POST", body: JSON.stringify({ brand, changes }) }); renderAll(); sheetSay(done || `${brand} saved.`); return true; }
         catch (err) { sheetSay(err.message, true); drawSheet(); return false; }
+      }
+      // What a brand shows, and its promo-code box: the same request the grid has made since 12/9.
+      async function saveShows(r, change) {
+        const want = { step: r.step, noPromo: !!r.noPromo, ...change };
+        if (RANK[want.step] > RANK[r.step] && !confirm(`Show more of ${r.brand} on the website?\n\nNow: ${stepName(r.step)}\nNew: ${stepName(want.step)}`)) { drawSheet(); return; }
+        sheetSay("Saving…");
+        try { grid = await api("/api/shop/brand-grid", { method: "POST", body: JSON.stringify({ brand: r.gridBrand || r.brand, step: want.step, noPromo: want.noPromo }) }); renderAll(); sheetSay(`${r.brand} saved.`); }
+        catch (err) { sheetSay(err.message, true); drawSheet(); }
       }
       $("sheetFind").addEventListener("input", drawSheet);
       $("sheetFlagOnly").addEventListener("change", drawSheet);
+      $("sheetSetOnly").addEventListener("change", drawSheet);
       $("sheetBody").addEventListener("change", (e) => {
-        const tr = e.target.closest("[data-sheet-row]"), f = e.target.dataset.f; if (!tr || !f) return;
-        const r = sheet.rows[Number(tr.dataset.sheetRow)]; if (!r) return;
-        saveSheet(r.brand, { [f]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+        const tr = e.target.closest("[data-sheet-row]"); if (!tr) return;
+        const r = rows[Number(tr.dataset.sheetRow)]; if (!r) return;
+        if ("step" in e.target.dataset) return saveShows(r, { step: e.target.value });
+        if ("promo" in e.target.dataset) return saveShows(r, { noPromo: e.target.checked });
+        const f = e.target.dataset.f; if (!f) return;
+        saveSheet(r.sheetBrand || r.brand, { [f]: e.target.type === "checkbox" ? e.target.checked : e.target.value }, `${r.brand} saved.`);
       });
       $("sheetBody").addEventListener("click", (e) => {
         const b = e.target.closest("[data-sheet-edit]"); if (!b) return;
-        editing = sheet.rows[Number(b.dataset.sheetEdit)]; if (!editing) return;
+        editing = rows[Number(b.dataset.sheetEdit)]; if (!editing) return;
         $("sheetDialogTitle").textContent = editing.brand;
         $("sheetFormFields").innerHTML = sheet.fields.filter((f) => f.kind === "text" || f.kind === "link").map((f) => `<label>${escZ(f.label)}<input type="text" name="${f.id}" value="${escZ(editing[f.id] || "")}" maxlength="${f.kind === "link" ? 600 : f.max}"${f.id === "netsuiteBrand" ? ' list="sheetNsBrands" placeholder="Pick NetSuite\'s name for this brand"' : ""} autocomplete="off"></label>`).join("");
+        $("sheetRemove").hidden = !(editing.onSheet || editing.typed); // a brand the shop sells stays on the list
         $("sheetDialog").showModal();
       });
       $("sheetCancel").addEventListener("click", () => $("sheetDialog").close("cancel"));
@@ -305,19 +251,23 @@
         e.preventDefault(); if (!editing) return;
         const changes = {}; for (const el of $("sheetFormFields").querySelectorAll("input")) if (el.value.trim() !== String(editing[el.name] || "")) changes[el.name] = el.value;
         $("sheetDialog").close("save");
-        if (Object.keys(changes).length) await saveSheet(editing.brand, changes);
+        if (Object.keys(changes).length) await saveSheet(editing.sheetBrand || editing.brand, changes, `${editing.brand} saved.`);
       });
       $("sheetRemove").addEventListener("click", async () => {
-        if (!editing || !confirm(`Remove ${editing.brand} from the sheet? Its row and its settings here are deleted.`)) return;
+        if (!editing || !confirm(`Remove ${editing.brand}? Its settings here are deleted${editing.typed ? "" : ", and if the shop sells the brand it stays on the list with the usual rules"}.`)) return;
         $("sheetDialog").close("remove"); sheetSay("Removing…");
-        try { renderSheet(await api(`/api/shop/brand-sheet/${encodeURIComponent(editing.brand)}`, { method: "DELETE" })); sheetSay(`${editing.brand} removed.`); }
-        catch (err) { sheetSay(err.message, true); }
+        try {
+          if (editing.onSheet) sheet = await api(`/api/shop/brand-sheet/${encodeURIComponent(editing.sheetBrand || editing.brand)}`, { method: "DELETE" });
+          if (editing.typed) grid = await api(`/api/shop/brand-grid/${encodeURIComponent(editing.gridBrand || editing.brand)}`, { method: "DELETE" });
+          renderAll(); sheetSay(`${editing.brand} removed.`);
+        } catch (err) { sheetSay(err.message, true); }
       });
       $("sheetAddBtn").addEventListener("click", async () => {
         const box = $("sheetAdd"), name = box.value.replace(/\s+/g, " ").trim(); if (!name) { box.focus(); return; }
-        const have = sheet && sheet.rows.find((r) => r.brand.toLowerCase() === name.toLowerCase());
-        if (have) { $("sheetFind").value = have.brand; $("sheetFlagOnly").checked = false; drawSheet(); box.value = ""; sheetSay(`${have.brand} is on the sheet.`); return; }
-        if (await saveSheet(name, {}, `${name} added.`)) { box.value = ""; $("sheetFind").value = name; $("sheetFlagOnly").checked = false; drawSheet(); }
+        const have = rows.find((r) => loose(r.brand) === loose(name));
+        const showRow = (brand) => { $("sheetFind").value = brand; $("sheetFlagOnly").checked = false; $("sheetSetOnly").checked = false; drawSheet(); };
+        if (have) { showRow(have.brand); box.value = ""; sheetSay(`${have.brand} is on the list.`); return; }
+        if (await saveSheet(name, {}, `${name} added.`)) { box.value = ""; showRow(name); }
       });
       $("sheetAdd").addEventListener("keydown", (e) => { if (e.key === "Enter") $("sheetAddBtn").click(); });
       $("sheetImportBtn").addEventListener("click", () => $("sheetFile").click());
@@ -329,7 +279,7 @@
           const res = await fetch("/api/shop/brand-sheet/import", { method: "POST", credentials: "same-origin", body });
           const out = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(out.error || "Request failed.");
-          renderSheet(out);
+          sheet = out; renderAll();
           const im = out.imported, secret = im.left.secret.length;
           sheetSay(`${im.brands} brands read: ${im.added} added, ${im.updated} updated.${secret ? ` ${secret} sign-in and password column${secret === 1 ? " was" : "s were"} not read.` : ""}${im.left.unknown.length ? ` Not recognised: ${im.left.unknown.join(", ")}.` : ""}`);
         } catch (err) { sheetSay(err.message, true); }

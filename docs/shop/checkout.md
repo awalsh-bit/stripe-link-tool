@@ -94,3 +94,51 @@ Nothing in Agility orders a special-order item from the supplier. The line tells
 - **Dropped connections at the card step (12/4):** `ask()`/`post(path, body, tries)` ask again on no answer; `cardAttempt` (`sessionStorage.wilsonCheckoutCardAttempt`) goes to `/api/shop/setup-intent` as `attemptId`; `S.savedFor` is the card entry Stripe has confirmed; `pending` (`sessionStorage.wilsonCheckoutPendingOrder`) and `checkPending()` ask `/api/shop/order-placed` when the page opens. See `card-step.md`.
 - **Handoff:** `items[].addons`, `items[].outlet`, `view: "checkout"`, and `checkoutUrl` in the answer. See `website-integration.md` section 2a for the website's side.
 - **One rule with the website's helpers (12/1):** what happens to an appliance that isn't in the building is `shopOrderInRule`, which the stock lookup's `offer` uses too, and an in-stock price that may be shown is `shopAdvertisedPriceOf`. The lookup (`/api/shop/stock`, with `&zip=`), the whole-catalog flags list (`/api/shop/stock/flags`) and the ZIP call (`/api/shop/availability`) are described in `website-integration.md` sections 1, 1c and 1d.
+
+## Pickup and installation (12/21)
+
+Andrew, 12/21: "we need it remove install services when the client chooses pickup during checkout with a warning advising the client that the pickup means they can't have us come out to do complete the instlal".
+
+- **Choosing Customer Pickup takes installation off the order**, and a note under the choice says so: "Our team doesn't come out for a pickup order, so it can't include installation. We've taken Washer - Standard Install off your order. Choose delivery to have us install." It names each installation taken off.
+- **Parts and accessories stay.** A client who hooks up their own dryer still needs the cord.
+- **Choosing delivery again puts back what was taken off**, where the appliance is still on the order, and the note goes.
+- **Installation is not offered while pickup is chosen.** The add button reads "Add parts or accessories", and the list says "Installation is available with delivery."
+- **The server does it too**, so it holds whoever sent the order: a cart that arrives from the website as a pickup with an installation has the installation taken off, and the page shows the same note. The answer of `POST /api/shop/checkout` names what came off in `pickupRemoved`.
+
+The Express shop's own cart is not changed by this.
+
+## Opened from the website with choices already made (12/21)
+
+Andrew: "the handoff needs to carry the client details instead of our checkout so we can keep the customer on wilsonappliance.com as long as possible. I'd prefer the sign-in for the client happened over there". The whole of it, with the website's side, is in `website-sign-in-handoff.md`; the decisions and their dates are in `website-sign-in-plan.md`.
+
+A handoff may now carry four more things, and the first time it is opened in a tab the page takes them from the answer's `opening`:
+
+| In the handoff | What the page does |
+| --- | --- |
+| `fulfillment: { method, date }` | Opens on delivery or pickup as the website's cart had it, with the day chosen. A day no longer on offer is not chosen, and the page says "The day you chose is no longer open. Please choose another." |
+| `returnUrl` | "Keep shopping", the logo and "Back to wilsonappliance.com" go there. After an order, or for a cart already sent, with `placed=1` added. Only an `https` address on one of the website's three hosts is ever kept; the page checks it again. |
+| `pass` | The client who signed in on the website arrives signed in. The pass is used up the moment the cart is opened, so the same link opened again, or in another browser, signs nobody in and the page asks for a phone number as before. |
+| `client` | What that client changed on the website (how to reach them, email, delivery address) is saved to their profile, checked the way the profile form checks it. A change that does not pass is left out and they are still signed in. Never a name or a phone number. |
+
+A handoff with none of these opens word for word as it did.
+
+**Sign-in on the website** is three calls, `POST /api/shop/partner/identify`, `/sign-in` and `/register`. They use the shop's own look-ups, rules and limits: a phone number alone opens nothing, a profile with a password is not opened by a last name, and each address gets about twenty tries an hour. `/register` is guest checkout: no account and no password. Each good answer is a pass, good once and for 30 minutes, and the client's saved details. Only the pass's SHA-256 is stored.
+
+### Tested (12/21)
+
+On a local database with invented clients. Nothing was charged, texted or emailed.
+
+- **The calls, the pass and the opening** (43 checks, against the real `lib/shop-postgres.js`; what was added to `server.js` run as written, on a stand-in server): a new client as a guest, with no password made; a form with no last name, an address outside the delivery area, Email with no email; the same phone and last name again turned back; a pickup client with no address; the wrong last name; a phone number alone; the client code; a profile with a password refused by last name and opened by its password; the twenty-first try in an hour refused; the pass kept scrambled; the first opening signed in, on the website's day, with the client's changes saved and the name and phone untouched; the pass and the changes off the handoff afterwards; the same link again signing nobody in; a spent pass in a new handoff dropped; two openings at once, one signed in; a pass after its 30 minutes; a change that does not pass; a made-up pass; a handoff as the website sends it today; seven return addresses, six refused; pickup taking installation off; a cart that is already an order.
+- **The page in a browser** (21 checks): a cart as the website sends it today, word for word the page as it was; pickup showing the note, taking the installation off and keeping the part; nothing to add but parts on a pickup; the note after a reload; delivery putting the installation back; a cart sent as a pickup, as a delivery with its day, and with a day no longer offered; the return links, after a reload, and with an address that is not the website's; a cart already sent linking back with `placed=1`; arriving signed in; the same link in another browser; the note on a phone.
+
+### Not tested
+
+- **The full server**, and so the real pricing, scheduling and card step with these changes around them. The made-up part of the stand-in is the pricing and the days.
+- **A real order placed after arriving signed in**, and the link back after it.
+- **The website's cart sending any of this.**
+
+### Code
+
+- `lib/shop-postgres.js`: `shop_handoffs.extra`; table `shop_partner_passes`; `createPartnerPass`, `hashPartnerPass`, `partnerPassUsable`, `redeemPartnerPass`, `clearShopHandoffSignIn`.
+- `server.js`: `shopReturnUrl`, `shopPartnerClientChanges`, `shopOpenHandoff`, the three `/api/shop/partner/` routes; the handoff's `extra`; in `/api/shop/checkout`, `opening`, `asked` and `pickupRemoved`. `/api/shop/partner/` is public on the shop host and callable from the website's addresses.
+- `checkout.html`: `safeBack`, `backUrl`, `doneUrl`, `setLogo`; `offerInstalls`, `installsOff`, `installsBack`; `S.back`, `S.pickupOff`, `S.pickupNote`.

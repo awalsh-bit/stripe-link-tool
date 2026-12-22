@@ -524,6 +524,86 @@
     return links.join("");
   }
 
+
+  // ---- Christmas 2026 ------------------------------------------------------------------------------------
+  // Andrew, 12/22: "add snowflakes to the main dashboard page after users sign in and put a little santa hat
+  // on the agility logo until 12/26". For someone signed in: a hat on the logo in this header, and light snow
+  // over the dashboard. Both stop by themselves when 12/26 begins in Texas, and neither shows before 12/1/2026
+  // or in a later year. Nothing is loaded from anywhere: the hat and the flakes are drawn here. Snow is left
+  // out for anyone whose device asks for less motion, and neither is printed. With no session (and so on any
+  // page a client could see) the header is exactly as it was.
+  // To take it out after Christmas: delete this block and the two lines marked "Christmas 2026" below.
+  const HOLIDAY_FROM = "2026-12-01", HOLIDAY_GONE = "2026-12-26"; // Central time; GONE is the first day without it
+  function holidayOn() {
+    try {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+      const today = `${p.year}-${p.month}-${p.day}`;
+      return today >= HOLIDAY_FROM && today < HOLIDAY_GONE;
+    } catch { return false; }
+  }
+  function holidayStyles() {
+    if (document.getElementById("internal-shell-holiday")) return;
+    const style = document.createElement("style");
+    style.id = "internal-shell-holiday";
+    // The hat sits on the tip of the "A" in the handwritten "Agility": 81.2% across the logo, 24.7% down.
+    style.textContent = `
+      .internal-shell-logo-wrap { position: relative; display: block; flex: 0 0 auto; line-height: 0; }
+      .internal-shell-hat { position: absolute; left: 81.2%; top: 31%; width: 8.6%; height: auto; overflow: visible; pointer-events: none;
+        transform: translate(-47%, -91%) rotate(-11deg); transform-origin: 47% 85%; filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.3)); }
+      .internal-shell-snow { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; color: #8fb2da; }
+      html[data-theme="dark"] .internal-shell-snow { color: #e3ecf8; }
+      .internal-shell-snow i { position: absolute; top: -28px; display: block; animation: internalShellSnowFall linear infinite; will-change: transform; }
+      .internal-shell-snow svg { display: block; width: 100%; height: auto; animation: internalShellSnowSway ease-in-out infinite alternate; }
+      @keyframes internalShellSnowFall { to { transform: translateY(calc(100vh + 56px)); } }
+      @keyframes internalShellSnowSway { from { transform: translateX(-12px) rotate(-40deg); } to { transform: translateX(12px) rotate(140deg); } }
+      @media print { .internal-shell-snow, .internal-shell-hat { display: none; } }
+    `;
+    document.head.appendChild(style);
+  }
+  const HOLIDAY_HAT = `<svg class="internal-shell-hat" viewBox="0 0 64 54" aria-hidden="true" focusable="false">
+      <path d="M11 40C12 24 22 9 37 7c10-1.2 18 6 21 18-5-5-11-6-15-4 4 6 7 13 7 19z" fill="#d0202e"/>
+      <path d="M43 21c4 6 7 13 7 19h-8c0-7-1.5-12.5-5-16.5z" fill="#a51523"/>
+      <circle cx="58" cy="27.5" r="5.6" fill="#fff" stroke="#c3cbd6" stroke-width="1"/>
+      <rect x="5" y="37" width="50" height="13" rx="6.5" fill="#fff" stroke="#c3cbd6" stroke-width="1"/>
+    </svg>`;
+  // The logo as the header shows it: with the hat for someone signed in, while it is on.
+  function holidayLogo(user, logo) {
+    if (!user || !holidayOn()) return logo;
+    holidayStyles();
+    return `<span class="internal-shell-logo-wrap">${logo}${HOLIDAY_HAT}</span>`;
+  }
+  // Once the session is known: snow on the dashboard, and a look every ten minutes so a page left open into
+  // 12/26 loses the snow and the hat without a reload.
+  function holidayStart(session) {
+    if (!session || !holidayOn() || document.querySelector(".internal-shell-snow")) return;
+    let layer = null;
+    const lessMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (/(^|\/)dashboard\.html$/i.test(location.pathname) && !lessMotion) {
+      holidayStyles();
+      layer = document.createElement("div");
+      layer.className = "internal-shell-snow";
+      layer.setAttribute("aria-hidden", "true");
+      const arms = [0, 60, 120, 180, 240, 300].map((r) => `<path transform="rotate(${r})" d="M0 0V-10M0-6.2l-2.7-2.6M0-6.2l2.7-2.6"/>`).join("");
+      const flake = `<svg viewBox="-12 -12 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">${arms}</svg>`;
+      const rand = (a, b) => a + Math.random() * (b - a);
+      const count = Math.max(14, Math.min(30, Math.round(window.innerWidth / 48)));
+      for (let i = 0; i < count; i += 1) {
+        const f = document.createElement("i"), fall = rand(11, 22);
+        f.style.cssText = `left:${rand(0, 100).toFixed(2)}%;width:${rand(9, 20).toFixed(1)}px;opacity:${rand(0.45, 0.9).toFixed(2)};animation-duration:${fall.toFixed(1)}s;animation-delay:-${rand(0, fall).toFixed(1)}s`;
+        f.innerHTML = flake;
+        f.firstChild.style.animationDuration = `${rand(3, 7).toFixed(1)}s`;
+        layer.appendChild(f);
+      }
+      document.body.appendChild(layer);
+    }
+    const watch = setInterval(() => {
+      if (holidayOn()) return;
+      clearInterval(watch);
+      if (layer) layer.remove();
+      document.querySelectorAll(".internal-shell-logo-wrap").forEach((wrap) => { const img = wrap.querySelector("img"); if (img) wrap.replaceWith(img); });
+    }, 10 * 60 * 1000);
+  }
+
   function buildHeader(user) {
     const headerLabel = suite ? suite.name : resolveLabel(user);
     if (body.dataset.shellLabelPersonal && document.title.includes(label)) {
@@ -547,7 +627,7 @@
                 <div class="internal-shell-menu-groups">${buildMenuLinks(user)}</div>
               </div>
             </div>
-            <img class="internal-shell-logo" src="${withRoot("logo-agility.png")}" alt="Wilson AC & Appliance — Agility" />
+            ${holidayLogo(user, `<img class="internal-shell-logo" src="${withRoot("logo-agility.png")}" alt="Wilson AC & Appliance — Agility" />`) /* Christmas 2026 */}
             <div class="internal-shell-labels">
               <div class="internal-shell-badge-wrap">
                 <span class="internal-shell-badge-icon" aria-hidden="true">${iconSvg(suite ? suite.icon : icon)}</span>
@@ -1105,6 +1185,7 @@
   try { renderShell(null); } catch (e) { console.warn("Shell pre-render skipped:", e.message); }
   loadSessionUser().then((session) => {
     renderShell(session);
+    holidayStart(session); // Christmas 2026
     // The profile's saved scheme wins over the local cache (covers a new
     // machine, a cleared cache, or a choice made on another device). Either
     // way, re-apply after render so the picker buttons mark the active one.

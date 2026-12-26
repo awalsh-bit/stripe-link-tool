@@ -31,7 +31,7 @@ For a Claude session picking up work in this folder. Written 2026-12-10 by the s
 4. **Prove what should not change.** Run the same requests against the old code and the new and compare the answers. This caught more than the new tests did.
 5. **Read the screen as a line-level user** (`docs/DEV-NOTES.md`): signed in as someone who is not an executive, on a phone and a desktop, in all four colour schemes (green, red, purple, dark). Pages use `internal-shell.js` and its colours.
 6. **Write the doc** in `docs/<area>/`, and correct any other doc the change makes wrong.
-7. **Recommend the version note.** Andrew approves it before it is saved. It goes at the END of `lib/version-notes-list.js`. A small wording or sort change gets no note; say so.
+7. **Add the version note** with the change and tell Andrew what it says. He no longer approves each one (12/26), as long as it doesn't sound weird or restrictive to anyone who sees it: `docs/company/version-notes.md`. It goes at the END of `lib/version-notes-list.js`. A small wording or sort change gets no note; say so.
 8. **Save to his folder only if the file is unchanged since step 1.** Then check the saved file's checksum and run `node --check` on it there.
 9. **Hand over in plain words.** What changed. The choices you made that he may want different. What you read, as whom, and what that changed. What was tested and what was not. One question at most, at the end.
 

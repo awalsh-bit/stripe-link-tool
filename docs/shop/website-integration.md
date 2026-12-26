@@ -20,6 +20,8 @@ Everything is on `https://shop.wilsonappliance.com`. No key, no cookies. Callabl
 | A quote for anything not sold online | `POST /api/shop/quote-request` | 3 |
 | Wilson to be told when the website and NetSuite disagree about a model | A file the website publishes | 1e |
 | Wilson's rules for each brand: what it shows, whether it gets a landing page, its brand page, what Wilson carries from it | `GET /api/shop/brand-rules` | 1f |
+| What each installation, connector and delivery choice includes and does not, for a "What's included" drawer in the cart (12/22) | `GET /api/shop/scope-of-work` | 2d |
+| The cart as the checkout left it, when the client comes back to the website (12/22) | `GET /api/shop/handoff/<token>/cart` | 2e |
 
 - **Pricing.** Never work a price out and never hold one longer than a minute. Show what `offer` says for the model (section 1): a price, "See price in cart", the advertised floor with a lower price in the cart, or no price.
 - **Stock.** `offer.kind`, `stockLevel` and `flags`.
@@ -440,6 +442,60 @@ How to use it: take a model's `servicesKey` from the stock lookup (also on every
 A model has a key whenever NetSuite has classified it, which is nearly the whole site catalog. For the rest, fall back to `addons.byCategory`: a map from the website's own category and Type names — `"Ranges|Dual Fuel"`, `"Dryers|Front Load Gas"`, `"Dishwashers"` — to a `servicesKey`. Try `"Category|Type"` first, then `"Category"`. Names are exactly as the site's catalog-conventions.md spells them. Categories with no installation on file (Trash Compactors, Disposals, Steam Closets, Irons…) aren't in the map; show no install choices for those. `requires[installId]` lists groups where one connector must accompany that install (the shop pre-ticks the first and locks it — the whole rule is in 2c). A line with no install gets the free "Uncrate, set in place." Add delivery or pickup once per cart. Cache it for ten minutes. Send the chosen add-ons on the quote request as `items[].addons: [{ id, name, qty, price }]` so the consultant sees exactly what was picked at what price, and `fulfillment: { "method": "delivery" | "pickup" }` for the cart's choice.
 
 Outside the delivery area the prices still show; the quote is simply flagged "outside delivery area" on your side and a consultant sorts the delivery out with the customer. (A sell-but-schedule-manually zone is a later round.)
+
+## 2d. What each service includes — `GET /api/shop/scope-of-work` (added 12/22)
+
+Andrew, 12/22: "We need to build a popup drawer for each installation, delivery, and connector to explain the exact inclusions and exclusions (scope of work) so clients know what they are getting. I'd love if it was a few bullets so it is easy to scan. We need these to be in place for in cart and in the checkout screen." The checkout has the drawer. **The cart on wilsonappliance.com needs the same one, from this call.**
+
+No key. Callable from the website's addresses, like the stock lookup.
+
+```json
+{ "scopes": {
+    "dishwasher-standard-install": { "included": ["…", "…", "…"], "excluded": ["…", "…"] },
+    "delivery": { "included": ["…"], "excluded": ["…"] } } }
+```
+
+| Key | What it is |
+| --- | --- |
+| an add-on's `id` | The same id `GET /api/shop/services` gives for an installation, a connector or an accessory. |
+| `delivery` | The delivery choice (White Glove Delivery + Haul Away). |
+| `pickup` | Customer pickup. |
+| `uncrate` | The free "Uncrate, set in place" line under a delivered appliance with no installation. |
+
+- **Show a "What's included" link only for an id that is in `scopes`.** Wilson writes and approves each one in Agility, and an id is missing until that is done. On the day this was built none were approved, so the answer was `{ "scopes": {} }`.
+- **The drawer:** the item's name as the title, then **Included** and **Not included**, each a short list. `included` always has at least one bullet; `excluded` may be empty, and then that heading is left out. Up to 8 bullets a list, 160 characters each, plain text.
+- **Show the words as they are.** Do not reword, shorten, merge or add to them, and keep no copy in the website's code: this is what Wilson is committing to, and Wilson changes it in Agility.
+- Read it when the cart is shown and hold it five minutes at most. A change in Agility is in the answer within a minute.
+- Opening the drawer must not add, remove or select anything.
+
+## 2e. Take the cart back from the checkout — `GET /api/shop/handoff/<token>/cart` (added 12/22)
+
+Andrew, 12/22: "It would be ideal if the client modified the order on shop.wilsonappliance.com and then pressed the newly named "back to shopping" link, the updated services and connectors would be visible (handed back to the main site as the latest cart)."
+
+**What Agility does.** Every change a client makes in the checkout (an installation or connector added or removed, a quantity, an appliance removed, delivery or pickup, the day) is written back to the handoff the website created. The checkout's links to the website are now named **Back to shopping**, and when the handoff carried a `returnUrl` they go to it with the cart's token added: `https://www.wilsonappliance.com/cart/?cart=<token>`.
+
+**What the website does.** When its cart page opens with `?cart=<token>`, and whenever it shows a cart for which it still holds a handoff token, it reads the cart back and replaces its own with it:
+
+```json
+{ "ok": true, "placed": false, "changed": true, "updatedAt": "2026-12-23T04:10:00.000Z",
+  "lines": [ { "model": "ABC123", "qty": 1, "addons": [ { "id": "dishwasher-standard-install", "qty": 1 }, { "id": "dishwasher-install-kit", "qty": 1 } ] } ],
+  "fulfillment": { "method": "delivery", "date": "2027-01-05" }, "zip": "78620" }
+```
+
+| Field | What it means |
+| --- | --- |
+| `lines` | The whole cart as the checkout last had it: `model` (the number the handoff answered with as `itemModel`), `qty`, `addons` by id, and `outlet: true` on an open-box line. **Replace the website's cart with this list.** A model that is not in it was removed in the checkout. An empty list means the client emptied the cart. |
+| `changed` | `false`: the checkout never changed anything, so `lines` is exactly what the website sent. `true`: it has been written back at least once. |
+| `fulfillment` | Delivery or pickup and the day as last chosen: `date` is `YYYY-MM-DD`, `"later"` or `""`. Left out when neither side has chosen. |
+| `placed` | `true` once the cart has become an order: `lines` is then empty. Clear the cart, as for `?placed=1`. |
+| `updatedAt` | When the checkout last wrote it, or when the handoff was made. |
+
+- **No prices and nothing about the client** are in it. Price the lines the usual way, from the stock lookup and `/api/shop/services`.
+- **Pickup carries no installation.** When the client chose pickup in the checkout, the installations were taken off there, so they are not in `lines`.
+- The token is the one `POST /api/shop/handoff` answered with. It lasts 7 days. An unknown or expired one answers 404: keep the website's own cart.
+- After taking the cart back, drop `?cart=` from the address, so a reload does not read it again over something the client has since changed on the website.
+- The next **Checkout** makes a new handoff as before. Nothing needs to be sent back to Agility about the old one.
+- The browser's own Back button returns to the website with no `?cart=`. Reading the cart back whenever the cart page is shown and a token is held covers that.
 
 ## 2c. Add-on services & connectors — the full logic
 

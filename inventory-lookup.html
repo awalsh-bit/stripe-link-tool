@@ -458,6 +458,19 @@
         else if (costs.stdCost) basis = `<div class="basis">Margins at standard cost <b>${money(costs.stdCost)}</b>${costs.stdCostDiffers ? ` <span class="mut">(the most common on the units on hand)</span>` : ""}. <span class="hint-desk">Drag a unit's <span class="grip" aria-hidden="true">⠿</span> onto the prices, or click it, to see that unit's margin.</span><span class="hint-phone">Tap “Margins at this unit's cost” on a unit to see its margin.</span></div>`;
         else basis = `<div class="basis">Standard cost isn't in the ePASS feed yet: it comes with the next pull. <span class="hint-desk">Drag a unit's <span class="grip" aria-hidden="true">⠿</span> onto the prices, or click it, to use that unit's own cost.</span><span class="hint-phone">Tap “Margins at this unit's cost” on a unit to use its own cost.</span></div>`;
       }
+      // Weeks of supply (Andrew 12/24: "weeks of supply next to performance using the TTM and ATS"; "the tile
+      // should only be visible in manager view"). Available to sell ÷ a week's sales, where a week's sales is the
+      // units written in the last 12 months ÷ 52 (delivered, where the written count isn't known). Display,
+      // open-box and likely-available units are not in it, as they are not in Available to sell. With nothing
+      // sold in the 12 months there is no rate to divide by, so no figure.
+      const weeksTile = () => {
+        if (!manager || p.sold12 == null) return "";
+        const sold = Number(p.written12 != null ? p.written12 : p.sold12) || 0, what = p.written12 != null ? "written" : "delivered";
+        const weeks = sold > 0 ? c.ats / (sold / 52) : null;
+        const shown = weeks == null ? "—" : weeks === 0 ? "0" : weeks >= 999.5 ? "999+" : weeks >= 10 ? fmt(Math.round(weeks)) : weeks.toFixed(1);
+        const how = weeks == null ? `None ${what} in the last 12 months, so there is no weekly rate to divide by.` : `${fmt(c.ats)} available to sell ÷ ${(sold / 52).toFixed(2)} a week (${fmt(sold)} ${what} in the last 12 months ÷ 52).`;
+        return `<div class="tile" data-tile="weeks"><div class="v">${shown}${weeks == null ? "" : ' <span class="mut" style="font-size:12px;font-weight:600;">weeks</span>'}</div><div class="l">Weeks of supply<span class="info" title="${esc(how)} Display, open-box and likely-available units are not counted.">i</span></div>${weeks == null ? '<div class="sub">no sales in 12 months</div>' : ""}</div>`;
+      };
       const tiles = priceTiles + basis + `<div class="tiles">
           <div class="tile avail"><div class="v">${c.ats}</div><div class="l">Available to sell<span class="info" title="Units of serial type ALL that are not written to an order, not reserved and not on hold — what can be promised today. Closeouts (sealed units with their own Unique Sell Price in ePASS) count, and sell at that price. Display / open-box units that are free show as +N below and in the list, but aren't counted.">i</span></div>${closeoutSub(p)}${c.available > c.ats ? `<div class="sub">+${c.available - c.ats} open box, also free</div>` : ""}</div>
           ${c.display ? `<div class="tile"><div class="v" style="color:#075985;">${c.display}</div><div class="l">Display<span class="info" title="A free display unit. It isn't the salesperson's to promise — use “Ask the GM to sell” on the unit and the GM gets a dashboard flag and an email.">i</span></div></div>` : ""}
@@ -466,7 +479,7 @@
           <div class="tile likely"><div class="v">${c.likely}</div><div class="l">Likely available<span class="info" title="Written to an order whose delivery or pickup is more than ${p.likelyDays} days out. Check with the salesperson on the order before promising it.">i</span></div></div>
           <div class="tile"><div class="v">${c.spoken}</div><div class="l">Spoken for</div></div>
           <div class="tile"><div class="v">${c.reserved}${c.exclusive ? `<span class="mut" style="font-size:13px;"> +${c.exclusive} excl</span>` : ""}</div><div class="l">Reserved</div></div>
-          ${p.sold12 != null ? `<div class="tile"><div class="v">${p.written12 != null ? `${fmt(p.written12)} <span class="mut" style="font-size:12px;font-weight:600;">written</span> · ` : ""}${fmt(p.sold12)} <span class="mut" style="font-size:12px;font-weight:600;">delivered</span></div><div class="l">Last 12 months<span class="info" title="${esc(day(p.soldWindow?.from))} – ${esc(day(p.soldWindow?.to))}, the same definitions as Brand Sales. Written = units on tickets started in the window (delivered or still open). Delivered = units on invoices finished in the window. Returns excluded. ${p.soldSource === "epass" ? "Live from the ePASS feed." : "From the OE-23 warehouse."} Units only — no dollars on this screen.">i</span></div></div>` : ""}
+          ${p.sold12 != null ? `<div class="tile"><div class="v">${p.written12 != null ? `${fmt(p.written12)} <span class="mut" style="font-size:12px;font-weight:600;">written</span> · ` : ""}${fmt(p.sold12)} <span class="mut" style="font-size:12px;font-weight:600;">delivered</span></div><div class="l">Last 12 months<span class="info" title="${esc(day(p.soldWindow?.from))} – ${esc(day(p.soldWindow?.to))}, the same definitions as Brand Sales. Written = units on tickets started in the window (delivered or still open). Delivered = units on invoices finished in the window. Returns excluded. ${p.soldSource === "epass" ? "Live from the ePASS feed." : "From the OE-23 warehouse."} Units only — no dollars on this screen.">i</span></div></div>` : ""}${weeksTile()}
         </div>`;
       // Order + customer (Andrew 12/14): the customer folds into an [i] on the order
       // number — hover on a computer, tap on a phone. The salesperson gets its own column, by name.

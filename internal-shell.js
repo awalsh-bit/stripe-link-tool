@@ -525,15 +525,16 @@
   }
 
 
-  // ---- Christmas 2026 ------------------------------------------------------------------------------------
-  // Andrew, 12/22: "add snowflakes to the main dashboard page after users sign in and put a little santa hat
-  // on the agility logo until 12/26". For someone signed in: a hat on the logo in this header, and light snow
-  // over the dashboard. Both stop by themselves when 12/26 begins in Texas, and neither shows before 12/1/2026
-  // or in a later year. Nothing is loaded from anywhere: the hat and the flakes are drawn here. Snow is left
-  // out for anyone whose device asks for less motion, and neither is printed. With no session (and so on any
-  // page a client could see) the header is exactly as it was.
-  // To take it out after Christmas: delete this block and the two lines marked "Christmas 2026" below.
-  const HOLIDAY_FROM = "2026-12-01", HOLIDAY_GONE = "2026-12-26"; // Central time; GONE is the first day without it
+  // ---- New Year 2027 -------------------------------------------------------------------------------------
+  // Andrew, 12/26: "Can we put a pair of 2027 glasses on the agility logo where the Santa hat was and add some
+  // balloons and confetti where the snowflakes were?" It takes the place of the Christmas hat and snow. For
+  // someone signed in: the glasses on the logo in this header, and balloons and confetti over the dashboard.
+  // Both stop by themselves when 1/4/2027 begins in Texas (the Monday after New Year's), and do not come back.
+  // Nothing is loaded from anywhere: it is all drawn here. The balloons and confetti are left out for anyone
+  // whose device asks for less motion, and nothing is printed. With no session (and so on any page a client
+  // could see) the header is exactly as it was.
+  // To take it out: delete this block and the two lines marked "New Year 2027" below.
+  const HOLIDAY_FROM = "2026-12-26", HOLIDAY_GONE = "2027-01-04"; // Central time; GONE is the first day without it
   function holidayOn() {
     try {
       const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
@@ -545,54 +546,68 @@
     if (document.getElementById("internal-shell-holiday")) return;
     const style = document.createElement("style");
     style.id = "internal-shell-holiday";
-    // The hat sits on the tip of the "A" in the handwritten "Agility": 81.2% across the logo, 24.7% down.
+    // The glasses sit on top of the handwritten "Agility", at the right-hand end of the logo.
     style.textContent = `
       .internal-shell-logo-wrap { position: relative; display: block; flex: 0 0 auto; line-height: 0; }
-      .internal-shell-hat { position: absolute; left: 81.2%; top: 31%; width: 8.6%; height: auto; overflow: visible; pointer-events: none;
-        transform: translate(-47%, -91%) rotate(-11deg); transform-origin: 47% 85%; filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.3)); }
-      .internal-shell-snow { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; color: #8fb2da; }
-      html[data-theme="dark"] .internal-shell-snow { color: #e3ecf8; }
-      .internal-shell-snow i { position: absolute; top: -28px; display: block; animation: internalShellSnowFall linear infinite; will-change: transform; }
-      .internal-shell-snow svg { display: block; width: 100%; height: auto; animation: internalShellSnowSway ease-in-out infinite alternate; }
-      @keyframes internalShellSnowFall { to { transform: translateY(calc(100vh + 56px)); } }
-      @keyframes internalShellSnowSway { from { transform: translateX(-12px) rotate(-40deg); } to { transform: translateX(12px) rotate(140deg); } }
-      @media print { .internal-shell-snow, .internal-shell-hat { display: none; } }
+      .internal-shell-glasses { position: absolute; left: 84%; top: 42%; width: 14.5%; height: auto; overflow: visible; pointer-events: none;
+        transform: translate(-50%, -100%) rotate(-9deg); filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.3)); }
+      .internal-shell-party { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; }
+      .internal-shell-party i { position: absolute; display: block; animation: linear infinite; will-change: transform; }
+      .internal-shell-party .bal { top: 100%; animation-name: internalShellBalloonRise; }
+      .internal-shell-party .bal svg { display: block; width: 100%; height: auto; overflow: visible; transform-origin: 50% 40%; animation: internalShellBalloonSway ease-in-out infinite alternate; }
+      .internal-shell-party .con { top: -24px; animation-name: internalShellConfettiFall; }
+      .internal-shell-party .con b { display: block; width: 100%; height: 100%; border-radius: inherit; background: inherit; animation: internalShellConfettiTurn ease-in-out infinite alternate; }
+      @keyframes internalShellBalloonRise { to { transform: translateY(calc(-100vh - 130px)); } }
+      @keyframes internalShellBalloonSway { from { transform: translateX(-9px) rotate(-5deg); } to { transform: translateX(9px) rotate(5deg); } }
+      @keyframes internalShellConfettiFall { to { transform: translateY(calc(100vh + 48px)); } }
+      @keyframes internalShellConfettiTurn { from { transform: translateX(-12px) rotate(-60deg) scaleY(1); } to { transform: translateX(12px) rotate(200deg) scaleY(0.35); } }
+      @media print { .internal-shell-party, .internal-shell-glasses { display: none; } }
     `;
     document.head.appendChild(style);
   }
-  const HOLIDAY_HAT = `<svg class="internal-shell-hat" viewBox="0 0 64 54" aria-hidden="true" focusable="false">
-      <path d="M11 40C12 24 22 9 37 7c10-1.2 18 6 21 18-5-5-11-6-15-4 4 6 7 13 7 19z" fill="#d0202e"/>
-      <path d="M43 21c4 6 7 13 7 19h-8c0-7-1.5-12.5-5-16.5z" fill="#a51523"/>
-      <circle cx="58" cy="27.5" r="5.6" fill="#fff" stroke="#c3cbd6" stroke-width="1"/>
-      <rect x="5" y="37" width="50" height="13" rx="6.5" fill="#fff" stroke="#c3cbd6" stroke-width="1"/>
+  const HOLIDAY_YEAR = '<path transform="translate(22 18)" d="M-8 -8C-8 -17 9 -17 8.5 -7C8 0 -3 6 -9 14H10"/><ellipse cx="50" cy="18" rx="10.3" ry="13.7"/><path transform="translate(79 18)" d="M-8 -8C-8 -17 9 -17 8.5 -7C8 0 -3 6 -9 14H10"/><path transform="translate(107 18)" d="M-9 -14H10L-1 14"/>';
+  const HOLIDAY_FRAME = '<path d="M56 48q9-8 18 0M22 44L6 38M108 44l16-6"/><circle cx="38" cy="50" r="15"/><circle cx="92" cy="50" r="15"/>';
+  const HOLIDAY_GLASSES = `<svg class="internal-shell-glasses" viewBox="0 0 130 70" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+      <g stroke="#7a4b00" stroke-width="10">${HOLIDAY_FRAME}</g><g stroke="#e11d48" stroke-width="6" fill="#1e293b">${HOLIDAY_FRAME}</g>
+      <path d="M30 46l7-6M84 46l7-6" stroke="#fff" stroke-width="3" opacity="0.7"/>
+      <g stroke="#7a4b00" stroke-width="10">${HOLIDAY_YEAR}</g><g stroke="#ffc526" stroke-width="6.4">${HOLIDAY_YEAR}</g>
     </svg>`;
-  // The logo as the header shows it: with the hat for someone signed in, while it is on.
+  // The logo as the header shows it: with the glasses for someone signed in, while they are on.
   function holidayLogo(user, logo) {
     if (!user || !holidayOn()) return logo;
     holidayStyles();
-    return `<span class="internal-shell-logo-wrap">${logo}${HOLIDAY_HAT}</span>`;
+    return `<span class="internal-shell-logo-wrap">${logo}${HOLIDAY_GLASSES}</span>`;
   }
-  // Once the session is known: snow on the dashboard, and a look every ten minutes so a page left open into
-  // 12/26 loses the snow and the hat without a reload.
+  // Once the session is known: balloons rising and confetti falling on the dashboard, and a look every ten
+  // minutes so a page left open into 1/4 loses it all without a reload.
   function holidayStart(session) {
-    if (!session || !holidayOn() || document.querySelector(".internal-shell-snow")) return;
+    if (!session || !holidayOn() || document.querySelector(".internal-shell-party")) return;
     let layer = null;
     const lessMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     if (/(^|\/)dashboard\.html$/i.test(location.pathname) && !lessMotion) {
       holidayStyles();
       layer = document.createElement("div");
-      layer.className = "internal-shell-snow";
+      layer.className = "internal-shell-party";
       layer.setAttribute("aria-hidden", "true");
-      const arms = [0, 60, 120, 180, 240, 300].map((r) => `<path transform="rotate(${r})" d="M0 0V-10M0-6.2l-2.7-2.6M0-6.2l2.7-2.6"/>`).join("");
-      const flake = `<svg viewBox="-12 -12 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">${arms}</svg>`;
-      const rand = (a, b) => a + Math.random() * (b - a);
-      const count = Math.max(14, Math.min(30, Math.round(window.innerWidth / 48)));
-      for (let i = 0; i < count; i += 1) {
-        const f = document.createElement("i"), fall = rand(11, 22);
-        f.style.cssText = `left:${rand(0, 100).toFixed(2)}%;width:${rand(9, 20).toFixed(1)}px;opacity:${rand(0.45, 0.9).toFixed(2)};animation-duration:${fall.toFixed(1)}s;animation-delay:-${rand(0, fall).toFixed(1)}s`;
-        f.innerHTML = flake;
-        f.firstChild.style.animationDuration = `${rand(3, 7).toFixed(1)}s`;
-        layer.appendChild(f);
+      const colors = ["#e11d48", "#f5b301", "#2563eb", "#16a34a", "#9333ea", "#f97316"];
+      const rand = (a, b) => a + Math.random() * (b - a), fit = (lo, hi, n) => Math.max(lo, Math.min(hi, Math.round(n)));
+      const add = (cls, css, html, turn) => {
+        const e = document.createElement("i");
+        e.className = cls; e.style.cssText = css; e.innerHTML = html;
+        e.firstChild.style.animationDuration = `${turn.toFixed(1)}s`;
+        layer.appendChild(e);
+      };
+      const pieces = fit(18, 40, window.innerWidth / 36), balloons = fit(4, 9, window.innerWidth / 160);
+      for (let i = 0; i < pieces; i += 1) {
+        const w = rand(5, 9), fall = rand(9, 18), round = i % 4 === 0;
+        add("con", `left:${rand(0, 100).toFixed(2)}%;width:${w.toFixed(1)}px;height:${(round ? w : w * 1.6).toFixed(1)}px;border-radius:${round ? "50%" : "1px"};opacity:${rand(0.6, 0.95).toFixed(2)};animation-duration:${fall.toFixed(1)}s;animation-delay:-${rand(0, fall).toFixed(1)}s`,
+          `<b style="background:${colors[i % colors.length]}"></b>`, rand(1.6, 3.6));
+      }
+      for (let i = 0; i < balloons; i += 1) {
+        const rise = rand(18, 30), c = colors[i % colors.length];
+        // Spread across the page, one to each share of the width, so they do not bunch up.
+        add("bal", `left:${((i + rand(0.15, 0.75)) * 100 / balloons).toFixed(2)}%;width:${rand(28, 44).toFixed(1)}px;opacity:0.72;animation-duration:${rise.toFixed(1)}s;animation-delay:-${rand(0, rise).toFixed(1)}s`,
+          `<svg viewBox="0 0 40 92"><path d="M20 50q-6 12 0 21t-1 20" fill="none" stroke="#94a3b8" stroke-width="1.3"/><path d="M20 1C31 1 38 9.5 38 21c0 13-10 24-18 26C12 45 2 34 2 21 2 9.5 9 1 20 1z" fill="${c}"/><path d="M20 46l-4.5 6h9z" fill="${c}"/><path d="M10 20c0-6 3-10 7-11" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="0.6"/></svg>`, rand(2.6, 4.6));
       }
       document.body.appendChild(layer);
     }
@@ -627,7 +642,7 @@
                 <div class="internal-shell-menu-groups">${buildMenuLinks(user)}</div>
               </div>
             </div>
-            ${holidayLogo(user, `<img class="internal-shell-logo" src="${withRoot("logo-agility.png")}" alt="Wilson AC & Appliance — Agility" />`) /* Christmas 2026 */}
+            ${holidayLogo(user, `<img class="internal-shell-logo" src="${withRoot("logo-agility.png")}" alt="Wilson AC & Appliance — Agility" />`) /* New Year 2027 */}
             <div class="internal-shell-labels">
               <div class="internal-shell-badge-wrap">
                 <span class="internal-shell-badge-icon" aria-hidden="true">${iconSvg(suite ? suite.icon : icon)}</span>
@@ -1185,7 +1200,7 @@
   try { renderShell(null); } catch (e) { console.warn("Shell pre-render skipped:", e.message); }
   loadSessionUser().then((session) => {
     renderShell(session);
-    holidayStart(session); // Christmas 2026
+    holidayStart(session); // New Year 2027
     // The profile's saved scheme wins over the local cache (covers a new
     // machine, a cleared cache, or a choice made on another device). Either
     // way, re-apply after render so the picker buttons mark the active one.

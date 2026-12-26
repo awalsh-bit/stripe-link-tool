@@ -35,7 +35,14 @@ Nobody types a number. The first time the server starts with a note it has not s
 
 Andrew, 12/7: "Claude automatically gives me the recommended package for a version number and I approve it. No manual work on Andrew's plate in Agility."
 
-So each change comes with its note: what kind it is, its title, its sentences and which pages it belongs to. That is shown to Andrew with the change. When he approves it, it goes into the list in the repo, and it gets its number when he pushes. There is nothing to do in Agility.
+**Changed 12/26. Andrew: "Add all changes to version notes and honestly I'm good with you just adding them as long as they don't sound weird (and especially restrictive) for any users."** Notes no longer wait for his approval.
+
+So each change comes with its note: what kind it is, its title, its sentences and which pages it belongs to. It goes into the list in the repo with the change, he is told what was added, and it gets its number when he pushes. There is nothing to do in Agility.
+
+- **Not weird:** the words the reader would use, nothing about how Agility works inside.
+- **Not restrictive:** a note says what someone can now do. It never says who can't, "only", "executives" or "if you have access".
+- A change that only some of a page's people have goes to those people: choose `pages` so nobody is told about something they will not find. Weeks of supply (Manager mode on Inventory Lookup) is filed under the Ordering Report's page, which is what gives Manager mode, and links to Inventory Lookup.
+- Holiday decorations and small wording or sort changes get no note.
 
 The list is one file, `lib/version-notes-list.js`. Its header says how an entry is written. New entries go at the end. Cayden and Jack can add theirs the same way.
 

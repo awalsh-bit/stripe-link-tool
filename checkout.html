@@ -193,6 +193,32 @@
     .co-foot-in { max-width: 1120px; margin: 0 auto; padding: 18px 20px; display: flex; gap: 18px; flex-wrap: wrap; justify-content: space-between; font-size: 13.5px; color: var(--muted); }
     .co-foot a { color: var(--muted); }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    /* Scope of work (12/22): "What's included" opens a drawer with two short lists, for each installation,
+       connector and delivery choice that Wilson has written one for. */
+    .scope-link { font-size: 12.5px; }
+    .svc .scope-link, .ch-item .scope-link, .opts-scope .scope-link { display: block; width: fit-content; margin-top: 3px; text-align: left; }
+    .opts-scope { margin-top: 10px; display: grid; gap: 4px; }
+    .opts-scope .scope-link { font-size: 13px; }
+    dialog.scope { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(420px, 100vw); max-width: 100vw; height: 100%; max-height: 100%; border: 0; border-left: 1px solid var(--line); border-radius: 14px 0 0 14px; padding: 26px 24px 22px; overflow: auto; background: var(--surface); color: var(--ink); box-shadow: -16px 0 40px rgba(36, 33, 30, 0.18); }
+    dialog.scope::backdrop { background: rgba(36, 33, 30, 0.42); }
+    dialog.scope[open] { animation: scopeIn 0.18s ease-out; }
+    @keyframes scopeIn { from { transform: translateX(28px); opacity: 0; } }
+    dialog.scope .sc-kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+    dialog.scope h2 { font-size: 21px; line-height: 1.25; margin: 4px 0 0; }
+    dialog.scope h3 { font-size: 14px; margin: 20px 0 8px; }
+    dialog.scope ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; }
+    dialog.scope li { position: relative; padding-left: 26px; font-size: 14.5px; line-height: 1.45; }
+    dialog.scope li::before { position: absolute; left: 0; top: 0; width: 18px; text-align: center; font-weight: 700; }
+    dialog.scope ul.sc-in li::before { content: "\2713"; color: var(--ok); }
+    dialog.scope ul.sc-out li::before { content: "\2013"; color: var(--muted); }
+    dialog.scope ul.sc-out li { color: var(--muted); }
+    dialog.scope .sc-foot { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+    dialog.scope .btn { margin-top: 18px; width: 100%; }
+    @media (max-width: 640px) {
+      dialog.scope { inset: auto 0 0 0; width: 100%; height: auto; max-height: 88vh; border-left: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -16px 40px rgba(36, 33, 30, 0.18); padding: 22px 20px 20px; }
+      @keyframes scopeIn { from { transform: translateY(28px); opacity: 0; } }
+    }
+    @media (prefers-reduced-motion: reduce) { dialog.scope[open] { animation: none; } }
   </style>
 </head>
 <body>
@@ -206,6 +232,13 @@
   <main class="co-wrap" id="app">
     <p class="muted" id="loading">Loading your order…</p>
   </main>
+  <dialog class="scope" id="scopeDrawer" aria-labelledby="scopeTitle">
+    <div class="sc-kicker">What's included</div>
+    <h2 id="scopeTitle"></h2>
+    <div id="scopeBody"></div>
+    <p class="sc-foot">Questions about your home's setup? Call or text 512-894-0907.</p>
+    <button type="button" class="btn primary" id="scopeClose">Close</button>
+  </dialog>
 
   <footer class="co-foot">
     <div class="co-foot-in">
@@ -249,7 +282,9 @@
   // otherwise. After an order the address carries placed=1, which tells the website to empty its cart. The
   // server only ever sends one of the website's own addresses; it is checked again here before it is used.
   const safeBack = (u) => { try { const x = new URL(String(u || "")); return x.protocol === "https:" && !x.username && /^(www\.)?wilsonappliance\.com$|^wilsonappliancetestsite\.netlify\.app$/.test(x.hostname) ? x.toString() : ""; } catch { return ""; } };
-  const backUrl = () => S.back || SITE;
+  // Back to shopping (12/22): the link names the cart, so the website can take back what the checkout now holds
+  // (GET /api/shop/handoff/<cart>/cart). The website's own address only, and only for a cart that came from it.
+  const backUrl = () => { if (!S.back) return SITE; if (!S.handoff) return S.back; try { const u = new URL(S.back); u.searchParams.set("cart", S.handoff); return u.toString(); } catch { return S.back; } };
   const doneUrl = () => { if (!S.back) return SITE; try { const u = new URL(S.back); u.searchParams.set("placed", "1"); return u.toString(); } catch { return SITE; } };
   const setLogo = () => { const a = document.querySelector(".co-head a"); if (a) a.href = backUrl(); };
 
@@ -427,6 +462,7 @@
       const quoted = s.charged < s.qty;
       return `<div class="svc">
         <div class="s-what">${esc(a.name)}${s.qty > 1 ? ` <span class="muted">× ${s.qty}</span>` : ""}
+          ${scopeLink(s.id, a.name)}
           ${s.requiredFor ? `<span class="s-req">Required with ${esc(A[s.requiredFor]?.name || "the installation")}</span>` : ""}
           ${quoted ? `<span class="s-req">${s.charged ? `${s.qty - s.charged} priced with the consultant's quote` : "Priced with the consultant's quote"}</span>` : ""}
           ${!locked() && s.requiredFor && alts.length > 1 ? `<select data-act="swap" data-i="${i}" data-id="${esc(s.id)}" aria-label="Choose the ${esc(a.name)} option">${alts.map((id) => `<option value="${esc(id)}"${id === s.id ? " selected" : ""}>${esc(A[id].name)} (${money(A[id].price)})</option>`).join("")}</select>` : ""}
@@ -435,7 +471,7 @@
         <div class="num">${s.charged ? (a.price > 0 ? money(a.price * s.charged) : "Included") : ""}</div>
       </div>`;
     }).join("");
-    const uncrate = delivered && sold && !hasInstall ? `<div class="svc"><div class="s-what">${esc(S.view.uncrate?.name || "Uncrate, set in place")}<span class="s-req">No installation selected</span></div><div class="num">Included</div></div>` : "";
+    const uncrate = delivered && sold && !hasInstall ? `<div class="svc"><div class="s-what">${esc(S.view.uncrate?.name || "Uncrate, set in place")}<span class="s-req">No installation selected</span>${scopeLink("uncrate", S.view.uncrate?.name || "Uncrate, set in place")}</div><div class="num">Included</div></div>` : "";
     const offerAcc = v.offer.accessories || []; // the third kind (12/1): goes with the product, never required
     const canAdd = !locked() && (offerInstalls(v).length || v.offer.connectors.length || offerAcc.length) && v.parts.some((p) => p.kind !== "gone");
     const more = (ids) => ids.filter((id) => A[id] && !v.services.some((s) => s.id === id));
@@ -466,7 +502,24 @@
       ${chooser}
     </div>`;
   }
-  const chItem = (a, i) => `<div class="ch-item"><div>${esc(a.name)}${a.description ? `<span class="ch-desc">${esc(a.description)}</span>` : ""}</div><div class="btn-row" style="flex-wrap:nowrap;"><span class="num">${money(a.price)}</span><button type="button" class="btn ghost" data-act="svcadd" data-i="${i}" data-id="${esc(a.id)}">Add</button></div></div>`;
+  // ---- Scope of work (12/22) ----
+  // What each installation, connector and delivery choice includes and does not, as Wilson has written and
+  // approved it on the Services page. Read once; an item with nothing written shows no link.
+  let SCOPES = {};
+  const scopeOf = (id) => { const s = SCOPES[id]; return s && Array.isArray(s.included) && s.included.length ? s : null; };
+  const scopeLink = (id, name) => (scopeOf(id) ? `<button type="button" class="link scope-link" data-act="scope" data-id="${esc(id)}" data-name="${esc(name)}">What's included</button>` : "");
+  function openScope(id, name) {
+    const s = scopeOf(id); if (!s) return;
+    const list = (items, cls) => `<ul class="${cls}">${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    document.getElementById("scopeTitle").textContent = name;
+    document.getElementById("scopeBody").innerHTML = `<h3>Included</h3>${list(s.included, "sc-in")}${(s.excluded || []).length ? `<h3>Not included</h3>${list(s.excluded, "sc-out")}` : ""}`;
+    const d = document.getElementById("scopeDrawer"); if (!d.open) d.showModal(); d.scrollTop = 0;
+  }
+  document.getElementById("scopeClose").addEventListener("click", () => document.getElementById("scopeDrawer").close());
+  document.getElementById("scopeDrawer").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }); // a tap outside the drawer
+  fetch("/api/shop/scope-of-work").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j && j.scopes && typeof j.scopes === "object") { SCOPES = j.scopes; const at = document.activeElement; if (S.view && !(at && app.contains(at) && /^(INPUT|SELECT|TEXTAREA)$/.test(at.tagName))) render(); } }).catch(() => {});
+
+  const chItem = (a, i) => `<div class="ch-item"><div>${esc(a.name)}${a.description ? `<span class="ch-desc">${esc(a.description)}</span>` : ""}${scopeLink(a.id, a.name)}</div><div class="btn-row" style="flex-wrap:nowrap;"><span class="num">${money(a.price)}</span><button type="button" class="btn ghost" data-act="svcadd" data-i="${i}" data-id="${esc(a.id)}">Add</button></div></div>`;
 
   function summaryHtml() {
     const V = S.view, t = V.totals;
@@ -528,6 +581,7 @@
         ${opt("delivery", V.delivery.name, V.delivery.price, V.delivery.note)}
         ${opt("pickup", V.pickup.name, 0, "We confirm when your order is ready, by your preferred contact method.")}
       </div>
+      ${scopeOf("delivery") || scopeOf("pickup") ? `<div class="opts-scope">${scopeOf("delivery") ? `<button type="button" class="link scope-link" data-act="scope" data-id="delivery" data-name="${esc(V.delivery.name)}">What's included with ${esc(V.delivery.name)}</button>` : ""}${scopeOf("pickup") ? `<button type="button" class="link scope-link" data-act="scope" data-id="pickup" data-name="${esc(V.pickup.name)}">What's included with ${esc(V.pickup.name)}</button>` : ""}</div>` : ""}
       ${S.method === "pickup" && S.pickupNote.length ? `<div class="note" role="status" id="pickupNote" style="margin-top:12px;">Our team doesn't come out for a pickup order, so it can't include installation. We've taken ${esc(nameList(S.pickupNote))} off your order. Choose delivery to have us install.</div>` : ""}
       ${V.canPay ? when : ""}
     </section>`;
@@ -637,16 +691,16 @@
   function render() {
     if (S.done) return renderDone();
     const V = S.view;
-    if (S.already) { app.innerHTML = `<div class="card co-done"><h1>This cart has already been sent</h1><p>It reached us as <span class="ref">${esc(S.already)}</span>. A Wilson consultant will be in touch, or call 512-894-0907 with any question.</p><div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to wilsonappliance.com</a></div></div>`; return; }
-    if (S.loadError) { app.innerHTML = `<div class="card co-done"><h1>We couldn't open that cart</h1><p>${esc(S.loadError)}</p><div class="btn-row"><a class="btn primary" href="${esc(backUrl())}">Back to wilsonappliance.com</a><a class="btn ghost" href="tel:512-894-0907">Call 512-894-0907</a></div></div>`; return; }
+    if (S.already) { app.innerHTML = `<div class="card co-done"><h1>This cart has already been sent</h1><p>It reached us as <span class="ref">${esc(S.already)}</span>. A Wilson consultant will be in touch, or call 512-894-0907 with any question.</p><div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to shopping</a></div></div>`; return; }
+    if (S.loadError) { app.innerHTML = `<div class="card co-done"><h1>We couldn't open that cart</h1><p>${esc(S.loadError)}</p><div class="btn-row"><a class="btn primary" href="${esc(backUrl())}">Back to shopping</a><a class="btn ghost" href="tel:512-894-0907">Call 512-894-0907</a></div></div>`; return; }
     if (!V) { app.innerHTML = '<p class="muted">Loading your order…</p>'; return; }
-    if (V.empty || !(V.view || []).length) { app.innerHTML = `<div class="card co-done"><h1>Your cart is empty</h1><p>Pick the appliances you'd like on wilsonappliance.com and choose Checkout to come back here.</p><div class="btn-row"><a class="btn primary" href="${esc(backUrl())}">Back to wilsonappliance.com</a></div></div>`; return; }
+    if (V.empty || !(V.view || []).length) { app.innerHTML = `<div class="card co-done"><h1>Your cart is empty</h1><p>Pick the appliances you'd like on wilsonappliance.com and choose Checkout to come back here.</p><div class="btn-row"><a class="btn primary" href="${esc(backUrl())}">Back to shopping</a></div></div>`; return; }
     // The card form lives in the page: once it is open, only the parts around it are redrawn.
     const keepPay = S.pay.open && document.getElementById("payCard");
     const noticeHtml = S.notice ? `<div class="note" role="alert" style="margin-bottom:16px;">${esc(S.notice)}</div>` : "";
     if (keepPay) { document.getElementById("coNotice").innerHTML = noticeHtml; return; }
     app.innerHTML = `
-      <div class="co-title"><h1>Checkout</h1><a href="${esc(backUrl())}" class="small">Keep shopping on wilsonappliance.com</a></div>
+      <div class="co-title"><h1>Checkout</h1><a href="${esc(backUrl())}" class="small">Back to shopping</a></div>
       <p class="co-lede">Your selection from wilsonappliance.com. Nothing is charged today.</p>
       <div id="coNotice">${noticeHtml}</div>
       <div class="co-grid">
@@ -661,12 +715,12 @@
     app.innerHTML = d.quote
       ? `<div class="card co-done">${check}<h1>Pricing request received</h1><p>Your reference is <span class="ref">${esc(d.reference)}</span></p>
           <p>A Wilson consultant will price your selection, with any installation you chose, and reach you by your preferred contact method, usually within one business day.</p>${code}
-          <div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to wilsonappliance.com</a></div></div>`
+          <div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to shopping</a></div></div>`
       : `<div class="card co-done">${check}<h1>Order received</h1><p>Your order number is <span class="ref">${esc(d.orderNumber)}</span></p>
           <p><b>${esc(d.when)}</b></p>
           <p>Your card is securely on file and has not been charged. A Wilson consultant will reach you by your preferred contact method to confirm your order and final total${d.total ? ` (estimated ${money(d.total)})` : ""}.</p>
           ${d.quoteReference ? `<p>The items priced by a consultant were sent to our sales team with this order (reference <span class="mono">${esc(d.quoteReference)}</span>).</p>` : ""}${code}
-          <div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to wilsonappliance.com</a></div></div>`;
+          <div class="btn-row"><a class="btn primary" href="${esc(doneUrl())}">Back to shopping</a></div></div>`;
     window.scrollTo({ top: 0 });
   }
 
@@ -906,6 +960,7 @@
   app.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]"); if (!el || el.tagName === "INPUT" || el.tagName === "SELECT") return;
     const { act, i, id, d, mode } = el.dataset;
+    if (act === "scope") return openScope(id, el.dataset.name || ""); // reading what is included changes nothing on the order
     S.notice = "";
     if (act === "qty") return setQty(i, Number(d));
     if (act === "remove") return removeLine(i);

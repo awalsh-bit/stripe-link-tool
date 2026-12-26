@@ -142,3 +142,15 @@ On a local database with invented clients. Nothing was charged, texted or emaile
 - `lib/shop-postgres.js`: `shop_handoffs.extra`; table `shop_partner_passes`; `createPartnerPass`, `hashPartnerPass`, `partnerPassUsable`, `redeemPartnerPass`, `clearShopHandoffSignIn`.
 - `server.js`: `shopReturnUrl`, `shopPartnerClientChanges`, `shopOpenHandoff`, the three `/api/shop/partner/` routes; the handoff's `extra`; in `/api/shop/checkout`, `opening`, `asked` and `pickupRemoved`. `/api/shop/partner/` is public on the shop host and callable from the website's addresses.
 - `checkout.html`: `safeBack`, `backUrl`, `doneUrl`, `setLogo`; `offerInstalls`, `installsOff`, `installsBack`; `S.back`, `S.pickupOff`, `S.pickupNote`.
+
+## What's included, and Back to shopping (12/22)
+
+Andrew, 12/22, with a phone screenshot of the checkout: "We need to build a popup drawer for each installation, delivery, and connector to explain the exact inclusions and exclusions (scope of work) so clients know what they are getting ... in place for in cart and in the checkout screen." And: "the back to wilsonappliance.com is both odd for the client because they don't think they really left because it is just jumping to a subdomain and it isn't saving installs or connectors added during checkout."
+
+- **What's included** is a link under each chosen service, under "Uncrate, set in place", beside each item in the list of what can be added, and under the delivery and pickup choices. It opens a drawer with the item's name and two short lists, Included and Not included. Down the right-hand side on a desktop, up from the bottom on a phone. Close, Escape or a tap outside closes it. Opening it asks nothing of the order.
+- A link is there only for an item whose scope Wilson has written and shown: see [scope-of-work.md](scope-of-work.md). With none shown, the page reads as it did.
+- **Back to shopping** replaces "Keep shopping on wilsonappliance.com" and "Back to wilsonappliance.com", everywhere on the page.
+- **The cart goes back with the client.** Each change in the checkout is written to the handoff (`saveShopHandoffCart`), and Back to shopping names the cart in its address (`?cart=<token>`) so the website can read it (`GET /api/shop/handoff/<token>/cart`, `website-integration.md` section 2e). The website's side of this is Gavin's to build.
+- The same checkout link opened again shows the cart as it was left.
+
+Code: `checkout.html` (`scopeOf`, `scopeLink`, `openScope`, `backUrl`); `server.js` (`handBack` in `POST /api/shop/checkout`, `GET /api/shop/handoff/:token/cart`); `lib/shop-postgres.js` (`saveShopHandoffCart`).

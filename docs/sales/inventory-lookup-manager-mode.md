@@ -22,6 +22,25 @@ Every drawer opens in **Client** mode, even for a manager, so the screen is safe
 
 Standard cost was already in the ePASS pull but the inventory snapshot did not keep it. It is kept from the first feed pull after this deploys, about 15 minutes. Until then the switch says standard cost isn't in the feed yet, and a unit's own cost still works.
 
+## Weeks of supply (12/24)
+
+Andrew, 12/24: "on inventory lookup - can you give me weeks of supply next to performance using the TTM and ATS?" and, a minute later: "the tile should only be visible in manager view".
+
+- **A Weeks of supply tile sits right after Last 12 months, in Manager mode only.** In Client mode, and for anyone who has no Manager mode, the model's detail is byte for byte what it was.
+- **Available to sell ÷ a week's sales.** A week's sales is the units **written** in the last 12 months ÷ 52. KUIX515SPS on 12/24: 3 available ÷ (45 written ÷ 52) = 3.5 weeks.
+- Where the written count is not known (the older sales source gives delivered only), delivered is used and the tile's [i] says so.
+- The [i] shows the working: "3 available to sell ÷ 0.87 a week (45 written in the last 12 months ÷ 52)."
+- **Not counted**, because they are not in Available to sell: display, open-box and likely-available units.
+- One decimal under 10 weeks, whole weeks from 10, "999+" beyond that. Nothing available reads "0 weeks". **Nothing sold in the 12 months reads "—" with "no sales in 12 months"**: there is no rate to divide by.
+- No tile where the model has no 12-month figure at all.
+- It is units only. No cost goes into it.
+
+**A model that has not been sold for a full 12 months reads longer than it is**: its sales so far are still spread over 52 weeks.
+
+Tested 12/24 with made-up models and numbers, in a real browser (32 checks): a salesperson's and a Client-mode view unchanged against the old page; the tile's place, figure and working in Manager mode, and that mode's detail otherwise unchanged; gone again in Client mode; seven cases of the arithmetic; and all four colour schemes at desktop and phone width. Not tested: real ePASS numbers.
+
+Code: `inventory-lookup.html`, `weeksTile()` in `renderDrawer()`. Nothing on the server changed: it uses `counts.ats`, `written12` and `sold12`, which the page already had.
+
 ## Order, customer and salesperson
 
 - The **Customer** column is gone. The customer's name is in an **[i]** beside the order number: hover on a computer, tap on a phone.

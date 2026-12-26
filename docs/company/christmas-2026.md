@@ -1,5 +1,7 @@
 # Christmas 2026: a hat on the logo and snow on the dashboard
 
+**Over, and taken out of `internal-shell.js` on 12/26.** The New Year theme took its place: [new-year-2027.md](new-year-2027.md). What follows is history.
+
 *Andrew, 12/22: "Can you write some code to add snowflakes to the main dashboard page after users sign in and put a little santa hat on the agility logo until 12/26?"*
 
 ## What it does

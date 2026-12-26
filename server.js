@@ -318,7 +318,8 @@ import { computePoHealth } from "./lib/po-health.js";
 import { VENDORS as PO_ETA_VENDORS, FIELDS as PO_ETA_FIELDS, readVendorWorkbook, guessMapping as guessPoEtaMapping, applySavedMapping as applyPoEtaSavedMapping, headerSignature as poEtaHeaderSignature, extractRows as extractPoEtaRows, matchRows as matchPoEtaRows, buildImportFile as buildPoEtaFile, IMPORT_FORMATS as PO_ETA_FORMATS, vendorByKey as poEtaVendorByKey } from "./lib/po-eta-import.js";
 import { buildCatalogCheck, catalogCheckCsv, CATALOG_ISSUES } from "./lib/catalog-check.js";
 import { WEBSITE_ISSUES, noteWebsiteLookup, flushWebsiteLookups, buildWebsiteCheck, websiteCheckCsv, getWebsiteCheckSettings, saveWebsiteCheckSettings, readSiteListFrom, maybeReadSiteList, runWebsiteAlert } from "./lib/website-catalog.js";
-import { hashPartnerPass, createPartnerPass, partnerPassUsable, redeemPartnerPass, clearShopHandoffSignIn } from "./lib/shop-postgres.js";
+import { hashPartnerPass, createPartnerPass, partnerPassUsable, redeemPartnerPass, clearShopHandoffSignIn, saveShopHandoffCart } from "./lib/shop-postgres.js";
+import { SCOPE_FIXED_IDS, listScopes, saveScope, clientScopes } from "./lib/shop-scope.js";
 import { BRAND_SHEET_FIELDS, listBrandSheet, saveBrandSheetRow, removeBrandSheetRow, brandRowsFromWorkbook, importBrandSheet, brandSheetLoaded, setBrandSheetArchived, listNetsuiteBrands, matchBrandSheet } from "./lib/website-brand-sheet.js";
 import { getCatalog, resolveModel, supplierLabel, shopBucketFor, shopAccessoryBucketFor, invalidateCatalog } from "./lib/catalog-resolver.js";
 import { listServiceMapRows, isSeeded as serviceMapSeeded, isMiscId, overlayAddons, serviceMapView, applyServiceMapOp, resetServiceMap,
@@ -796,7 +797,7 @@ const FIRST_PARTY_HOSTS = new Set([DASHBOARD_HOST, ...DASHBOARD_HOST_ALIASES, SE
 // things cross-origin: the stock lookup and the cart handoff. Nothing else.
 const SHOP_PARTNER_ORIGINS = new Set(String(process.env.SHOP_PARTNER_ORIGINS || "wilsonappliance.com,www.wilsonappliance.com,wilsonappliancetestsite.netlify.app")
   .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
-const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability|delivery-area|partner|brand-rules)(\/|$)/;
+const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability|delivery-area|partner|brand-rules|scope-of-work)(\/|$)/;
 // True when a browser on the website itself made the request: its Origin is one of the website's hosts.
 function shopPartnerOriginOf(req) {
   try { return SHOP_PARTNER_ORIGINS.has(new URL(String(req.headers.origin || "")).hostname.toLowerCase()); } catch { return false; }
@@ -948,7 +949,8 @@ const SHOP_PUBLIC_API_PREFIXES = [
   "/api/shop/delivery-area", // the website's delivery ZIP call (12/21): does Wilson deliver to a ZIP and for what fee, or the whole fee table
   "/api/shop/partner/", // the client's sign-in on wilsonappliance.com (12/21): identify, sign-in, register. Each answers with a one-time pass.
   "/api/shop/brand-rules", // the brand rules the website follows (12/21): what each brand shows, and the brand sheet's website columns
-  "/api/shop/handoff", // website -> shop cart handoff (POST makes a token, GET reads it)
+  "/api/shop/scope-of-work", // what each service includes and does not (12/22): approved lists only, for the checkout's drawer and the website's cart
+  "/api/shop/handoff", // website -> shop cart handoff (POST makes a token, GET reads it; GET .../cart is the cart as the checkout last had it, 12/22)
   "/api/shop/checkout", // the standalone checkout's one call: the cart worked out, priced and scheduled (11/30)
   "/api/shop/submit-quote", // a cart of nothing but special-order lines, sent as a pricing request. It was missing here (found 11/30), so the shop's "Request pricing" answered "Authentication required."
   "/api/shop/quote-request", // website quote cart -> DIBS lead
@@ -10411,6 +10413,32 @@ app.get("/api/shop/handoff/:token", async (req, res) => {
     return res.json({ items: h.items, source: h.source, zip: h.zip, createdAt: h.createdAt });
   } catch (err) { console.error("Shop handoff read failed:", err.message); return res.status(500).json({ error: "Handoff unavailable." }); }
 });
+// The cart as the checkout last had it, for the website to take back (Andrew 12/22: "if the client modified the
+// order on shop.wilsonappliance.com and then pressed the newly named "back to shopping" link, the updated services
+// and connectors would be visible (handed back to the main site as the latest cart)"). The checkout writes its
+// lines to the handoff on every change (saveShopHandoffCart, in POST /api/shop/checkout), so this is right however
+// the client gets back: the link, the browser's Back button, or a later visit. It holds model numbers, quantities,
+// add-on ids and the delivery choice: no price, and nothing about the client. Reading it does not count as an
+// opening. Once the cart has become an order it says so and lists nothing.
+//   GET /api/shop/handoff/:token/cart
+app.get("/api/shop/handoff/:token/cart", shopAvailabilityLimiter, async (req, res) => {
+  try {
+    const h = await getShopHandoff(req.params.token);
+    res.setHeader("Cache-Control", "no-store");
+    if (!h) return res.status(404).json({ error: "That cart link has expired." });
+    if (h.orderNumber) return res.json({ ok: true, placed: true, changed: false, lines: [] });
+    const back = h.extra?.back && typeof h.extra.back === "object" ? h.extra.back : null;
+    const f = back?.method ? back : h.extra?.fulfillment || null;
+    return res.json({
+      ok: true, placed: false,
+      changed: Boolean(back), // false: the checkout has not touched the cart, so it is still what the website sent
+      updatedAt: back?.at || h.createdAt,
+      lines: shopCheckoutLines(h.items).map((l) => ({ model: l.model, qty: l.qty, addons: (l.addons || []).map((a) => ({ id: a.id, qty: a.qty })), ...(l.outlet ? { outlet: true } : {}) })),
+      zip: h.zip,
+      ...(f ? { fulfillment: { method: f.method === "pickup" ? "pickup" : "delivery", date: String(f.date || "").slice(0, 12) } } : {})
+    });
+  } catch (err) { console.error("Shop handoff cart read failed:", err.message); return res.status(500).json({ error: "Handoff unavailable." }); }
+});
 
 // ---------------------------------------------------------------------------
 // The standalone checkout (Andrew 11/30: "it needs to be a standalone view that digests the selection from
@@ -10635,7 +10663,11 @@ app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
       const h = await getShopHandoff(handoff).catch(() => null);
       if (h?.orderNumber) return res.json({ ok: true, placed: true, orderNumber: h.orderNumber, lines: [], view: [] });
     }
-    if (!lines.length) return res.json({ ok: true, empty: true, lines: [], view: [] });
+    // The page's own lines, on a cart that came from the website: what it now holds is written back to the
+    // handoff, so the website can take the latest cart back (12/22; GET /api/shop/handoff/:token/cart). Never on
+    // the first opening, which has changed nothing, and never once the cart is an order.
+    const handBack = Array.isArray(b.lines) && handoff ? (items, fulfillment) => { saveShopHandoffCart(handoff, { items, fulfillment }).catch((err) => console.error("Checkout hand-back failed:", err.message)); } : null;
+    if (!lines.length) { if (handBack) handBack([], null); return res.json({ ok: true, empty: true, lines: [], view: [] }); }
 
     const shopper = opening?.shopper || (b.token ? await getShopperByToken(b.token).catch(() => null) : null);
     // On a first opening the website's choice stands in for the page's, which has not been made yet.
@@ -10658,6 +10690,7 @@ app.post("/api/shop/checkout", shopCheckoutLimiter, async (req, res) => {
     const zip = shopCheckoutZip(shopper, { method, zip: b.zip || handoffZip });
     const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS });
     const r = await shopResolveCheckout({ lines, zip, catalog, prefer: b.itemIds });
+    if (handBack) handBack(r.lines, { method, date: String(asked?.date || "").slice(0, 12) });
 
     const blocked = r.paused ? { kind: "paused", message: "Online checkout is briefly paused while we refresh inventory. Please try again soon, or call 512-894-0907 or text us." }
       : r.tier === "none" ? { kind: "area", message: shopOutsideAreaMessage(zip) } : null;
@@ -16226,6 +16259,47 @@ app.get("/api/shop/brand-rules", shopStockLimiter, async (req, res) => {
     if (String(req.query.archived || "") === "1") return res.json(all);
     return res.json({ ...all, brands: all.brands.filter((b) => !b.archived).map(({ archived, ...b }) => b) });
   } catch (err) { console.error("Brand rules for the website failed:", err.message); return res.status(500).json({ error: "Brand rules unavailable." }); }
+});
+
+// ---- Scope of work (12/22) -----------------------------------------------------------------------------------
+// Andrew: "We need to build a popup drawer for each installation, delivery, and connector to explain the exact
+// inclusions and exclusions (scope of work) so clients know what they are getting. I'd love if it was a few
+// bullets so it is easy to scan. We need these to be in place for in cart and in the checkout screen."
+// Two short lists an item, Included and Not included, kept on Services, Connectors & Accessories (lib/shop-scope.js).
+// A client is only ever sent a list a person at Wilson has approved there: a draft never leaves the Services page.
+//   GET  /api/shop/scope-of-work    public (the checkout's drawer, and the website's cart): { scopes: { "<id>": { included, excluded } } }
+//        The id is an add-on's id, or "delivery", "pickup", "uncrate". An id that is not there has no scope to show.
+//   POST /api/shop/work-scope/list  the Services page: { items: [{ id, name, kind }] } -> each with what is saved, or a draft
+//   POST /api/shop/work-scope       the Services page: { id, included, excluded, approved } (approved = "Show to clients")
+let shopScopeMemo = { at: 0, value: null };
+async function shopScopesForClients() {
+  if (shopScopeMemo.value && Date.now() - shopScopeMemo.at < 60 * 1000) return shopScopeMemo.value;
+  const value = await clientScopes();
+  shopScopeMemo = { at: Date.now(), value };
+  return value;
+}
+app.get("/api/shop/scope-of-work", shopStockLimiter, async (req, res) => {
+  try { return res.json({ scopes: await shopScopesForClients() }); }
+  catch (err) { console.error("Scope of work for clients failed:", err.message); return res.status(500).json({ error: "Scope of work unavailable." }); }
+});
+const requireShopScope = requirePagePermission("/shop-orders.html"); // Services, Connectors & Accessories rides that page's grant
+const shopScopeFailed = (res, err, fallback) => { if (err?.plain) return res.status(400).json({ error: err.message }); console.error("Scope of work failed:", err?.message || err); return res.status(500).json({ error: fallback }); };
+app.post("/api/shop/work-scope/list", requireShopScope, async (req, res) => {
+  try {
+    // The three lines that are not add-ons come first, under the names the checkout shows them by.
+    const fixed = [{ id: "delivery", name: SHOP_DELIVERY_OFFER.name, kind: "delivery" }, { id: "pickup", name: SHOP_PICKUP_OFFER.name, kind: "pickup" }, { id: "uncrate", name: SHOP_UNCRATE_LINE.name, kind: "uncrate" }];
+    const asked = (Array.isArray(req.body?.items) ? req.body.items : []).filter((i) => i && !SCOPE_FIXED_IDS.includes(String(i.id)));
+    return res.json({ items: await listScopes([...fixed, ...asked]) });
+  } catch (err) { return shopScopeFailed(res, err, "Unable to load the scope of work."); }
+});
+app.post("/api/shop/work-scope", requireShopScope, async (req, res) => {
+  try {
+    const out = await saveScope({ id: req.body?.id, included: req.body?.included, excluded: req.body?.excluded, approved: req.body?.approved === true, by: req.authUser?.email || "" });
+    shopScopeMemo = { at: 0, value: null };
+    if (out.changed) recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: out.status === "shown" ? "shop_scope_shown" : out.wasShown ? "shop_scope_hidden" : "shop_scope_saved", targetUserId: null, detail: { item: out.id, included: out.included.length, excluded: out.excluded.length } }).catch(() => {});
+    const { changed, wasShown, ...item } = out;
+    return res.json({ ok: true, item });
+  } catch (err) { return shopScopeFailed(res, err, "Unable to save the scope of work."); }
 });
 
 // Brands whose L1 counts as MAP (Express Assortment Catalog, 11/18). Anyone

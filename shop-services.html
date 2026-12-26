@@ -39,6 +39,25 @@
     .kind-card b { display: block; font-size: 14px; } .kind-card span { font-size: 13px; color: var(--muted); line-height: 1.45; }
     @media (max-width: 760px) { .kinds { grid-template-columns: 1fr; } body { padding: 14px; } }
 
+    /* Scope of work (12/22): what each service includes and does not, as clients read it. */
+    .sc-group { margin: 18px 0 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+    .sc-row { border: 1.5px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; background: var(--surface, #fff); }
+    .sc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+    .sc-top b { font-size: 14.5px; }
+    .sc-top .sc-acts { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+    .sc-top .sc-acts button { min-height: 34px; padding: 6px 12px; font-size: 13px; }
+    .sc-tag { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; background: var(--soft-2, #eef2f7); color: var(--ink-2, #374151); }
+    .sc-tag.shown { background: #dcfce7; color: #166534; } .sc-tag.draft { background: var(--warn-bg, #fef3c7); color: var(--warn-ink, #92400e); }
+    .sc-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px; margin-top: 9px; }
+    .sc-lists h4 { margin: 0 0 3px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+    .sc-lists ul { margin: 0; padding-left: 17px; font-size: 13px; line-height: 1.45; color: var(--ink-2, #374151); }
+    .sc-none { margin-top: 6px; }
+    .sc-edit textarea { width: 100%; border: 1.5px solid var(--border); border-radius: 10px; padding: 9px 11px; font: inherit; font-size: 14px; line-height: 1.45; background: var(--surface, #fff); color: var(--text); resize: vertical; margin-bottom: 12px; }
+    .sc-edit .status { margin: 0 0 10px; }
+    @media (max-width: 760px) { .sc-lists { grid-template-columns: 1fr; } .sc-top .sc-acts { margin-left: 0; width: 100%; } }
+    html[data-theme="dark"] .sc-tag.shown { background: #14321f; color: #86efac; }
+    html[data-theme="dark"] .sc-acts button:not(.quiet), html[data-theme="dark"] #scSave { background: #16301d; color: #86efac; }
+
     .bar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin: 4px 0 12px; }
     .bar .grow { flex: 1 1 200px; } .bar input[type="search"] { width: 100%; }
     .bar label.check { font-size: 13px; display: inline-flex; gap: 6px; align-items: center; color: var(--text); font-weight: 400; min-height: 38px; }
@@ -168,6 +187,19 @@
         <button type="button" data-tab="check" aria-pressed="false">Check a model</button>
         <button type="button" data-tab="rules" aria-pressed="false">Rules set in the file</button>
         <button type="button" data-tab="skills" aria-pressed="false">Skillsets</button>
+        <button type="button" data-tab="scope" aria-pressed="false">Scope of work</button>
+      </div>
+
+      <!-- scope of work (12/22) -->
+      <div id="tabScope" hidden>
+        <p class="section-note" style="margin-top:12px;">What each one includes and does not, as clients read it in the cart and the checkout. A client sees a list only once it is shown.</p>
+        <div class="bar">
+          <div class="grow"><label class="f" for="scFind">Find</label><input type="search" id="scFind" placeholder="A service, a connector…"></div>
+          <div><label class="f" for="scKind">Kind</label><select id="scKind"><option value="main">Delivery, services and connectors</option><option value="accessory">Accessories</option><option value="">Everything</option></select></div>
+          <div><label class="f" for="scShow">Show</label><select id="scShow"><option value="">All</option><option value="todo">Not shown to clients yet</option><option value="shown">Shown to clients</option></select></div>
+        </div>
+        <p class="mut" id="scCount" style="margin:10px 0 0;"></p>
+        <div id="scBody" class="mut">Loading…</div>
       </div>
 
       <!-- by class and brand -->
@@ -235,6 +267,21 @@
       <header><h3 id="pickTitle"></h3><p class="mut" id="pickSub" style="margin:4px 0 8px;"></p><input type="search" id="pickFind" placeholder="Find…" style="width:100%;"></header>
       <div class="body" id="pickBody"></div>
       <footer><button type="button" class="quiet" id="pickClose">Done</button></footer>
+    </div>
+  </div>
+
+  <div class="overlay" id="scOverlay" role="dialog" aria-modal="true" aria-labelledby="scTitle">
+    <div class="modal sc-edit">
+      <header><h3 id="scTitle"></h3><p class="mut" id="scSub" style="margin:4px 0 8px;"></p></header>
+      <div class="body">
+        <label class="f" for="scInc">Included (one bullet a line)</label>
+        <textarea id="scInc" rows="6"></textarea>
+        <label class="f" for="scExc">Not included (one bullet a line)</label>
+        <textarea id="scExc" rows="5"></textarea>
+        <label class="check"><input type="checkbox" id="scApproved"> Show to clients</label>
+        <div id="scError" class="status" role="status"></div>
+      </div>
+      <footer><button type="button" id="scSave">Save</button> <button type="button" class="quiet" id="scCancel">Cancel</button></footer>
     </div>
   </div>
 
@@ -532,9 +579,9 @@
       $("lastChange").textContent = D.lastChange ? `Last change ${new Date(D.lastChange.at).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${D.lastChange.by ? " by " + D.lastChange.by : ""}.` : (D.seeded ? "" : "Nothing has been changed here yet: the shop is running on the map in the file.");
     }
     function render() {
-      for (const [tab, id] of [["map", "tabMap"], ["items", "tabItems"], ["check", "tabCheck"], ["rules", "tabRules"], ["skills", "tabSkills"]]) $(id).hidden = S.tab !== tab;
+      for (const [tab, id] of [["map", "tabMap"], ["items", "tabItems"], ["check", "tabCheck"], ["rules", "tabRules"], ["skills", "tabSkills"], ["scope", "tabScope"]]) $(id).hidden = S.tab !== tab;
       document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === S.tab)));
-      if (S.tab === "map") renderMap(); else if (S.tab === "items") renderItems(); else if (S.tab === "rules") renderRules(); else if (S.tab === "skills") { if (K) renderSkills(); else loadSkills(); }
+      if (S.tab === "map") renderMap(); else if (S.tab === "items") renderItems(); else if (S.tab === "rules") renderRules(); else if (S.tab === "skills") { if (K) renderSkills(); else loadSkills(); } else if (S.tab === "scope") { if (SC.items) renderScope(); else loadScope(); }
     }
     let saving = false;
     async function change(body, done) {
@@ -544,6 +591,67 @@
       saving = false; S.armed = ""; render(); if (S.pick) renderPick();
     }
     const brandFields = () => { const b = brandObj(); return b ? { brand: b.name, brandName: b.name } : {}; };
+
+    // ---------- scope of work (12/22) ----------
+    // Two short lists an item: Included and Not included. A client sees a list only once it is shown. Until
+    // someone has written one, the list here is a draft: a starting point, never sent to a client.
+    const SC = { items: null, find: "", kind: "main", show: "", edit: "" };
+    const SC_TAG = { shown: ["shown", "Shown to clients"], saved: ["", "Saved, not shown"], draft: ["draft", "Draft"], none: ["", "Nothing written"] };
+    const SC_GROUPS = [["Delivery and pickup", (x) => ["delivery", "pickup", "uncrate"].includes(x.kind)], ["Services", (x) => x.kind === "service"], ["Connectors", (x) => x.kind === "connector"], ["Accessories", (x) => x.kind === "accessory"]];
+    const scPost = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    async function loadScope() {
+      try {
+        const items = Object.values(D.items).filter((x) => !x.missing && !x.unavailable).map((x) => ({ id: x.id, name: x.name, kind: x.kind }));
+        SC.items = (await scPost("/api/shop/work-scope/list", { items })).items; renderScope();
+      } catch (e) { $("scBody").textContent = e.message || "Unable to load."; }
+    }
+    function renderScope() {
+      const q = SC.find.trim().toLowerCase();
+      const inKind = (x) => (SC.kind === "main" ? x.kind !== "accessory" : !SC.kind || x.kind === SC.kind);
+      const list = SC.items.filter((x) => inKind(x) && (!q || `${x.name} ${x.included.join(" ")} ${x.excluded.join(" ")}`.toLowerCase().includes(q)) && (!SC.show || (SC.show === "shown" ? x.status === "shown" : x.status !== "shown")));
+      const all = SC.items.filter(inKind), shown = all.filter((x) => x.status === "shown").length;
+      $("scCount").textContent = `${all.length} item${all.length === 1 ? "" : "s"} · ${shown} shown to clients · ${all.length - shown} not yet`;
+      const bullets = (title, items) => `<div><h4>${title}</h4>${items.length ? `<ul>${items.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>` : '<span class="mut">None</span>'}</div>`;
+      const row = (x) => { const [cls, word] = SC_TAG[x.status] || SC_TAG.none; return `<div class="sc-row" data-scope-row="${esc(x.id)}">
+          <div class="sc-top"><b>${esc(x.name)}</b><span class="sc-tag ${cls}">${word}</span>
+            <span class="sc-acts">${x.status !== "shown" && x.included.length ? `<button type="button" data-scope-show="${esc(x.id)}">Show to clients</button>` : ""}<button type="button" class="quiet" data-scope-edit="${esc(x.id)}">Edit</button></span></div>
+          ${x.included.length || x.excluded.length ? `<div class="sc-lists">${bullets("Included", x.included)}${bullets("Not included", x.excluded)}</div>` : ""}</div>`; };
+      $("scBody").className = "";
+      $("scBody").innerHTML = SC_GROUPS.map(([title, test]) => { const rows = list.filter(test); return rows.length ? `<div class="sc-group">${title}</div>${rows.map(row).join("")}` : ""; }).join("") || '<p class="mut">Nothing to show.</p>';
+    }
+    const scItem = (id) => (SC.items || []).find((x) => x.id === id);
+    async function saveScopeItem(x, included, excluded, approved) {
+      const out = (await scPost("/api/shop/work-scope", { id: x.id, included, excluded, approved })).item;
+      Object.assign(x, out); renderScope();
+      setStatus(`${x.name}: ${out.status === "shown" ? "shown to clients." : "saved, not shown to clients."}`);
+    }
+    function openScopeEdit(id) {
+      const x = scItem(id); if (!x) return;
+      SC.edit = id; $("scTitle").textContent = x.name;
+      $("scSub").textContent = x.status === "draft" ? "A draft. No client sees it until it is shown." : x.status === "none" ? "Nothing written yet." : `${x.status === "shown" ? "Shown to clients." : "Saved, not shown."}${x.updatedBy ? ` Last saved by ${x.updatedBy}.` : ""}`;
+      $("scInc").value = x.included.join("\n"); $("scExc").value = x.excluded.join("\n"); $("scApproved").checked = x.status === "shown";
+      $("scError").className = "status"; $("scError").textContent = ""; $("scOverlay").classList.add("show"); $("scInc").focus();
+    }
+    const closeScopeEdit = () => { SC.edit = ""; $("scOverlay").classList.remove("show"); };
+    $("scFind").addEventListener("input", (e) => { SC.find = e.target.value; renderScope(); });
+    $("scKind").addEventListener("change", (e) => { SC.kind = e.target.value; renderScope(); });
+    $("scShow").addEventListener("change", (e) => { SC.show = e.target.value; renderScope(); });
+    $("scCancel").addEventListener("click", closeScopeEdit);
+    $("scOverlay").addEventListener("click", (e) => { if (e.target === $("scOverlay")) closeScopeEdit(); });
+    $("scSave").addEventListener("click", async () => {
+      const x = scItem(SC.edit); if (!x) return;
+      $("scSave").disabled = true;
+      try { await saveScopeItem(x, $("scInc").value, $("scExc").value, $("scApproved").checked); closeScopeEdit(); }
+      catch (e) { $("scError").className = "status show error"; $("scError").textContent = e.message || "Unable to save."; }
+      finally { $("scSave").disabled = false; }
+    });
+    $("scBody").addEventListener("click", async (e) => {
+      const ed = e.target.closest("[data-scope-edit]"); if (ed) return openScopeEdit(ed.dataset.scopeEdit);
+      const sh = e.target.closest("[data-scope-show]"); if (!sh) return;
+      const x = scItem(sh.dataset.scopeShow); if (!x) return;
+      sh.disabled = true;
+      try { await saveScopeItem(x, x.included, x.excluded, true); } catch (err) { setStatus(err.message || "Unable to save.", "error"); sh.disabled = false; }
+    });
 
     document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (!b) return; S.tab = b.dataset.tab; S.reqEdit = ""; render(); });
     $("brand").addEventListener("change", (e) => { S.brand = e.target.value; S.armed = ""; render(); });

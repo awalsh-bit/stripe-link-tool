@@ -47,6 +47,12 @@
     table.nl th.n, table.nl td.n { width: 1%; white-space: nowrap; padding-left: 16px; }
     table.nl td.name { font-weight: 700; overflow-wrap: break-word; }
     table.nl.by-brand th:first-child { width: 30%; min-width: 96px; }
+    /* By brand, grouped by assigned supplier (Andrew 12/26) */
+    table.nl tr.nl-sup th { text-align: left; padding: 22px 0 7px; border-bottom: 2px solid var(--primary-soft, var(--border)); font-size: 15px; font-weight: 800; color: var(--primary); overflow-wrap: break-word; }
+    table.nl tbody tr.nl-sup:first-child th { padding-top: 10px; }
+    table.nl tr.nl-sup th small { margin-left: 4px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    table.nl tr.nl-sup + tr td { border-top: none; }
+    table.nl.by-brand.grouped thead th { border-bottom: none; padding-bottom: 0; }
     table.nl td.none { color: var(--muted); font-weight: 400; }
     .nl-more { border: none; background: none; padding: 4px 0; margin: -4px 0; min-height: 30px; color: var(--primary); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
     .nl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -69,6 +75,9 @@
     html[data-theme="dark"] .nl-tab { background: #1b2740; color: #e2e8f0; border-color: #3a4a66; }
     html[data-theme="dark"] .nl-tab.on, html[data-theme="dark"] button.go { background: #86efac; color: #0b1a10; border-color: #86efac; }
     html[data-theme="dark"] .nl-more { color: #86efac; }
+    /* the shell's dark scheme greys every th with !important; a supplier heading has to outrank it */
+    html[data-theme="dark"] table.nl tr.nl-sup th { color: #86efac !important; border-bottom-color: #2f6b45 !important; }
+    html[data-theme="dark"] table.nl tr.nl-sup th small { color: #a9b4c4; }
   </style>
 </head>
 <body data-shell-label="NetSuite Link" data-shell-icon="link">
@@ -166,7 +175,9 @@
               + (open && has ? `<tr class="nl-open"><td colspan="4"><div class="nl-chips">${l.brands.map((b) => `<span>${esc(b.brand)} <b>${n(b.priced || b.costItems)}</b></span>`).join("")}</div></td></tr>` : "");
           }).join("")}</tbody></table>`;
         } else {
-          $("nlLevels").innerHTML = d.brands.length ? `<table class="nl by-brand"><thead><tr><th>Brand</th><th style="text-align:left;">Levels</th></tr></thead><tbody>${d.brands.map((b) => `<tr><td class="name">${esc(b.brand)}</td><td class="lv"><div class="nl-chips">${b.levels.map((c) => `<span>${esc(c.name || `Level ${c.id}`)} <b>${n(c.priced || c.costItems)}</b></span>`).join("")}</div></td></tr>`).join("")}</tbody></table>` : `<div class="hint">No brand has a price yet.</div>`;
+          // Grouped by assigned supplier: suppliers A to Z, brands A to Z under each, no supplier last.
+          const row = (b) => `<tr><td class="name">${esc(b.brand)}</td><td class="lv"><div class="nl-chips">${b.levels.map((c) => `<span>${esc(c.name || `Level ${c.id}`)} <b>${n(c.priced || c.costItems)}</b></span>`).join("")}</div></td></tr>`;
+          $("nlLevels").innerHTML = d.brands.length ? `<table class="nl by-brand${(d.suppliers || []).length ? " grouped" : ""}"><thead><tr><th>Brand</th><th style="text-align:left;">Levels</th></tr></thead><tbody>${!(d.suppliers || []).length ? d.brands.map(row).join("") : d.suppliers.map((g) => `<tr class="nl-sup"><th colspan="2" scope="colgroup">${esc(g.name || (g.code ? `Supplier ${g.code}` : "No supplier"))}${g.name && g.code ? ` <small>${esc(g.code)}</small>` : ""}</th></tr>${g.brands.map(row).join("")}`).join("")}</tbody></table>` : `<div class="hint">No brand has a price yet.</div>`;
         }
       }
 

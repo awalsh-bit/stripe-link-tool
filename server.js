@@ -661,7 +661,8 @@ import { listPartsQueue, setPartsEta, markPartsReceived } from "./lib/service-of
 import { extractQuoteDataFromPdfBuffer } from "./lib/spec-scan.js";
 import { parseMaintenanceInvoices } from "./lib/maintenance-invoice-parser.js";
 import { netsuiteStatus, NetSuiteError } from "./lib/netsuite.js"; // the NetSuite link (12/26): read-only
-import { netsuitePriceLevels } from "./lib/netsuite-reads.js";
+import { netsuitePriceLevels, netsuitePriceLevelsKept } from "./lib/netsuite-reads.js";
+import { listBrandPricing, saveBrandPricing, brandPricingView } from "./lib/brand-pricing.js"; // Brand Pricing Strategy (12/26): rules only
 import {
   saveSatisfactionResponse,
   listSatisfactionResponses,
@@ -1041,6 +1042,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/sales-order-detail.html",
   "/returns-report.html",
   "/netsuite-link.html", // NetSuite Link (12/26): executives only
+  "/brand-pricing.html", // Brand Pricing Strategy (12/26): executives only
   "/mileage.html",
   "/mileage-review.html",
   "/receipts.html",
@@ -1196,7 +1198,8 @@ const EXECUTIVE_ONLY_PAGE_PATHS = new Set([
   "/send-notification.html",
   "/audit-log.html",
   "/returns-report.html",
-  "/netsuite-link.html" // NetSuite Link (Andrew 12/26): whether Agility can reach NetSuite, and the price levels read there
+  "/netsuite-link.html", // NetSuite Link (Andrew 12/26): whether Agility can reach NetSuite, and the price levels read there
+  "/brand-pricing.html" // Brand Pricing Strategy (Andrew 12/26): how each brand's price levels are priced. A rule can hold a percent over cost.
 ]);
 
 // Canonical list of pages an executive can grant/deny per user. Derived from
@@ -1334,6 +1337,7 @@ const PAGE_LABELS = {
   "/sales-order-detail.html": "Sales Order Detail",
   "/returns-report.html": "Returns Report",
   "/netsuite-link.html": "NetSuite Link",
+  "/brand-pricing.html": "Brand Pricing Strategy",
   "/mileage.html": "Mileage",
   "/mileage-review.html": "Mileage Review",
   "/receipts.html": "Card Receipts",
@@ -22373,6 +22377,44 @@ app.get("/api/netsuite/price-levels", requireExecutiveApi, async (req, res) => {
     console.error("NetSuite price levels failed:", err.message);
     if (err instanceof NetSuiteError) return res.status(502).json({ error: err.message, detail: err.detail });
     return res.status(500).json({ error: "Unable to read the price levels right now." });
+  }
+});
+
+// INTERNAL: Brand Pricing Strategy (brand-pricing.html, Andrew 12/26: "I think we need a brand pricing strategy
+// page", "I want to pull the price levels from NetSuite that we've created by brand and then set either Builder
+// UMRP, or cost plus, or discount from MAP, etc."). Executives only: a rule can hold a percent over cost. RULES
+// ONLY: nothing here changes a price in NetSuite, in ePASS or on the shop. The brands, suppliers and levels are
+// the NetSuite link's read (lib/netsuite-reads.js); the rules are Agility's own (lib/brand-pricing.js).
+// See docs/netsuite/brand-pricing-strategy.md.
+const brandPricingNetsuite = async ({ refresh = false, keptWillDo = false } = {}) => {
+  const kept = keptWillDo && !refresh ? netsuitePriceLevelsKept() : null; // a save does not wait on NetSuite
+  if (kept) return { data: kept, problem: null };
+  try { return { data: await netsuitePriceLevels({ refresh }), problem: null }; }
+  catch (err) {
+    if (!(err instanceof NetSuiteError)) throw err;
+    return { data: null, problem: { message: err.message, detail: err.detail || "" } }; // the page still lists what is kept
+  }
+};
+app.get("/api/brand-pricing", requireExecutiveApi, async (req, res) => {
+  try {
+    const ns = await brandPricingNetsuite({ refresh: req.query.refresh === "1" });
+    return res.json(brandPricingView({ netsuite: ns.data, rows: await listBrandPricing(), problem: ns.problem }));
+  } catch (err) {
+    console.error("Brand pricing load failed:", err.message);
+    return res.status(500).json({ error: "Unable to load the brand pricing rules." });
+  }
+});
+// { brand, rule: { cost: { from, lessSpa }, levels: [{ id, kind, pct, base, ownCost }], note } }: one brand's rules, whole.
+app.post("/api/brand-pricing", requireExecutiveApi, async (req, res) => {
+  try {
+    const ns = await brandPricingNetsuite({ keptWillDo: true });
+    const out = await saveBrandPricing({ brand: req.body?.brand, rule: req.body?.rule, by: req.authUser?.email || "", netsuite: ns.data });
+    if (out.changed) recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: out.removed ? "brand_pricing_cleared" : "brand_pricing_set", targetUserId: null, detail: { brand: out.brand, was: out.was, now: out.now } }).catch(() => {});
+    return res.json({ ok: true, brand: out.brand, changed: out.changed, ...brandPricingView({ netsuite: ns.data, rows: await listBrandPricing(), problem: ns.problem }) });
+  } catch (err) {
+    if (err?.plain) return res.status(400).json({ error: err.message });
+    console.error("Brand pricing save failed:", err.message);
+    return res.status(500).json({ error: "Unable to save that brand." });
   }
 });
 

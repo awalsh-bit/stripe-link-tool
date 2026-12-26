@@ -105,7 +105,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 | Sales tools | `quote-follow-up.html`, `brand-sales.html`, `customer-master.html`, `inventory-lookup.html`, `trade-partners.html`, `commissions.html` | matching `lib/` names | `docs/sales/` |
 | Purchasing | `written-models.html` (Ordering Report), `po-eta-import.html`, `catalog-check.html` | `lib/written-models.js` | `docs/purchasing/` |
 | Company and HR | `employee-profiles.html`, `org-chart.html`, `time-off.html`, `work-schedules.html`, `ticket-audit.html`, `important-dates.html` | matching `lib/` names | `docs/company/` |
-| NetSuite link (read-only) | `netsuite-link.html` | `lib/netsuite.js`, `lib/netsuite-reads.js` | `docs/netsuite/agility-link.md` |
+| NetSuite link (read-only) and Brand Pricing Strategy (rules only, executives) | `netsuite-link.html`, `brand-pricing.html` | `lib/netsuite.js`, `lib/netsuite-reads.js`, `lib/brand-pricing.js` | `docs/netsuite/agility-link.md`, `docs/netsuite/brand-pricing-strategy.md` |
 | ePASS feed | `epass-uploads.html` | `scripts/epass-*.ps1`, `lib/epass-*.js` | `docs/epass-odbc.md`, `docs/epass-history-import.md` |
 | Texting | `message-automations.html` | `lib/podium*.js` | `docs/service/request-received-text.md` |
 | Site walk (Cayden's) | `site-walk*.html`, `site-walk-assets/` | `lib/site-walk-*.js` | `docs/site-walk/START_HERE.md` |

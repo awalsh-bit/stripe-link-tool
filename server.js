@@ -326,7 +326,7 @@ import { listServiceMapRows, isSeeded as serviceMapSeeded, isMiscId, overlayAddo
   listBrandMapRows, overlayBrandLayer, brandMapView, applyBrandMapOp, brandServicesKey, brandKeyOf,
   listAddonKinds, listServiceRequires, setAddonKind, setServiceRequires, finishAddons, applyAddonMapOp, addonMapView } from "./lib/shop-service-map.js";
 import { MERCH_SUBCLASSES, SUBCLASS_BY_EPASS_PROD, merchSubclassFor, merchClassFor, merchSubclassLabel, merchClassName, merchSubclassName, addonsBySubclass, buildAddonIndex, servicesKeyFor, panelReadyFor, isUnknownFinish } from "./lib/merch-classes.js";
-import { getInventoryIndex, searchInventory, inventoryModelDetail, inventoryModelCosts, invalidateInventoryIndex, UNIT_STATUS as INVENTORY_UNIT_STATUS, LIKELY_AVAILABLE_DAYS } from "./lib/inventory-lookup.js";
+import { getInventoryIndex, searchInventory, inventoryModelDetail, inventoryModelCosts, stockCheckOptions, stockCheck, invalidateInventoryIndex, UNIT_STATUS as INVENTORY_UNIT_STATUS, LIKELY_AVAILABLE_DAYS } from "./lib/inventory-lookup.js";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABELS, READINESS_ITEMS, getProjectSettings, saveProjectSettings, syncProjectsFromFeed, listProjects, getProject, getProjectByToken, updateProject, addProjectNote, saveProjectReadiness, setProjectGeo } from "./lib/projects-postgres.js";
 import { mapboxConfigured, mapboxPublicToken, geocodeAddress as mapboxGeocode, optimizeRoundTrip } from "./lib/mapbox.js";
 import { PARTY_MENU, PARTY_SURVEY_KEY, getPartySurveyMeta, setPartySurveyMeta, getPartySurveyResponse, savePartySurveyResponse, listPartySurveyResponses, tallyPartySurvey } from "./lib/party-survey-postgres.js";
@@ -24473,6 +24473,18 @@ app.get("/api/written-models/ship-to", requireWrittenModels, async (req, res) =>
   } catch (err) {
     return res.status(500).json({ error: err.message || "Unable to load that invoice." });
   }
+});
+// Stock SKU Check (Andrew 12/26): a supplier's brands and merch classes, then each picked brand's models by units
+// written in the last 12 months with Inventory Lookup's weeks of supply. Units only: no cost or price in the answer.
+app.get("/api/written-models/stock-check/options", requireWrittenModels, async (req, res) => {
+  try { return res.json(stockCheckOptions(await getInventoryIndex(false), String(req.query.supplier || ""))); }
+  catch (err) { console.error("Stock SKU check options failed:", err.message); return res.status(500).json({ error: "Unable to load this supplier's brands right now." }); }
+});
+app.post("/api/written-models/stock-check", requireWrittenModels, async (req, res) => {
+  const brands = Array.isArray(req.body?.brands) ? req.body.brands.slice(0, 500) : [], classes = Array.isArray(req.body?.classes) ? req.body.classes.slice(0, 500) : [];
+  if (!brands.length) return res.status(400).json({ error: "Pick a brand." });
+  try { return res.json(await stockCheck(await getInventoryIndex(false), { supplier: String(req.body?.supplier || ""), brands, classes })); }
+  catch (err) { console.error("Stock SKU check failed:", err.message); return res.status(500).json({ error: "Unable to run the check right now." }); }
 });
 app.get("/api/written-models/position", requireWrittenModels, async (req, res) => {
   try { return res.json(await getInventoryPosition(String(req.query.model || ""))); }

@@ -32,7 +32,7 @@
     .status.error { background: var(--error-bg); color: var(--error-text); }
     .status.ok { background: rgba(var(--primary-rgb), 0.1); color: var(--primary); }
 
-    .uploads { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .uploads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 14px; }
     .upload { border: 1px dashed var(--border); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
     .upload .lbl { font-size: 11.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #64748b; }
     .upload .src { font-size: 12.5px; color: var(--muted); }
@@ -61,6 +61,75 @@
     .sup-h .caret { margin-left: auto; color: var(--primary); font-size: 18px; transition: transform 0.15s; }
     .sup.closed .caret { transform: rotate(-90deg); }
     .sup.closed .sup-b { display: none; }
+    /* Stock SKU Check (12/26): the button on each supplier, and its popup */
+    /* The supplier header is a grid, so the button holds the top right corner at every width: the name and the
+       button, then the figures and the arrow. On a wide screen all four sit on one line, as before. */
+    .sup-h { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; }
+    .sup-h h3 { grid-column: 1; grid-row: 1; min-width: 0; overflow-wrap: anywhere; }
+    .sup-h .ssc-open { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; }
+    .sup-h .meta { grid-column: 1 / -1; grid-row: 2; padding-right: 30px; }
+    .sup-h .caret { grid-column: 2; grid-row: 2; justify-self: end; margin-left: 0; }
+    @media (min-width: 1201px) {
+      .sup-h { grid-template-columns: fit-content(40%) minmax(0, 1fr) auto auto; }
+      .sup-h .meta { grid-column: 2; grid-row: 1; padding-right: 0; }
+      .sup-h .ssc-open { grid-column: 3; align-self: center; }
+      .sup-h .caret { grid-column: 4; grid-row: 1; }
+    }
+    .ssc-open { padding: 7px 13px; font-size: 12.5px; border-radius: 999px; white-space: nowrap; }
+    .ssc-sec { display: flex; align-items: baseline; gap: 10px; margin: 0 0 7px; font-size: 13px; font-weight: 800; }
+    .ssc-cat { margin: 9px 0 5px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+    /* The popup is a panel that fits the screen: its heading and Close stay put and the list scrolls inside it. */
+    #sscOverlay { z-index: 58; }
+    #sscOverlay.show { display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
+    #sscOverlay .pos { display: flex; flex-direction: column; width: 100%; max-height: 100%; margin: 0; overflow: hidden; }
+    #sscOverlay .pos-h { flex: none; align-items: center; }
+    #sscOverlay .pos-b { --ssc-pad: 20px; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 0; }
+    #sscOverlay .chip { min-height: 34px; }
+    #sscOverlay .chip:hover { background: #fff; } #sscOverlay .chip.on:hover { background: var(--primary); } /* a chip under the pointer, or just tapped off, stays readable */
+    @media (hover: hover) { #sscOverlay .chip:hover { border-color: var(--primary); } }
+    /* Run waits at the bottom of the panel while the brands and classes are on screen, and scrolls away with them. */
+    .ssc-run { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px calc(-1 * var(--ssc-pad)) 0; padding: 12px var(--ssc-pad); background: #fff; border-top: 1px solid var(--border); }
+    .ssc-run button { min-width: 110px; }
+    .ssc-run button:disabled { cursor: default; }
+    #sscOut:not(:empty) { padding: 12px 0 22px; }
+    .ssc-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 0 0 4px; font-size: 12.5px; color: var(--muted); }
+    .ssc-brand { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; margin: 18px 0 4px; font-size: 15.5px; font-weight: 800; color: var(--primary); }
+    .ssc-brand span { font-size: 12.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    table.ssc { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.ssc th { padding: 6px 8px; border-bottom: 2px solid var(--border); text-align: right; font-size: 11.5px; font-weight: 700; color: #475569; vertical-align: bottom; }
+    table.ssc td { padding: 8px; border-bottom: 1px solid var(--border); text-align: right; font-variant-numeric: tabular-nums; vertical-align: top; }
+    table.ssc th:first-child, table.ssc td:first-child { text-align: left; padding-left: 0; }
+    /* The number columns are as wide as their headings, so they line up from one brand to the next. */
+    table.ssc th:not(:first-child), table.ssc td:not(:first-child) { width: 1%; white-space: nowrap; padding-left: 20px; }
+    table.ssc td.w { font-weight: 800; } table.ssc td.w.out { color: #b91c1c; }
+    .ssc-m { position: relative; padding: 0; border-radius: 0; background: none; color: var(--primary); font-size: 14px; font-weight: 800; text-align: left; border-bottom: 1px dashed currentColor; overflow-wrap: anywhere; } .ssc-m:hover { background: none; color: var(--primary-hover); }
+    .ssc-m::after { content: ""; position: absolute; inset: -8px -6px; } /* a taller place to tap, with no change to how it looks */
+    .ssc-d { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+    .ssc-more { margin-top: 8px; }
+    @media (max-height: 560px) { /* a phone on its side */
+      #sscOverlay { padding: 0; } #sscOverlay .pos { max-width: none; min-height: 100%; border-radius: 0; box-shadow: none; }
+      #sscOverlay .pos-h { padding-top: 8px; padding-bottom: 8px; } .ssc-run { padding-top: 8px; padding-bottom: 8px; }
+    }
+    @media (max-width: 720px), (pointer: coarse) { /* fingers */
+      .ssc-open { min-height: 36px; } #sscOverlay .chip { min-height: 38px; }
+      #sscClose { min-height: 40px; min-width: 68px; font-size: 13px; } #sscRun { min-height: 42px; } .ssc-more { min-height: 40px; padding: 8px 14px; font-size: 13px; }
+    }
+    @media (max-width: 720px) {
+      .filters select, .filters input { max-width: 100%; } /* a long supplier name made the whole page wider than a phone */
+      #sscOverlay .pos-b { --ssc-pad: 14px; }
+      table.ssc .deliv { display: none; } table.ssc td, table.ssc th { padding-left: 5px; padding-right: 5px; }
+      table.ssc th:not(:first-child), table.ssc td:not(:first-child) { padding-left: 9px; }
+      .ssc-d { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* two lines; the rest is a tap away */
+    }
+    @media (max-width: 400px) { .ssc-open { padding-left: 11px; padding-right: 11px; font-size: 12px; } }
+    html[data-theme="dark"] #sscOverlay .pos, html[data-theme="dark"] #sscOverlay .pos-h, html[data-theme="dark"] .ssc-run { background: #131c2e; color: #e2e8f0; border-color: #273246; }
+    html[data-theme="dark"] #sscOverlay .hint, html[data-theme="dark"] .ssc-cat, html[data-theme="dark"] .ssc-bar, html[data-theme="dark"] .ssc-brand span, html[data-theme="dark"] .ssc-d, html[data-theme="dark"] table.ssc th { color: #a9b4c4; }
+    html[data-theme="dark"] #sscOverlay .chip { background: #1b2740; color: #e2e8f0; border-color: #3a4a66; }
+    html[data-theme="dark"] #sscOverlay .chip.on { background: #86efac; color: #0b1a10; border-color: #86efac; }
+    html[data-theme="dark"] .ssc-open, html[data-theme="dark"] #sscRun { background: #16301d; color: #86efac; }
+    html[data-theme="dark"] .ssc-open { box-shadow: inset 0 0 0 1px #86efac; }
+    html[data-theme="dark"] .ssc-m, html[data-theme="dark"] .ssc-brand { background: none; color: #86efac; }
+    html[data-theme="dark"] table.ssc td.w.out { color: #fca5a5; }
     .scroll { overflow-x: auto; }
     table.wm { width: 100%; border-collapse: collapse; font-size: 14.5px; }
     table.wm th { text-align: right; font-size: 11.5px; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; padding: 8px 8px; border-bottom: 2px solid var(--border); white-space: nowrap; }
@@ -348,6 +417,16 @@
       <div class="sub" id="expSub"></div>
       <div class="tpl-opts" id="expOpts"></div>
       <div class="btns"><button type="button" class="quiet" id="expCancel">Cancel</button><button type="button" id="expGo">Download</button></div>
+    </div>
+  </div>
+  <div class="pos-overlay" id="sscOverlay" role="dialog" aria-modal="true" aria-labelledby="sscTitle">
+    <div class="pos">
+      <div class="pos-h"><div><h3 id="sscTitle">Stock SKU Check</h3><div class="hint" id="sscSub"></div></div><button type="button" class="quiet tiny" id="sscClose">Close</button></div>
+      <div class="pos-b" id="sscBody">
+        <div id="sscPick"></div>
+        <div class="ssc-run"><button type="button" id="sscRun">Run</button><span class="hint" id="sscSay" role="status"></span></div>
+        <div id="sscOut"></div>
+      </div>
     </div>
   </div>
   <div class="pos-overlay" id="posOverlay">
@@ -740,6 +819,7 @@
         if (state.szwc && !groups.some((g) => isSzName(g.supplier))) $("board").insertAdjacentHTML("afterbegin", `<div class="sup"><div class="sup-h"><h3>Sub-Zero</h3></div><div class="sup-b scroll">${szwcHtml()}</div></div>`);
         $("szwcClose")?.addEventListener("click", (ev) => { ev.stopPropagation(); state.szwc = null; render(); });
         $("board").querySelectorAll(".sup-h").forEach((h) => h.addEventListener("click", (ev) => { if (ev.target.closest("input,button,a")) return; const s = h.closest(".sup"); s.classList.toggle("closed"); const k = s.dataset.sup; if (s.classList.contains("closed")) state.closed.add(k); else state.closed.delete(k); }));
+        $("board").querySelectorAll("[data-ssc]").forEach((btn) => btn.addEventListener("click", () => openStockCheck(btn.dataset.ssc, btn)));
         $("board").querySelectorAll("[data-pos]").forEach((btn) => btn.addEventListener("click", () => openPosition(btn.dataset.pos, btn.dataset.line)));
         $("board").querySelectorAll(".copy-model").forEach((el) => el.addEventListener("click", () => copyText(el.dataset.copy, el)));
         $("board").querySelectorAll("[data-shipto]").forEach((el) => el.addEventListener("click", (ev) => { ev.stopPropagation(); openShipTo(el.dataset.shipto); }));
@@ -809,7 +889,7 @@
         return `<div class="sup${closed ? " closed" : ""}" data-sup="${esc(g.supplier)}">
           <div class="sup-h"><h3>${esc(g.supplier)}</h3>
             <div class="meta"><span><b>${orders.length}</b> orders</span><span><b>${units}</b> written</span><span><b>${proposed}</b> to order</span><span>sell <b>${money(sell)}</b></span><span>STD <b>${money(cost)}</b></span><span>margin <b class="${mcls(sell > 0 ? (sell - cost) / sell : null)}">${pct(sell > 0 ? (sell - cost) / sell : null)}</b></span><span>first delivery <b>${day(earliest)}</b></span></div>
-            <span class="caret">⌄</span></div>
+            ${g.supplier && g.supplier !== "Unassigned" ? `<button type="button" class="ssc-open" data-ssc="${esc(g.supplier)}">Stock SKU Check</button>` : ""}<span class="caret">⌄</span></div>
           <div class="sup-b scroll">${state.szwc && isSzName(g.supplier) ? szwcHtml() : ""}<table class="wm">
             <thead><tr><th class="l">Sales order · item</th><th class="l">Details</th><th>Delivery</th><th>Sell</th><th>STD cost</th><th>Margin</th><th title="Ordered · order later · send back to the salesperson" style="min-width:92px"></th></tr></thead>
             <tbody>${orders.map(orderHtml).join("")}</tbody></table></div></div>`;
@@ -970,7 +1050,86 @@
       }
       $("stClose").addEventListener("click", closeShipTo);
       $("stBack").addEventListener("click", closeShipTo);
-      const closePosition = () => { $("posOverlay").classList.remove("show"); document.body.classList.remove("pos-open"); };
+      // The page behind stays still while Stock SKU Check is open under the position popup.
+      const closePosition = () => { $("posOverlay").classList.remove("show"); if (!$("sscOverlay").classList.contains("show")) document.body.classList.remove("pos-open"); };
+
+      // ---- Stock SKU Check (Andrew 12/26) ----
+      // The supplier's brands and merch classes, picked, then Run: each brand's models by units written in the last
+      // 12 months, with Inventory Lookup's weeks of supply. No class picked means all of them.
+      const SSC_TOP = 25;
+      let ssc = null; // { supplier, options, brands: Set, classes: Set, result, sort, all: Set, from }
+      const weeksText = (w) => (w == null ? "—" : w === 0 ? "0" : w >= 999.5 ? "999+" : w >= 10 ? Math.round(w).toLocaleString("en-US") : w.toFixed(1)); // as Inventory Lookup's tile
+      async function openStockCheck(supplier, from) {
+        const mine = ssc = { supplier, options: null, brands: new Set(), classes: new Set(), result: null, sort: "sold", all: new Set(), from };
+        $("sscSub").textContent = supplier; $("sscPick").innerHTML = `<div class="empty">Loading…</div>`; $("sscOut").innerHTML = ""; $("sscSay").textContent = ""; $("sscRun").disabled = true;
+        $("sscOverlay").classList.add("show"); document.body.classList.add("pos-open"); $("sscBody").scrollTop = 0; $("sscClose").focus();
+        try {
+          const options = await api(`/api/written-models/stock-check/options?supplier=${encodeURIComponent(supplier)}`);
+          if (ssc !== mine) return; // closed, or another supplier opened, while it loaded
+          mine.options = options; if (options.brands.length === 1) mine.brands.add(options.brands[0]);
+          drawPicks();
+        } catch (err) { if (ssc === mine) $("sscPick").innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+      }
+      const closeStockCheck = () => { if (!ssc) return; const from = ssc.from; ssc = null; $("sscOverlay").classList.remove("show"); document.body.classList.remove("pos-open"); if (from?.isConnected) from.focus(); };
+      // Classes any of the picked brands has; every class while no brand is picked.
+      const sscClasses = () => ssc.options.classes.filter((c) => !ssc.brands.size || c.brands.some((b) => ssc.brands.has(b)));
+      function drawPicks() {
+        const { brands, options } = ssc;
+        if (!options.brands.length) { $("sscPick").innerHTML = `<div class="empty">No brands found for this supplier.</div>`; return; }
+        const list = sscClasses(), chip = (kind, v, label, on) => `<button type="button" class="chip${on ? " on" : ""}" data-ssc-${kind}="${esc(v)}" aria-pressed="${on}">${esc(label)}</button>`;
+        for (const c of [...ssc.classes]) if (!list.some((x) => x.label === c)) ssc.classes.delete(c); // its brand was unpicked
+        const cats = new Map(); for (const c of list) { if (!cats.has(c.category)) cats.set(c.category, []); if (!cats.get(c.category).includes(c.label)) cats.get(c.category).push(c.label); }
+        $("sscPick").innerHTML = `<div class="ssc-sec">Brands</div><div class="chips">${options.brands.length > 1 ? chip("all", "brands", "All brands", brands.size === options.brands.length) : ""}${options.brands.map((b) => chip("brand", b, b, brands.has(b))).join("")}</div>
+          <div class="ssc-sec" style="margin-top:18px;">Merch classes</div><div class="chips">${chip("all", "classes", "All classes", !ssc.classes.size)}</div>
+          ${[...cats.entries()].map(([cat, labels]) => `${cat ? `<div class="ssc-cat">${esc(cat)}</div>` : `<div class="ssc-cat"></div>`}<div class="chips">${labels.map((l) => chip("class", l, l, ssc.classes.has(l))).join("")}</div>`).join("")}`;
+        $("sscRun").disabled = !brands.size; $("sscSay").textContent = brands.size ? "" : "Pick a brand.";
+      }
+      $("sscPick").addEventListener("click", (ev) => {
+        const b = ev.target.closest(".chip"); if (!b || !ssc?.options) return;
+        const flip = (set, v) => (set.has(v) ? set.delete(v) : set.add(v)), d = b.dataset;
+        if (d.sscBrand != null) flip(ssc.brands, d.sscBrand);
+        else if (d.sscClass != null) flip(ssc.classes, d.sscClass);
+        else if (d.sscAll === "classes") ssc.classes.clear();
+        else ssc.brands = new Set(ssc.brands.size === ssc.options.brands.length ? [] : ssc.options.brands);
+        const at = [...$("sscPick").querySelectorAll(".chip")].indexOf(b), key = JSON.stringify(d); drawPicks();
+        const chips = [...$("sscPick").querySelectorAll(".chip")]; (chips.find((x) => JSON.stringify(x.dataset) === key) || chips[at])?.focus({ preventScroll: true });
+      });
+      $("sscRun").addEventListener("click", async () => {
+        const mine = ssc; if (!mine?.brands.size) return;
+        $("sscRun").disabled = true; $("sscSay").textContent = "Running…";
+        try {
+          const body = { supplier: mine.supplier, brands: [...mine.brands], classes: [...mine.classes] };
+          const result = await api("/api/written-models/stock-check", { method: "POST", body: JSON.stringify(body) });
+          if (ssc !== mine) return;
+          mine.result = { ...result, classes: body.classes }; mine.all = new Set(); $("sscSay").textContent = ""; drawStockCheck();
+          const box = $("sscBody"); box.scrollTo({ top: box.scrollTop + $("sscOut").getBoundingClientRect().top - box.getBoundingClientRect().top, behavior: "smooth" });
+        } catch (err) { if (ssc === mine) $("sscSay").textContent = err.message; }
+        finally { if (ssc === mine) $("sscRun").disabled = !mine.brands.size; }
+      });
+      function drawStockCheck() {
+        const r = ssc.result, low = ssc.sort === "low", word = r.basis === "written" ? "Written" : "Delivered";
+        const order = (rows) => (low ? [...rows].sort((a, b) => a.weeks - b.weeks || b.sold - a.sold) : rows); // the server sends them most sold first
+        const asked = (m) => { const v = m.itemNumber || m.model; return String(v).toUpperCase().replace(/[^A-Z0-9]/g, "") === m.key ? v : m.key; }; // the model as written, when it is the same model
+        const picked = r.classes.join(", ");
+        const row = (m) => `<tr><td><button type="button" class="ssc-m" data-ssc-model="${esc(asked(m))}" title="Inventory position">${esc(m.model)}</button>${m.discontinued ? ` <span class="badge unmatched">Discontinued</span>` : ""}<span class="ssc-d">${esc([m.itemNumber, m.description].filter(Boolean).join(" · "))}</span></td><td>${m.sold.toLocaleString("en-US")}</td>${r.basis === "written" ? `<td class="deliv">${m.delivered.toLocaleString("en-US")}</td>` : ""}<td>${m.ats}</td><td class="w${m.weeks === 0 ? " out" : ""}">${weeksText(m.weeks)}</td></tr>`;
+        $("sscOut").innerHTML = `<div class="ssc-bar"><span>${!r.classes.length ? "All classes" : picked.length > 60 ? `${r.classes.length} classes` : esc(picked)} · ${day(r.window.from)} to ${day(r.window.to)}</span><span class="chips"><button type="button" class="chip${low ? "" : " on"}" data-ssc-sort="sold" aria-pressed="${!low}">Most sold</button><button type="button" class="chip${low ? " on" : ""}" data-ssc-sort="low" aria-pressed="${low}">Lowest supply</button></span></div>`
+          + r.groups.map((g) => {
+            const rows = order(g.rows), show = ssc.all.has(g.brand) ? rows : rows.slice(0, SSC_TOP);
+            return `<div class="ssc-brand">${esc(g.brand)}${rows.length ? `<span>${g.units.toLocaleString("en-US")} sold · ${rows.length} model${rows.length === 1 ? "" : "s"}</span>` : ""}</div>`
+              + (rows.length ? `<table class="ssc"><thead><tr><th>Model</th><th>${word}</th>${r.basis === "written" ? `<th class="deliv">Delivered</th>` : ""}<th>Available</th><th title="Available to sell ÷ a week's sales (${word.toLowerCase()} in the last 12 months ÷ 52)">Weeks of<br>supply</th></tr></thead><tbody>${show.map(row).join("")}</tbody></table>${show.length < rows.length ? `<button type="button" class="quiet tiny ssc-more" data-ssc-more="${esc(g.brand)}">Show all ${rows.length}</button>` : ""}` : `<div class="hint">No sales in the last 12 months.</div>`);
+          }).join("");
+      }
+      $("sscOut").addEventListener("click", (ev) => {
+        const b = ev.target.closest("button"); if (!b || !ssc) return;
+        if (b.dataset.sscModel) return openPosition(b.dataset.sscModel);
+        if (b.dataset.sscSort) ssc.sort = b.dataset.sscSort; else if (b.dataset.sscMore != null) ssc.all.add(b.dataset.sscMore); else return;
+        drawStockCheck();
+      });
+      $("sscClose").addEventListener("click", closeStockCheck);
+      $("sscOverlay").addEventListener("click", (ev) => { if (ev.target === $("sscOverlay")) closeStockCheck(); });
+      // Escape closes the top popup only.
+      document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && ssc && !$("posOverlay").classList.contains("show")) closeStockCheck(); }, true);
+
       $("posClose").addEventListener("click", closePosition);
       $("posOverlay").addEventListener("click", (ev) => { if (ev.target === $("posOverlay")) closePosition(); });
       document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { closePosition(); closeShipTo(); $("rejOverlay").classList.remove("show"); $("expOverlay").classList.remove("show"); } });

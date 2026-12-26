@@ -528,7 +528,8 @@
   // ---- New Year 2027 -------------------------------------------------------------------------------------
   // Andrew, 12/26: "Can we put a pair of 2027 glasses on the agility logo where the Santa hat was and add some
   // balloons and confetti where the snowflakes were?" and then "The balloons and confetti should both be falling
-  // and they should be 50% gold and 50% black." It takes the place of the Christmas hat and snow. For
+  // and they should be 50% gold and 50% black." and, that afternoon, "make the balloons smaller, less frequent,
+  // and no strings on them. they look weird falling in reverse". It takes the place of the Christmas hat and snow. For
   // someone signed in: the glasses on the logo in this header, and balloons and confetti over the dashboard.
   // Both stop by themselves when 1/4/2027 begins in Texas (the Monday after New Year's), and do not come back.
   // Nothing is loaded from anywhere: it is all drawn here. The balloons and confetti are left out for anyone
@@ -554,7 +555,7 @@
         transform: translate(-50%, -100%) rotate(-9deg); filter: drop-shadow(0 1px 1.5px rgba(15, 23, 42, 0.3)); }
       .internal-shell-party { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; }
       .internal-shell-party i { position: absolute; display: block; animation: linear infinite; will-change: transform; }
-      .internal-shell-party .bal { top: -130px; animation-name: internalShellBalloonFall; }
+      .internal-shell-party .bal { top: -50px; animation-name: internalShellBalloonFall; }
       .internal-shell-party .bal svg { display: block; width: 100%; height: auto; overflow: visible; transform-origin: 50% 40%; animation: internalShellBalloonSway ease-in-out infinite alternate; }
       .internal-shell-party .con { top: -24px; animation-name: internalShellConfettiFall; }
       .internal-shell-party .gold { --party: #e0a100; --party-edge: #a87400; }
@@ -563,8 +564,8 @@
       html[data-theme="dark"] .internal-shell-party .black { --party: #05070b; --party-edge: #aab4c3; } /* black still shows on the dark page */
       .internal-shell-party .bal .skin { fill: var(--party); stroke: var(--party-edge); stroke-width: 1.2; }
       .internal-shell-party .con b { display: block; box-sizing: border-box; width: 100%; height: 100%; border-radius: inherit; background: var(--party); border: 1px solid var(--party-edge); animation: internalShellConfettiTurn ease-in-out infinite alternate; }
-      @keyframes internalShellBalloonFall { to { transform: translateY(calc(100vh + 150px)); } }
-      @keyframes internalShellBalloonSway { from { transform: translateX(-9px) rotate(-5deg); } to { transform: translateX(9px) rotate(5deg); } }
+      @keyframes internalShellBalloonFall { 62%, to { transform: translateY(calc(100vh + 70px)); } } /* falls, then waits out of sight */
+      @keyframes internalShellBalloonSway { from { transform: translateX(-6px) rotate(-7deg); } to { transform: translateX(6px) rotate(7deg); } }
       @keyframes internalShellConfettiFall { to { transform: translateY(calc(100vh + 48px)); } }
       @keyframes internalShellConfettiTurn { from { transform: translateX(-12px) rotate(-60deg) scaleY(1); } to { transform: translateX(12px) rotate(200deg) scaleY(0.35); } }
       @media print { .internal-shell-party, .internal-shell-glasses { display: none; } }
@@ -603,17 +604,17 @@
         e.firstChild.style.animationDuration = `${turn.toFixed(1)}s`;
         layer.appendChild(e);
       };
-      const pieces = fit(18, 40, window.innerWidth / 36), balloons = fit(4, 10, window.innerWidth / 160);
+      const pieces = fit(18, 40, window.innerWidth / 36), balloons = fit(2, 4, window.innerWidth / 400);
       for (let i = 0; i < pieces; i += 1) {
         const w = rand(5, 9), fall = rand(9, 18), round = i % 8 < 2;
         add(`con ${color(i)}`, `left:${rand(0, 100).toFixed(2)}%;width:${w.toFixed(1)}px;height:${(round ? w : w * 1.6).toFixed(1)}px;border-radius:${round ? "50%" : "1px"};opacity:${rand(0.6, 0.95).toFixed(2)};animation-duration:${fall.toFixed(1)}s;animation-delay:-${rand(0, fall).toFixed(1)}s`,
           "<b></b>", rand(1.6, 3.6));
       }
       for (let i = 0; i < balloons; i += 1) {
-        const fall = rand(16, 27);
+        const fall = rand(26, 44); // the whole turn: about 16 to 27 seconds falling, then 10 to 17 out of sight
         // Spread across the page, one to each share of the width, so they do not bunch up.
-        add(`bal ${color(i)}`, `left:${((i + rand(0.15, 0.75)) * 100 / balloons).toFixed(2)}%;width:${rand(28, 44).toFixed(1)}px;opacity:0.8;animation-duration:${fall.toFixed(1)}s;animation-delay:-${rand(0, fall).toFixed(1)}s`,
-          `<svg viewBox="0 0 40 92"><path d="M20 50q-6 12 0 21t-1 20" fill="none" stroke="#94a3b8" stroke-width="1.3"/><path d="M20 1C31 1 38 9.5 38 21c0 13-10 24-18 26C12 45 2 34 2 21 2 9.5 9 1 20 1z" class="skin"/><path d="M20 46l-4.5 6h9z" class="skin"/><path d="M10 20c0-6 3-10 7-11" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="0.6"/></svg>`, rand(2.6, 4.6));
+        add(`bal ${color(i)}`, `left:${((i + rand(0.15, 0.75)) * 100 / balloons).toFixed(2)}%;width:${rand(16, 24).toFixed(1)}px;opacity:0.8;animation-duration:${fall.toFixed(1)}s;animation-delay:-${rand(0, fall).toFixed(1)}s`,
+          `<svg viewBox="0 0 40 54"><path d="M20 1C31 1 38 9.5 38 21c0 13-10 24-18 26C12 45 2 34 2 21 2 9.5 9 1 20 1z" class="skin"/><path d="M20 46l-4.5 6h9z" class="skin"/><path d="M10 20c0-6 3-10 7-11" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity="0.6"/></svg>`, rand(2.6, 4.6));
       }
       document.body.appendChild(layer);
     }

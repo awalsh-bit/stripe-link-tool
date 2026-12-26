@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wilson AC & Appliance - NetSuite Link</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="internal-shell.css" />
+  <style>
+    /* NetSuite Link (Andrew 12/26): whether Agility can reach NetSuite, and the price levels it reads there.
+       Executives only. Agility only reads; nothing on this page changes NetSuite. It shows counts: no price and
+       no cost. See docs/netsuite/agility-link.md. */
+    :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--primary-tint) 0%, var(--bg) 100%); color: var(--text); font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 24px 18px 48px; }
+    button { font-family: inherit; }
+    .wrap { max-width: 1000px; margin: 0 auto; }
+    .surface { background: var(--surface, #fff); border-radius: 18px; padding: 22px; box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06); margin-bottom: 16px; }
+    h2 { margin: 0; font-size: 22px; }
+    .nl-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .nl-head .grow { flex: 1 1 auto; }
+    .nl-pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 800; white-space: nowrap; background: #eef2f7; color: #475569; }
+    .nl-pill::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+    .nl-pill.ok { background: #e7f6ec; color: #166534; }
+    .nl-pill.wait { background: #fef3c7; color: #92400e; }
+    .nl-pill.bad { background: #fee2e2; color: #b91c1c; }
+    .nl-facts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 0; font-size: 14px; }
+    .nl-facts span { color: var(--muted); } .nl-facts b { color: var(--text); font-variant-numeric: tabular-nums; }
+    .nl-msg { margin: 12px 0 0; font-size: 14.5px; line-height: 1.5; overflow-wrap: anywhere; }
+    .nl-msg small { display: block; margin-top: 3px; color: var(--muted); font-size: 12.5px; }
+    .nl-need { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+    .nl-need li { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; padding: 4px 9px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+    .nl-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+    button.go { appearance: none; border: none; background: var(--primary); color: #fff; padding: 10px 18px; min-height: 42px; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
+    button.go:hover { background: var(--primary-hover); } button.go:disabled, button.quiet:disabled { opacity: 0.6; cursor: default; }
+    button.quiet { border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; min-height: 40px; font-size: 13px; font-weight: 700; background: #fff; color: #374151; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .hint { color: var(--muted); font-size: 13px; }
+    .nl-tabs { display: flex; gap: 6px; margin: 14px 0 10px; }
+    .nl-tab { border: 1px solid var(--border); background: #fff; color: #374151; border-radius: 999px; padding: 7px 14px; min-height: 38px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .nl-tab.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+    table.nl { width: 100%; border-collapse: collapse; font-size: 14px; }
+    table.nl th { text-align: right; padding: 7px 8px; border-bottom: 2px solid var(--border); font-size: 11.5px; font-weight: 700; color: #475569; vertical-align: bottom; }
+    table.nl td { text-align: right; padding: 9px 8px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; vertical-align: top; }
+    table.nl th:first-child, table.nl td:first-child { text-align: left; padding-left: 0; }
+    table.nl th.n, table.nl td.n { width: 1%; white-space: nowrap; padding-left: 16px; }
+    table.nl td.name { font-weight: 700; overflow-wrap: break-word; }
+    table.nl.by-brand th:first-child { width: 30%; min-width: 96px; }
+    table.nl td.none { color: var(--muted); font-weight: 400; }
+    .nl-more { border: none; background: none; padding: 4px 0; margin: -4px 0; min-height: 30px; color: var(--primary); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+    .nl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .nl-chips span { border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; white-space: nowrap; }
+    .nl-chips span b { font-variant-numeric: tabular-nums; }
+    tr.nl-open td { text-align: left; padding: 2px 0 12px; }
+    table.nl td.lv { text-align: left; }
+    @media (max-width: 720px) {
+      body { padding: 14px 12px 40px; } .surface { padding: 16px; border-radius: 16px; }
+      h2 { font-size: 20px; }
+      table.nl th.n, table.nl td.n { padding-left: 10px; } table.nl td, table.nl th { padding-right: 4px; }
+    }
+    html[data-theme="dark"] .nl-pill { background: #1e293b; color: #cbd5e1; }
+    html[data-theme="dark"] .nl-pill.ok { background: #12301c; color: #86efac; }
+    html[data-theme="dark"] .nl-pill.wait { background: #3a2a0a; color: #fcd34d; }
+    html[data-theme="dark"] .nl-pill.bad { background: #3b1414; color: #fca5a5; }
+    html[data-theme="dark"] .nl-facts b, html[data-theme="dark"] .nl-msg { color: #e5e7eb; }
+    html[data-theme="dark"] .nl-facts span, html[data-theme="dark"] .nl-msg small, html[data-theme="dark"] table.nl th, html[data-theme="dark"] table.nl td.none { color: #a9b4c4; }
+    html[data-theme="dark"] .nl-need li, html[data-theme="dark"] .nl-chips span { border-color: #3a4a66; color: #e5e7eb; }
+    html[data-theme="dark"] .nl-tab { background: #1b2740; color: #e2e8f0; border-color: #3a4a66; }
+    html[data-theme="dark"] .nl-tab.on, html[data-theme="dark"] button.go { background: #86efac; color: #0b1a10; border-color: #86efac; }
+    html[data-theme="dark"] .nl-more { color: #86efac; }
+  </style>
+</head>
+<body data-shell-label="NetSuite Link" data-shell-icon="link">
+  <div class="wrap">
+    <div id="internal-shell-header"></div>
+
+    <div class="surface">
+      <div class="nl-head"><h2>NetSuite Link</h2><span class="nl-pill" id="nlPill" role="status">Checking…</span></div>
+      <div class="nl-facts" id="nlFacts"></div>
+      <div class="nl-msg" id="nlMsg" hidden></div>
+      <div class="nl-row"><button type="button" class="go" id="nlCheck" disabled>Check now</button><span class="hint" id="nlSay" role="status"></span></div>
+    </div>
+
+    <div class="surface" id="nlLevelsCard" hidden>
+      <div class="nl-head"><h2>Price levels</h2><span class="grow"></span><button type="button" class="quiet" id="nlRefresh">Refresh</button></div>
+      <div class="hint" id="nlLevelsSub" style="margin-top:4px;"></div>
+      <div class="nl-tabs" role="tablist"><button type="button" class="nl-tab on" data-view="level" aria-pressed="true">By level</button><button type="button" class="nl-tab" data-view="brand" aria-pressed="false">By brand</button></div>
+      <div id="nlLevels"></div>
+    </div>
+
+    <div id="internal-shell-footer"></div>
+  </div>
+
+  <script src="internal-shell.js"></script>
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+      const n = (v) => (Number(v) || 0).toLocaleString("en-US");
+      const clock = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
+      async function api(path) {
+        const res = await fetch(path, { credentials: "same-origin" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { const err = new Error(data.error || "Request failed."); err.detail = data.detail || ""; throw err; }
+        return data;
+      }
+      const state = { view: "level", levels: null, open: new Set() };
+
+      function drawStatus(s) {
+        const pill = $("nlPill"), facts = [], msg = $("nlMsg");
+        msg.hidden = true; msg.innerHTML = "";
+        if (s.account) facts.push(`<span>Account <b>${esc(s.account)}</b></span>`);
+        facts.push(`<span><b>Read only</b></span>`);
+        if (!s.configured) {
+          pill.className = "nl-pill wait"; pill.textContent = "Not set up";
+          msg.hidden = false;
+          msg.innerHTML = `Still needed in Render:<ul class="nl-need">${s.missing.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>`;
+        } else if (!s.lastCheck) {
+          pill.className = "nl-pill"; pill.textContent = "Not checked yet";
+        } else if (s.lastCheck.ok) {
+          pill.className = "nl-pill ok"; pill.textContent = "Connected";
+          facts.push(`<span><b>${n(s.lastCheck.items)}</b> items</span>`, `<span>Checked <b>${esc(clock(s.lastCheck.at))}</b></span>`);
+        } else {
+          pill.className = "nl-pill bad"; pill.textContent = "Not working";
+          facts.push(`<span>Checked <b>${esc(clock(s.lastCheck.at))}</b></span>`);
+          msg.hidden = false;
+          msg.innerHTML = `${esc(s.lastCheck.message)}${s.lastCheck.detail ? `<small>NetSuite said: ${esc(s.lastCheck.detail)}</small>` : ""}`;
+        }
+        $("nlFacts").innerHTML = facts.join("");
+        $("nlCheck").disabled = !s.configured;
+      }
+
+      async function loadStatus(check) {
+        $("nlCheck").disabled = true; $("nlSay").textContent = check ? "Checking…" : "";
+        try {
+          let s = await api(`/api/netsuite/status${check ? "?check=1" : ""}`);
+          // Opening the page looks again when the last look failed, is over ten minutes old, or never happened.
+          const stale = !s.lastCheck || !s.lastCheck.ok || Date.now() - new Date(s.lastCheck.at).getTime() > 10 * 60 * 1000;
+          if (!check && s.configured && stale) { $("nlSay").textContent = "Checking…"; s = await api("/api/netsuite/status?check=1"); }
+          drawStatus(s); $("nlSay").textContent = "";
+          if (s.configured && s.lastCheck?.ok) loadLevels(false); else $("nlLevelsCard").hidden = true;
+        } catch (err) {
+          $("nlPill").className = "nl-pill bad"; $("nlPill").textContent = "Not working";
+          $("nlMsg").hidden = false; $("nlMsg").textContent = err.message; $("nlSay").textContent = ""; $("nlCheck").disabled = false;
+        }
+      }
+
+      async function loadLevels(refresh) {
+        $("nlLevelsCard").hidden = false; $("nlRefresh").disabled = true;
+        if (!state.levels) $("nlLevels").innerHTML = `<div class="hint">Reading from NetSuite…</div>`;
+        $("nlLevelsSub").textContent = refresh ? "Reading from NetSuite…" : $("nlLevelsSub").textContent;
+        try { state.levels = await api(`/api/netsuite/price-levels${refresh ? "?refresh=1" : ""}`); drawLevels(); }
+        catch (err) { $("nlLevelsSub").textContent = ""; $("nlLevels").innerHTML = `<div class="nl-msg">${esc(err.message)}${err.detail ? `<small>NetSuite said: ${esc(err.detail)}</small>` : ""}</div>`; }
+        finally { $("nlRefresh").disabled = false; }
+      }
+
+      function drawLevels() {
+        const d = state.levels; if (!d) return;
+        $("nlLevelsSub").textContent = `${n(d.levels.length)} level${d.levels.length === 1 ? "" : "s"} · read ${clock(d.readAt)}${d.complete ? "" : " · levels with no prices are not listed"}`;
+        document.querySelectorAll(".nl-tab").forEach((t) => { const on = t.dataset.view === state.view; t.classList.toggle("on", on); t.setAttribute("aria-pressed", on); });
+        if (state.view === "level") {
+          $("nlLevels").innerHTML = `<table class="nl"><thead><tr><th>Level</th><th class="n">Priced</th><th class="n">Cost rows</th><th class="n">Brands</th></tr></thead><tbody>${d.levels.map((l) => {
+            const open = state.open.has(l.id), has = l.brands.length > 0;
+            return `<tr><td class="name${l.priced || l.costItems ? "" : " none"}">${esc(l.name || `Level ${l.id}`)}${l.inactive ? ` <span class="hint">inactive</span>` : ""}</td><td class="n${l.priced ? "" : " none"}">${l.priced ? n(l.priced) : "—"}</td><td class="n${l.costItems ? "" : " none"}">${l.costItems ? n(l.costItems) : "—"}</td><td class="n">${has ? `<button type="button" class="nl-more" data-level="${esc(l.id)}" aria-expanded="${open}">${n(l.brands.length)}</button>` : `<span class="none">—</span>`}</td></tr>`
+              + (open && has ? `<tr class="nl-open"><td colspan="4"><div class="nl-chips">${l.brands.map((b) => `<span>${esc(b.brand)} <b>${n(b.priced || b.costItems)}</b></span>`).join("")}</div></td></tr>` : "");
+          }).join("")}</tbody></table>`;
+        } else {
+          $("nlLevels").innerHTML = d.brands.length ? `<table class="nl by-brand"><thead><tr><th>Brand</th><th style="text-align:left;">Levels</th></tr></thead><tbody>${d.brands.map((b) => `<tr><td class="name">${esc(b.brand)}</td><td class="lv"><div class="nl-chips">${b.levels.map((c) => `<span>${esc(c.name || `Level ${c.id}`)} <b>${n(c.priced || c.costItems)}</b></span>`).join("")}</div></td></tr>`).join("")}</tbody></table>` : `<div class="hint">No brand has a price yet.</div>`;
+        }
+      }
+
+      $("nlCheck").addEventListener("click", () => loadStatus(true));
+      $("nlRefresh").addEventListener("click", () => loadLevels(true));
+      document.querySelectorAll(".nl-tab").forEach((t) => t.addEventListener("click", () => { state.view = t.dataset.view; drawLevels(); }));
+      $("nlLevels").addEventListener("click", (ev) => { const b = ev.target.closest(".nl-more"); if (!b) return; const id = b.dataset.level; state.open.has(id) ? state.open.delete(id) : state.open.add(id); drawLevels(); const again = [...document.querySelectorAll(".nl-more")].find((x) => x.dataset.level === id); if (again) again.focus({ preventScroll: true }); });
+      loadStatus(false);
+    })();
+  </script>
+</body>
+</html>

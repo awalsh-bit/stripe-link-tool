@@ -660,6 +660,8 @@ import { salesOrderRowsFromFeed, serviceOrderRowsFromFeed, compareOrderRows, quo
 import { listPartsQueue, setPartsEta, markPartsReceived } from "./lib/service-office-postgres.js";
 import { extractQuoteDataFromPdfBuffer } from "./lib/spec-scan.js";
 import { parseMaintenanceInvoices } from "./lib/maintenance-invoice-parser.js";
+import { netsuiteStatus, NetSuiteError } from "./lib/netsuite.js"; // the NetSuite link (12/26): read-only
+import { netsuitePriceLevels } from "./lib/netsuite-reads.js";
 import {
   saveSatisfactionResponse,
   listSatisfactionResponses,
@@ -1038,6 +1040,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/audit-log.html",
   "/sales-order-detail.html",
   "/returns-report.html",
+  "/netsuite-link.html", // NetSuite Link (12/26): executives only
   "/mileage.html",
   "/mileage-review.html",
   "/receipts.html",
@@ -1192,7 +1195,8 @@ const EXECUTIVE_ONLY_PAGE_PATHS = new Set([
   "/user-admin.html",
   "/send-notification.html",
   "/audit-log.html",
-  "/returns-report.html"
+  "/returns-report.html",
+  "/netsuite-link.html" // NetSuite Link (Andrew 12/26): whether Agility can reach NetSuite, and the price levels read there
 ]);
 
 // Canonical list of pages an executive can grant/deny per user. Derived from
@@ -1329,6 +1333,7 @@ const PAGE_LABELS = {
   "/audit-log.html": "User Activity Audit",
   "/sales-order-detail.html": "Sales Order Detail",
   "/returns-report.html": "Returns Report",
+  "/netsuite-link.html": "NetSuite Link",
   "/mileage.html": "Mileage",
   "/mileage-review.html": "Mileage Review",
   "/receipts.html": "Card Receipts",
@@ -22347,6 +22352,27 @@ app.get("/api/returns-report", requirePagePermission("/returns-report.html"), as
   } catch (err) {
     console.error("Returns report load failed:", err.message);
     return res.status(500).json({ error: "Unable to load the returns report." });
+  }
+});
+
+// INTERNAL: NetSuite Link (netsuite-link.html, Andrew 12/26: "We need an Agility to NetSuite link"). Executives
+// only. READ-ONLY: Agility asks NetSuite questions and changes nothing there (lib/netsuite.js). What comes back
+// is counts: no price, no cost and no customer. See docs/netsuite/agility-link.md.
+app.get("/api/netsuite/status", requireExecutiveApi, async (req, res) => {
+  try {
+    return res.json(await netsuiteStatus({ check: req.query.check === "1" }));
+  } catch (err) {
+    console.error("NetSuite status failed:", err.message);
+    return res.status(500).json({ error: "Unable to check the NetSuite link right now." });
+  }
+});
+app.get("/api/netsuite/price-levels", requireExecutiveApi, async (req, res) => {
+  try {
+    return res.json(await netsuitePriceLevels({ refresh: req.query.refresh === "1" }));
+  } catch (err) {
+    console.error("NetSuite price levels failed:", err.message);
+    if (err instanceof NetSuiteError) return res.status(502).json({ error: err.message, detail: err.detail });
+    return res.status(500).json({ error: "Unable to read the price levels right now." });
   }
 });
 

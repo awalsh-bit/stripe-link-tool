@@ -460,7 +460,8 @@
           { href: "user-admin.html", title: "User Admin" },
           { href: "send-notification.html", title: "Send a Notification" },
           { href: "audit-log.html", title: "User Activity Audit" },
-          { href: "returns-report.html", title: "Returns Report" }
+          { href: "returns-report.html", title: "Returns Report" },
+          { href: "netsuite-link.html", title: "NetSuite Link" }
         ]
       });
     }

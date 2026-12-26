@@ -4,7 +4,7 @@ For a Claude session picking up work in this folder. Written 2026-12-10 by the s
 
 ## 1. Who and what
 
-- **Agility** is Wilson AC & Appliance's own web app: the internal tools at agility.wilsonappliance.com (dashboards.wilsonappliance.com until 12/2026), the public Express shop at shop.wilsonappliance.com, and the public service forms. One Node/Express server (`server.js`, about 31,000 lines, ES modules), about 120 modules in `lib/`, about 140 static HTML pages in the repo root, Postgres on Render. It talks to Stripe, Podium, Resend, Samsara, Mapbox, Google Maps and Steel Cod, and takes a read-only feed from ePASS.
+- **Agility** is Wilson AC & Appliance's own web app: the internal tools at agility.wilsonappliance.com (dashboards.wilsonappliance.com until 12/2026), the public Express shop at shop.wilsonappliance.com, and the public service forms. One Node/Express server (`server.js`, about 31,000 lines, ES modules), about 120 modules in `lib/`, about 140 static HTML pages in the repo root, Postgres on Render. It talks to Stripe, Podium, Resend, Samsara, Mapbox, Google Maps and Steel Cod, takes a read-only feed from ePASS, and since 12/26 reads from NetSuite through a read-only link (`docs/netsuite/agility-link.md`).
 - **Andrew Walsh** owns the company and this project. He is not an engineer. He judges a change by the screen, he commits and pushes himself, and Render deploys on push.
 - **Cayden** leads Wilson Guardian (maintenance plans, temperature monitoring) and the site walk tool. His work arrives as a zip with a prompt written for "Andrew's Agility Claude". **Jack** shares the service request queue and Service Journey with Cayden. **Gavin** works on wilsonappliance.com, a separate site that calls Agility's shop (`docs/shop/website-integration.md`). **Will** made the install dispatch board that the Install Route Board follows.
 
@@ -84,7 +84,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 ## 5. Testing
 
 - **The server builds its own tables.** Started against an empty Postgres with `STORAGE_MODE=postgres`, it creates what it needs (checked 12/10: 82 tables at start, more as modules are first used). The files in `sql/` were never needed for local testing.
-- **Stand-in settings for a local start:** `DATABASE_URL` (the local database), `STORAGE_MODE=postgres`, `DATA_DIR` (a scratch folder), `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` (dummy test values), `STRIPE_API_BASE` (a small local stand-in for Stripe), `STOP_WAIT_MS=1500`, `PORT`. Leave every Resend and Podium setting unset so nothing can be sent.
+- **Stand-in settings for a local start:** `DATABASE_URL` (the local database), `STORAGE_MODE=postgres`, `DATA_DIR` (a scratch folder), `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` (dummy test values), `STRIPE_API_BASE` (a small local stand-in for Stripe), `STOP_WAIT_MS=1500`, `PORT`. Leave every Resend and Podium setting unset so nothing can be sent. Leave the NetSuite settings unset too (the NetSuite Link page then says Not set up), or point `NETSUITE_API_BASE` at a local stand-in; never test against NetSuite.
 - **Hosts matter.** Public shop routes answer only on the shop host: send `Host: shop.wilsonappliance.com`. Internal routes need a signed-in session. The lists are `SHOP_PUBLIC_PATHS`, `SERVICE_PUBLIC_PATHS` and `ALWAYS_PUBLIC_PATHS` in `server.js`.
 - **Test users** go straight into `app_users` and `user_page_permissions`: an executive, a salesperson, an office user, and one with no pages. Check that the user without the page is refused.
 - **Three layers per change:** requests against the real `server.js`; a real browser (Playwright) on desktop and phone; the old-against-new comparison from section 3.
@@ -105,6 +105,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 | Sales tools | `quote-follow-up.html`, `brand-sales.html`, `customer-master.html`, `inventory-lookup.html`, `trade-partners.html`, `commissions.html` | matching `lib/` names | `docs/sales/` |
 | Purchasing | `written-models.html` (Ordering Report), `po-eta-import.html`, `catalog-check.html` | `lib/written-models.js` | `docs/purchasing/` |
 | Company and HR | `employee-profiles.html`, `org-chart.html`, `time-off.html`, `work-schedules.html`, `ticket-audit.html`, `important-dates.html` | matching `lib/` names | `docs/company/` |
+| NetSuite link (read-only) | `netsuite-link.html` | `lib/netsuite.js`, `lib/netsuite-reads.js` | `docs/netsuite/agility-link.md` |
 | ePASS feed | `epass-uploads.html` | `scripts/epass-*.ps1`, `lib/epass-*.js` | `docs/epass-odbc.md`, `docs/epass-history-import.md` |
 | Texting | `message-automations.html` | `lib/podium*.js` | `docs/service/request-received-text.md` |
 | Site walk (Cayden's) | `site-walk*.html`, `site-walk-assets/` | `lib/site-walk-*.js` | `docs/site-walk/START_HERE.md` |

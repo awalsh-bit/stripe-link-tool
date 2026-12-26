@@ -106,6 +106,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 | Purchasing | `written-models.html` (Ordering Report), `po-eta-import.html`, `catalog-check.html` | `lib/written-models.js` | `docs/purchasing/` |
 | Company and HR | `employee-profiles.html`, `org-chart.html`, `time-off.html`, `work-schedules.html`, `ticket-audit.html`, `important-dates.html` | matching `lib/` names | `docs/company/` |
 | NetSuite link (read-only) and Brand Pricing Strategy (rules only, executives) | `netsuite-link.html`, `brand-pricing.html` | `lib/netsuite.js`, `lib/netsuite-reads.js`, `lib/brand-pricing.js` | `docs/netsuite/agility-link.md`, `docs/netsuite/brand-pricing-strategy.md` |
+| Price stamp on NetSuite order lines: a script that runs inside NetSuite, not in Agility, installed there by Andrew | none | `scripts/netsuite/waca_ue_price_stamp.js` | `docs/netsuite/price-stamp.md` |
 | ePASS feed | `epass-uploads.html` | `scripts/epass-*.ps1`, `lib/epass-*.js` | `docs/epass-odbc.md`, `docs/epass-history-import.md` |
 | Texting | `message-automations.html` | `lib/podium*.js` | `docs/service/request-received-text.md` |
 | Site walk (Cayden's) | `site-walk*.html`, `site-walk-assets/` | `lib/site-walk-*.js` | `docs/site-walk/START_HERE.md` |

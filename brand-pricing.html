@@ -50,6 +50,9 @@
     .bp-chip.todo { border-style: dashed; color: var(--muted); }
     .bp-chip.todo b { font-weight: 500; }
     .bp-chip.off { color: var(--muted); }
+    .bp-chip.feed { color: #4b5563; background: var(--primary-wash, #f4f6f8); border-color: transparent; }  /* RetailDeck fills it: nothing to set */
+    .bp-chip.feed b { font-weight: 500; }
+    .bp-feed { color: var(--muted); font-size: 13.5px; padding: 2px 0 6px; }
 
     /* The drawer: one brand's rules. Down the side on a desktop, up from the bottom on a phone. */
     dialog.bp-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(500px, 100vw); max-width: 100vw; height: 100%; max-height: 100%; border: none; border-left: 1px solid var(--border); border-radius: 18px 0 0 18px; padding: 0; background: var(--surface, #fff); color: var(--text); box-shadow: -14px 0 34px rgba(15, 23, 42, 0.18); }
@@ -106,7 +109,8 @@
     html[data-theme="dark"] .bp-tag { background: #3a2a0a; color: #fcd34d; }
     html[data-theme="dark"] .bp-ok { color: #86efac; }
     html[data-theme="dark"] .bp-chip { border-color: #3a4a66; color: #e5e7eb; }
-    html[data-theme="dark"] .bp-chip.todo, html[data-theme="dark"] .bp-chip.off, html[data-theme="dark"] table.bp .none, html[data-theme="dark"] .bp-lv-head small, html[data-theme="dark"] .bp-eg, html[data-theme="dark"] .bp-lab { color: #a9b4c4; }
+    html[data-theme="dark"] .bp-chip.feed { background: #1b2740; }
+    html[data-theme="dark"] .bp-chip.todo, html[data-theme="dark"] .bp-chip.off, html[data-theme="dark"] .bp-chip.feed, html[data-theme="dark"] .bp-feed, html[data-theme="dark"] table.bp .none, html[data-theme="dark"] .bp-lv-head small, html[data-theme="dark"] .bp-eg, html[data-theme="dark"] .bp-lab { color: #a9b4c4; }
     html[data-theme="dark"] button.go { background: #86efac; color: #0b1a10; }
     html[data-theme="dark"] .bp-set legend { color: #86efac; }
     html[data-theme="dark"] .bp-dbody h4 { color: #86efac !important; } /* the shell's dark scheme sets every h4 with !important */
@@ -160,12 +164,17 @@
       }
 
       // How a level is priced. The same words the drawer offers and the row shows.
-      const KINDS = [["", "Not set"], ["sheet", "Price sheet"], ["same", "Same as"], ["off", "Percent off"], ["over", "Percent over"], ["plus", "Cost plus"], ["margin", "Margin"], ["none", "Not used"]];
+      const KINDS = [["", "Not set"], ["sheet", "Sheet price"], ["same", "Same as"], ["off", "Percent off"], ["over", "Percent over"], ["plus", "Cost plus"], ["margin", "Margin"], ["none", "Not used"]];
       const PCT = { off: 99.99, over: 500, plus: 500, margin: 99.99 }, FOLLOWS = { same: 1, off: 1, over: 1 };
       const pct = (p) => String(Math.round(Number(p) * 100) / 100);
+      // A price taken from the manufacturer's sheet says which of the sheet's prices it is.
+      const SHEET = [["msrp", "MSRP"], ["umrp", "UMRP"], ["map", "MAP"], ["program", "Program price"]];
+      const sheetGuess = (name) => (/msrp/i.test(name) ? "msrp" : /umrp/i.test(name) ? "umrp" : /\bmap\b/i.test(name) ? "map" : /builder|trade|program|\bptp\b|pro plus|platinum/i.test(name) ? "program" : "");
+      const sheetText = (l) => { const which = (SHEET.find(([v]) => v === l.sheet) || [])[1]; return !which ? "sheet price" : l.sheet !== "program" && sheetGuess(l.name) === l.sheet ? "from the sheet" : `sheet ${l.sheet === "program" ? "program price" : which}`; };
       function ruleText(l, names) {
+        if (l.feed) return l.feed;
         const base = names.get(l.base) || "…";
-        const says = { sheet: "price sheet", same: `same as ${base}`, off: `${pct(l.pct)}% off ${base}`, over: `${pct(l.pct)}% over ${base}`, plus: `cost plus ${pct(l.pct)}%`, margin: `${pct(l.pct)}% margin`, none: "not used" }[l.kind] || "not set";
+        const says = { sheet: sheetText(l), same: `same as ${base}`, off: `${pct(l.pct)}% off ${base}`, over: `${pct(l.pct)}% over ${base}`, plus: `cost plus ${pct(l.pct)}%`, margin: `${pct(l.pct)}% margin`, none: "not used" }[l.kind] || "not set";
         return says + (l.ownCost ? " · own cost" : "");
       }
       const costText = (c) => [c.from === "sheet" ? "Price sheet" : c.from === "lowest" ? "Lower of sheet and quote" : "", c.lessSpa ? "less SPA" : ""].filter(Boolean).join(", ").replace(/^less/, "Less");
@@ -191,7 +200,7 @@
         if (!groups.length) { $("bpList").innerHTML = `<div class="hint" style="margin-top:10px;">${c.brands ? "No brand matches." : ns.ok ? "No brand has a price level in NetSuite yet." : "No brand is set yet."}</div>`; return; }
         const row = (b) => {
           const names = new Map(b.levels.map((l) => [l.id, l.name]));
-          const chips = b.levels.map((l) => `<span class="bp-chip${l.kind === "none" ? " off" : l.kind ? "" : " todo"}">${esc(l.name)} <b>${esc(ruleText(l, names))}</b></span>`).join("");
+          const chips = b.levels.map((l) => `<span class="bp-chip${l.feed ? " feed" : l.kind === "none" ? " off" : l.kind ? "" : " todo"}">${esc(l.name)} <b>${esc(ruleText(l, names))}</b></span>`).join("");
           const cost = costText(b.cost);
           return `<tr data-key="${esc(b.key)}"><td class="name">${esc(b.brand)}${b.toSet === 0 ? ` <span class="bp-ok" role="img" aria-label="Finished" title="Finished">✓</span>` : ""}${b.gone ? ` <span class="bp-tag">Not in NetSuite</span>` : ""}</td>`
             + `<td class="cost"><span class="bp-lab">Cost</span>${cost ? esc(cost) : `<span class="none">Not set</span>`}</td>`
@@ -214,7 +223,7 @@
       // ---- the drawer: one brand's rules, saved together ----
       const rule = () => ({
         cost: { from: draft.cost.from, lessSpa: draft.cost.lessSpa },
-        levels: draft.levels.map((l) => ({ id: l.id, kind: l.kind, pct: PCT[l.kind] ? Number(l.pct) || 0 : undefined, base: FOLLOWS[l.kind] ? l.base : undefined, ownCost: l.ownCost })),
+        levels: draft.levels.map((l) => (l.feed ? { id: l.id, kind: "" } : { id: l.id, kind: l.kind, sheet: l.kind === "sheet" ? l.sheet || "" : undefined, pct: PCT[l.kind] ? Number(l.pct) || 0 : undefined, base: FOLLOWS[l.kind] ? l.base : undefined, ownCost: l.ownCost })),
         note: draft.note.trim()
       });
       const changed = () => !!draft && JSON.stringify(rule()) !== first;
@@ -227,9 +236,11 @@
         const levels = draft.levels.map((l, i) => {
           const others = draft.levels.filter((o) => o.id !== l.id && o.kind !== "none");
           const counts = [l.priced ? `${n(l.priced)} priced` : "", l.costItems ? `${n(l.costItems)} with cost` : ""].filter(Boolean).join(" · ") || "no prices yet";
+          if (l.feed) return `<div class="bp-lv" data-i="${i}"><div class="bp-lv-head"><b>${esc(l.name)}</b><small>${counts}</small></div><div class="bp-feed">From ${esc(l.feed)}</div></div>`;
           return `<div class="bp-lv" data-i="${i}">`
             + `<div class="bp-lv-head"><b>${esc(l.name)}</b><small>${counts}</small></div>`
             + `<div class="bp-lv-rule"><select data-f="kind" aria-label="${esc(l.name)}: how it is priced">${KINDS.map(([v, t]) => opt(v, t, v === l.kind)).join("")}</select>`
+            + (l.kind === "sheet" ? `<select data-f="sheet" aria-label="${esc(l.name)}: which price on the sheet">${opt("", "Pick a price", !l.sheet)}${SHEET.map(([v, t]) => opt(v, t, v === l.sheet)).join("")}</select>` : "")
             + (PCT[l.kind] ? `<span class="bp-pct"><input type="number" data-f="pct" inputmode="decimal" min="0" max="${PCT[l.kind]}" step="0.01" value="${esc(l.pct ?? "")}" aria-label="${esc(l.name)}: percent" /><span>%</span></span>` : "")
             + (FOLLOWS[l.kind] ? `<select data-f="base" aria-label="${esc(l.name)}: the level it follows">${opt("", "Pick a level", !l.base)}${others.map((o) => opt(o.id, o.name, o.id === l.base)).join("")}</select>` : "")
             + `</div>`
@@ -254,7 +265,7 @@
       function openDrawer(key) {
         const g = data.suppliers.find((x) => x.brands.some((b) => b.key === key)); if (!g) return;
         const b = g.brands.find((x) => x.key === key);
-        draft = { key, brand: b.brand, supplier: data.grouped ? g.name || (g.code ? `Supplier ${g.code}` : "No supplier") : "", cost: { ...b.cost }, note: b.note || "", levels: b.levels.map((l) => ({ ...l })) };
+        draft = { key, brand: b.brand, supplier: data.grouped ? g.name || (g.code ? `Supplier ${g.code}` : "No supplier") : "", cost: { ...b.cost }, note: b.note || "", levels: b.levels.map((l) => ({ ...l, sheet: l.kind === "sheet" ? l.sheet || sheetGuess(l.name) : "" })) };
         first = JSON.stringify(rule()); say(""); drawDrawer();
         $("bpDrawer").showModal(); $("bpBody").scrollTop = 0;
       }
@@ -267,8 +278,8 @@
         for (const sl of src.levels) {
           if (!sl.kind && !sl.ownCost && !followed.has(sl.id)) continue;
           let t = draft.levels.find((l) => l.id === sl.id);
-          if (!t) { t = { id: sl.id, name: sl.name, priced: 0, costItems: 0 }; draft.levels.push(t); }
-          Object.assign(t, { kind: sl.kind, pct: sl.pct, base: sl.base, ownCost: sl.ownCost });
+          if (!t) { t = { id: sl.id, name: sl.name, priced: 0, costItems: 0, feed: sl.feed || "" }; draft.levels.push(t); }
+          Object.assign(t, { kind: sl.kind, sheet: sl.kind === "sheet" ? sl.sheet || sheetGuess(sl.name) : "", pct: sl.pct, base: sl.base, ownCost: sl.ownCost });
         }
         draft.levels.sort(byId);
         drawDrawer(); say(`Copied from ${src.brand}.`);
@@ -279,17 +290,19 @@
         const t = e.target, box = t.closest(".bp-lv"), l = box ? draft.levels[Number(box.dataset.i)] : null;
         if (l && t.dataset.f === "kind") {
           l.kind = t.value;
+          l.sheet = l.kind === "sheet" ? l.sheet || sheetGuess(l.name) : "";   // an MSRP, UMRP or MAP level starts on its own price
           if (!FOLLOWS[l.kind]) l.base = "";
           if (!PCT[l.kind]) l.pct = null;
           if (l.kind === "none") draft.levels.forEach((o) => { if (o.base === l.id) o.base = ""; }); // nothing can follow a level that is not used
           drawDrawer(); focusKind(l.id);
         } else if (l && t.dataset.f === "base") l.base = t.value;
+        else if (l && t.dataset.f === "sheet") l.sheet = t.value;
         else if (l && t.dataset.f === "ownCost") l.ownCost = t.checked;
         else if (t.name === "bpCost") draft.cost.from = t.value;
         else if (t.id === "bpSpa") draft.cost.lessSpa = t.checked;
         else if (t.id === "bpAdd" && t.value) {
           const x = data.levels.find((v) => v.id === t.value);
-          if (x) { draft.levels.push({ id: x.id, name: x.name, priced: 0, costItems: 0, kind: "", pct: null, base: "", ownCost: false }); draft.levels.sort(byId); drawDrawer(); focusKind(x.id); }
+          if (x) { draft.levels.push({ id: x.id, name: x.name, feed: x.feed || "", priced: 0, costItems: 0, kind: "", sheet: "", pct: null, base: "", ownCost: false }); draft.levels.sort(byId); drawDrawer(); focusKind(x.id); }
         } else if (t.id === "bpCopy" && t.value) copyFrom(t.value);
         if (t.id !== "bpCopy") say("");
       });

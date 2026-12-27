@@ -660,9 +660,11 @@ import { salesOrderRowsFromFeed, serviceOrderRowsFromFeed, compareOrderRows, quo
 import { listPartsQueue, setPartsEta, markPartsReceived } from "./lib/service-office-postgres.js";
 import { extractQuoteDataFromPdfBuffer } from "./lib/spec-scan.js";
 import { parseMaintenanceInvoices } from "./lib/maintenance-invoice-parser.js";
-import { netsuiteStatus, NetSuiteError } from "./lib/netsuite.js"; // the NetSuite link (12/26): read-only
-import { netsuitePriceLevels, netsuitePriceLevelsKept } from "./lib/netsuite-reads.js";
-import { listBrandPricing, saveBrandPricing, brandPricingView } from "./lib/brand-pricing.js"; // Brand Pricing Strategy (12/26): rules only
+import { netsuiteStatus, NetSuiteError } from "./lib/netsuite.js"; // the NetSuite link (12/26). Since 12/27 it can also change an item's prices and cost rows: only the send added below uses that
+import { netsuitePriceLevels, netsuitePriceLevelsKept, netsuiteBrandPrices } from "./lib/netsuite-reads.js";
+import { listBrandPricing, saveBrandPricing, brandPricingView, brandPricingRule, looseBrandRule, netsuiteBrandName } from "./lib/brand-pricing.js"; // Brand Pricing Strategy (12/26): the rules
+import { listBrandFiles, brandFile, saveBrandFile, removeBrandFile, workPrices, needsMarketPrices } from "./lib/brand-pricing-file.js"; // and each brand's price file (12/27): dealer cost, executives only
+import { addBrandSendRoutes } from "./lib/brand-pricing-send-routes.js"; // and its prices and costs sent to NetSuite (12/27), from an executive's click
 import {
   saveSatisfactionResponse,
   listSatisfactionResponses,
@@ -1199,7 +1201,7 @@ const EXECUTIVE_ONLY_PAGE_PATHS = new Set([
   "/audit-log.html",
   "/returns-report.html",
   "/netsuite-link.html", // NetSuite Link (Andrew 12/26): whether Agility can reach NetSuite, and the price levels read there
-  "/brand-pricing.html" // Brand Pricing Strategy (Andrew 12/26): how each brand's price levels are priced. A rule can hold a percent over cost.
+  "/brand-pricing.html" // Brand Pricing Strategy (Andrew 12/26): how each brand's price levels are priced, from its price file, and sent to NetSuite. A price file carries dealer cost.
 ]);
 
 // Canonical list of pages an executive can grant/deny per user. Derived from
@@ -22360,7 +22362,7 @@ app.get("/api/returns-report", requirePagePermission("/returns-report.html"), as
 });
 
 // INTERNAL: NetSuite Link (netsuite-link.html, Andrew 12/26: "We need an Agility to NetSuite link"). Executives
-// only. READ-ONLY: Agility asks NetSuite questions and changes nothing there (lib/netsuite.js). What comes back
+// only. These two routes only ask NetSuite questions and change nothing there. What comes back
 // is counts: no price, no cost and no customer. See docs/netsuite/agility-link.md.
 app.get("/api/netsuite/status", requireExecutiveApi, async (req, res) => {
   try {
@@ -22382,9 +22384,13 @@ app.get("/api/netsuite/price-levels", requireExecutiveApi, async (req, res) => {
 
 // INTERNAL: Brand Pricing Strategy (brand-pricing.html, Andrew 12/26: "I think we need a brand pricing strategy
 // page", "I want to pull the price levels from NetSuite that we've created by brand and then set either Builder
-// UMRP, or cost plus, or discount from MAP, etc."). Executives only: a rule can hold a percent over cost. RULES
-// ONLY: nothing here changes a price in NetSuite, in ePASS or on the shop. The brands, suppliers and levels are
-// the NetSuite link's read (lib/netsuite-reads.js); the rules are Agility's own (lib/brand-pricing.js).
+// UMRP, or cost plus, or discount from MAP, etc."; 12/27: "add the import for each brand with all of the pricing
+// columns and then I can choose which columns to use for price and or cost, markup or discount for each price
+// level"; "Yes build the step that sends it to NetSuite"). EXECUTIVES ONLY, every route: a brand's price file carries
+// dealer cost. Nothing here changes a price in ePASS or on the shop. ONE THING HERE CHANGES NETSUITE: the send, at the
+// foot of this block, which an executive starts and keeps going from the page (lib/brand-pricing-send.js). The
+// brands, suppliers, levels and today's prices are the NetSuite link's reads (lib/netsuite-reads.js); the rules are
+// lib/brand-pricing.js, the files and the prices they make lib/brand-pricing-file.js.
 // See docs/netsuite/brand-pricing-strategy.md.
 const brandPricingNetsuite = async ({ refresh = false, keptWillDo = false } = {}) => {
   const kept = keptWillDo && !refresh ? netsuitePriceLevelsKept() : null; // a save does not wait on NetSuite
@@ -22395,28 +22401,66 @@ const brandPricingNetsuite = async ({ refresh = false, keptWillDo = false } = {}
     return { data: null, problem: { message: err.message, detail: err.detail || "" } }; // the page still lists what is kept
   }
 };
+const brandPricingOut = async (ns) => brandPricingView({ netsuite: ns.data, rows: await listBrandPricing(), files: await listBrandFiles(), problem: ns.problem });
+// A problem said in plain words goes to the page. Anything else is logged by its message only, never with a file's contents.
+const brandPricingFailed = (res, err, fallback) => {
+  if (err?.plain) return res.status(400).json({ error: err.message });
+  console.error("Brand pricing failed:", err.message);
+  return res.status(500).json({ error: fallback });
+};
 app.get("/api/brand-pricing", requireExecutiveApi, async (req, res) => {
-  try {
-    const ns = await brandPricingNetsuite({ refresh: req.query.refresh === "1" });
-    return res.json(brandPricingView({ netsuite: ns.data, rows: await listBrandPricing(), problem: ns.problem }));
-  } catch (err) {
-    console.error("Brand pricing load failed:", err.message);
-    return res.status(500).json({ error: "Unable to load the brand pricing rules." });
-  }
+  try { return res.json(await brandPricingOut(await brandPricingNetsuite({ refresh: req.query.refresh === "1" }))); }
+  catch (err) { return brandPricingFailed(res, err, "Unable to load the brand pricing rules."); }
 });
-// { brand, rule: { cost: { from, lessSpa }, levels: [{ id, kind, pct, base, ownCost }], note } }: one brand's rules, whole.
+// { brand, rule: { cost: { pick, or, low, less }, levels: [{ id, use, pick, or, round, floor, cost }], note } }: one brand's rules, whole.
 app.post("/api/brand-pricing", requireExecutiveApi, async (req, res) => {
   try {
     const ns = await brandPricingNetsuite({ keptWillDo: true });
-    const out = await saveBrandPricing({ brand: req.body?.brand, rule: req.body?.rule, by: req.authUser?.email || "", netsuite: ns.data });
+    const file = await brandFile(req.body?.brand);
+    const out = await saveBrandPricing({ brand: req.body?.brand, rule: req.body?.rule, by: req.authUser?.email || "", netsuite: ns.data, heads: file?.heads || null });
     if (out.changed) recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: out.removed ? "brand_pricing_cleared" : "brand_pricing_set", targetUserId: null, detail: { brand: out.brand, was: out.was, now: out.now } }).catch(() => {});
-    return res.json({ ok: true, brand: out.brand, changed: out.changed, ...brandPricingView({ netsuite: ns.data, rows: await listBrandPricing(), problem: ns.problem }) });
-  } catch (err) {
-    if (err?.plain) return res.status(400).json({ error: err.message });
-    console.error("Brand pricing save failed:", err.message);
-    return res.status(500).json({ error: "Unable to save that brand." });
-  }
+    return res.json({ ok: true, brand: out.brand, changed: out.changed, ...(await brandPricingOut(ns)) });
+  } catch (err) { return brandPricingFailed(res, err, "Unable to save that brand."); }
 });
+// A brand's price file, in place of the one it had. The audit entry names the file and counts its items: no amounts.
+const brandFileUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1 } });
+const brandFileOne = (req, res, next) => brandFileUpload.single("file")(req, res, (err) => (err || !req.file ? res.status(400).json({ error: "Choose an Excel file, 12 MB at most." }) : next()));
+app.post("/api/brand-pricing/file", requireExecutiveApi, brandFileOne, async (req, res) => {
+  try {
+    const ns = await brandPricingNetsuite({ keptWillDo: true });
+    const brand = netsuiteBrandName(ns.data, req.body?.brand) || (await brandPricingRule(req.body?.brand))?.brand || (await brandFile(req.body?.brand))?.brand || "";
+    if (!brand) return res.status(400).json({ error: ns.data ? "That brand is not one NetSuite has." : "NetSuite is not answering, so a new brand cannot be added right now." });
+    const out = await saveBrandFile({ brand, fileName: Buffer.from(String(req.file.originalname || ""), "latin1").toString("utf8"), buffer: req.file.buffer, by: req.authUser?.email || "" });
+    recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "brand_price_file_added", targetUserId: null, detail: { brand, file: out.name, items: out.items, columns: out.heads, replaced: out.replaced } }).catch(() => {});
+    return res.json({ ok: true, brand, items: out.items, columns: out.heads.length, noId: out.noId, ...(await brandPricingOut(ns)) });
+  } catch (err) { return brandPricingFailed(res, err, "Unable to add that file."); }
+});
+app.post("/api/brand-pricing/file/remove", requireExecutiveApi, async (req, res) => {
+  try {
+    const out = await removeBrandFile(req.body?.brand);
+    if (out) recordAudit({ ip: req.ip, actorUserId: req.authUser?.id || null, action: "brand_price_file_removed", targetUserId: null, detail: { brand: out.brand, file: out.name, items: out.items } }).catch(() => {});
+    return res.json({ ok: true, removed: !!out, ...(await brandPricingOut(await brandPricingNetsuite({ keptWillDo: true }))) });
+  } catch (err) { return brandPricingFailed(res, err, "Unable to remove that file."); }
+});
+// The prices a brand's rules make from its file. rule: the drawer as it stands, saved or not; left out, the saved
+// rules. rows: true brings every item, beside its price in NetSuite today; without it, counts and one example each.
+app.post("/api/brand-pricing/prices", requireExecutiveApi, async (req, res) => {
+  try {
+    const rows = req.body?.rows === true, file = await brandFile(req.body?.brand, { rows: true });
+    if (!file) return res.status(400).json({ error: "That brand has no price file yet." });
+    const ns = await brandPricingNetsuite({ keptWillDo: true }), prev = await brandPricingRule(file.brand);
+    const rule = looseBrandRule(req.body?.rule || prev || {}, { netsuite: ns.data, prev, heads: file.heads });
+    let now = null, problem = "";
+    if (rows || needsMarketPrices(rule)) {
+      try { now = (await netsuiteBrandPrices(netsuiteBrandName(ns.data, file.brand) || file.brand, { refresh: req.body?.refresh === true })).prices; }
+      catch (err) { if (!(err instanceof NetSuiteError)) throw err; problem = err.message; }
+    }
+    return res.json({ brand: file.brand, file: { name: file.name, starts: file.starts, ends: file.ends }, compared: !!now, problem, ...workPrices({ rule, file, now, rows }) });
+  } catch (err) { return brandPricingFailed(res, err, "Unable to work out the prices."); }
+});
+// Sending a brand's prices and their costs to NetSuite (Andrew 12/27: "Yes build the step that sends it to NetSuite").
+// The routes are lib/brand-pricing-send-routes.js: review, start, step, stop, check and the record. Executives only.
+addBrandSendRoutes(app, { requireExecutiveApi, recordAudit });
 
 app.get("/api/sales-order-detail/sources", requirePagePermission("/sales-order-detail.html"), async (req, res) => {
   try {

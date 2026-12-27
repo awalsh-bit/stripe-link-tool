@@ -105,7 +105,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 | Sales tools | `quote-follow-up.html`, `brand-sales.html`, `customer-master.html`, `inventory-lookup.html`, `trade-partners.html`, `commissions.html` | matching `lib/` names | `docs/sales/` |
 | Purchasing | `written-models.html` (Ordering Report), `po-eta-import.html`, `catalog-check.html` | `lib/written-models.js` | `docs/purchasing/` |
 | Company and HR | `employee-profiles.html`, `org-chart.html`, `time-off.html`, `work-schedules.html`, `ticket-audit.html`, `important-dates.html` | matching `lib/` names | `docs/company/` |
-| NetSuite link (read-only) and Brand Pricing Strategy (rules only, executives) | `netsuite-link.html`, `brand-pricing.html` | `lib/netsuite.js`, `lib/netsuite-reads.js`, `lib/brand-pricing.js` | `docs/netsuite/agility-link.md`, `docs/netsuite/brand-pricing-strategy.md` |
+| NetSuite link, and Brand Pricing Strategy (executives): each brand's price file, its rules, and its prices and cost rows sent to NetSuite | `netsuite-link.html`, `brand-pricing.html` | `lib/netsuite.js`, `lib/netsuite-reads.js`, `lib/brand-pricing.js`, `lib/brand-pricing-file.js`, `lib/brand-pricing-send.js`, `lib/brand-pricing-send-routes.js` | `docs/netsuite/agility-link.md`, `docs/netsuite/brand-pricing-strategy.md` |
 | Price stamp on NetSuite order lines: a script that runs inside NetSuite, not in Agility, installed there by Andrew | none | `scripts/netsuite/waca_ue_price_stamp.js` | `docs/netsuite/price-stamp.md` |
 | ePASS feed | `epass-uploads.html` | `scripts/epass-*.ps1`, `lib/epass-*.js` | `docs/epass-odbc.md`, `docs/epass-history-import.md` |
 | Texting | `message-automations.html` | `lib/podium*.js` | `docs/service/request-received-text.md` |
@@ -125,6 +125,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 - **The shop's clearance list** carries open-box units, sealed units with their own Unique Sell Price (closeouts) and sealed units over a year old. Floor models never reach it. A model with one unit left is not listed unless it is set to show.
 - **`ns-data/` is large and mostly archive.** 792 of its 964 files are old ePASS price files by brand and year. Go through `ns-data/INDEX.md`, not the folder. Nothing in Agility reads from it: what Agility needs is copied into `data/` or `items/`.
 - **`maintenance/assets/plan-config.js` has forked** from Cayden's copy. Neither replaces the other (see the Guardian plan).
+- **The NetSuite link can change NetSuite** (since 12/27): an item's prices and its Purchase Rate Mapping rows, from *Send to NetSuite* on Brand Pricing Strategy and nowhere else (`docs/netsuite/agility-link.md`). A test never points at NetSuite: leave the NetSuite settings unset, or set `NETSUITE_API_BASE` to a local stand-in. A brand's price file and the record of a send hold dealer cost: executives only, never in the repo or the chat.
 
 ## 8. Open work on 2026-12-10
 

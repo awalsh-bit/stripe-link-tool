@@ -1,27 +1,28 @@
-# The NetSuite link: Agility reads from NetSuite
+# The NetSuite link: Agility reads from NetSuite, and sends it prices
 
 *Andrew, 12/26/2026: "We need an Agility to NetSuite link. Maybe we do that now?" It came out of the 2027 price sheet work: he wants a Brand Pricing Strategy page that pulls "the price levels from NetSuite that we've created by brand".*
 
 ## What it does
 
 - **Agility can ask NetSuite questions.** It signs in by itself, asks a SuiteQL `SELECT`, and gets rows back.
-- **It is read-only.** Agility cannot create, change or delete anything in NetSuite. Three things hold that:
-  1. `lib/netsuite.js` has two calls and no others: the sign-in, and the question.
+- **Since 12/27/2026 it can change two things in NetSuite, and nothing else** (*Andrew, 12/27: "Yes build the step that sends it to NetSuite"*): an item's prices, and a Purchase Rate Mapping row, the cost that goes with a price. Until then it was read-only. What holds it to those two:
+  1. `lib/netsuite.js` has four calls and no others: the sign-in, the question, `netsuiteSetItemPrices()` and `netsuiteSetCostRow()`. Each of the last two goes to one fixed place and refuses anything that is not exactly its own kind of change before a word is sent: another kind of record, anything that is not a number where a number belongs, a price or cost of zero, a blank. There is no call that deletes.
   2. `suiteql()` refuses anything that is not a single `SELECT`, before it is sent.
-  3. The NetSuite role it signs in with ("Agility Link") is View-only.
+  3. Only Brand Pricing Strategy's send calls them, from an executive's click, after every change has been shown ([brand-pricing-strategy.md](brand-pricing-strategy.md), *Sending to NetSuite*). Nothing runs on a timer.
+  4. The NetSuite role it signs in with ("Agility Link") has View on everything but Items and Custom Record Entries.
 - **The NetSuite Link page** (`netsuite-link.html`, executives only, in the Admin menu) shows whether the link works and the price levels it reads:
   - Connected, Not set up (with the names of the settings still needed) or Not working (with NetSuite's own reason).
   - **Check now** asks one small question (how many items). Opening the page checks by itself when the last check failed or is over ten minutes old.
-  - **Price levels**, by level and by brand: how many items carry a price at each level, and how many have a cost row in Purchase Rate Mapping. Counts only. No price, no cost and no customer is read or shown.
+  - **Price levels**, by level and by brand: how many items carry a price at each level, and how many have a cost row in Purchase Rate Mapping. Counts only. No price, no cost and no customer is read or shown on this page.
   - **By brand is grouped by assigned supplier** (*Andrew, 12/26/2026: "can you group the brand view by assigned supplier please? looks a mess right meow"*). A brand's supplier is the Primary Supplier on its items (`custitem8`); if a brand's items name more than one, it goes under the one most of them carry. Suppliers are A to Z by name with their number beside it, brands A to Z under each, and brands whose items have no supplier come last under "No supplier". If the role cannot read supplier records the groups are headed "Supplier 0013"; if it can read neither, the brands are listed without groups, largest first, as before.
   - Answers are kept for ten minutes. **Refresh** reads again.
-- Writing to NetSuite is a separate decision for later. It would need its own role, its own code and Andrew's say-so.
+- Anything else written to NetSuite is a separate decision. It would need its own code and Andrew's say-so.
 
 ## Setting it up (Andrew, once)
 
 NetSuite stops accepting new token-based integrations in 2027.1, so the link uses OAuth 2.0 client credentials with a certificate.
 
-1. **Role.** A copy of the role the chat connection uses, named "Agility Link": Items, Suppliers and Custom Record Entries at View; REST Web Services; Log in using OAuth 2.0 Access Tokens; and **SuiteAnalytics Workbook** (Permissions > Reports), which NetSuite requires before it will answer any question asked this way (found on the first live check, 12/26). Add **Accounting Lists (View)**, which is on the role's **Permissions > Setup** subtab, so every price level can be listed. Without it the page lists the levels in use and says the list is not complete. Give the role to the person in step 4.
+1. **Role.** A copy of the role the chat connection uses, named "Agility Link": Items, Suppliers and Custom Record Entries at View; REST Web Services; Log in using OAuth 2.0 Access Tokens; and **SuiteAnalytics Workbook** (Permissions > Reports), which NetSuite requires before it will answer any question asked this way (found on the first live check, 12/26). Add **Accounting Lists (View)**, which is on the role's **Permissions > Setup** subtab, so every price level can be listed. Without it the page lists the levels in use and says the list is not complete. Give the role to the person in step 4. **To send prices (12/27): Items at Edit, and Custom Record Entries at Edit**, both on the role's Permissions > Lists subtab. Edit is enough to make a cost row as well as change one. If Purchase Rate Mapping keeps a permission list of its own, the role needs Edit there instead; NetSuite's reason on the page will say so.
 2. **Integration record.** Setup > Integration > Manage Integrations > New, named "Agility". On the Authentication tab tick **Client Credentials (Machine To Machine) Grant** and the **REST Web Services** scope, and nothing else. **Authorization Code Grant must be unticked**, or saving fails with "Invalid Redirect URI". Copy the Client ID. The Client Secret is not used.
 3. **Key pair**, made on Andrew's own computer, outside the repo:
    `openssl req -x509 -newkey rsa:4096 -sha256 -nodes -days 730 -subj "/CN=Agility" -keyout agility-netsuite-key.pem -out agility-netsuite-cert.pem`
@@ -43,7 +44,8 @@ NetSuite stops accepting new token-based integrations in 2027.1, so the link use
 - Agility builds a short signed request (a JWT): its heading names the Certificate ID; its body names the Client ID, the scope `rest_webservices`, the token address, and a life of five minutes (NetSuite allows under sixty). It is signed with the private key: PS256 for an RSA key, ES256/384/512 for an EC key.
 - It posts that to `https://<account>.suitetalk.api.netsuite.com/services/rest/auth/oauth2/v1/token`. NetSuite checks the signature against the certificate and answers with a pass good for an hour. There is no refresh: Agility signs in again a minute before the hour, or at once if NetSuite turns the pass down.
 - A question is a POST to `/services/rest/query/v1/suiteql` with the pass, `Prefer: transient` and `{ "q": "SELECT ..." }`. Long answers come 1,000 rows at a time and are collected.
-- One question at a time, so NetSuite's limit on simultaneous requests is never met. Two copies of the server (during a deploy) each keep their own pass; nothing runs on a timer.
+- One request at a time, questions and changes alike, so NetSuite's limit on simultaneous requests is never met. Two copies of the server (during a deploy) each keep their own pass; nothing runs on a timer.
+- A change is a `PATCH` or a `POST` to `/services/rest/record/v1/...` with the same pass. NetSuite's yes is a 204 with nothing in it. A change is never sent twice by the link itself: one that got no answer may or may not have been made, and the send decides what to do (it asks NetSuite what is there).
 - The pass and the key are never logged and never sent to a browser. The page gets the account number and the names of missing settings, nothing else.
 
 From NetSuite's help, read 12/26/2026: [OAuth 2.0 Client Credentials Setup](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_162686838198.html), [The Request Token Structure](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_162790605110.html), [POST Request to the Token Endpoint](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_162755359851.html), [Preparing for TBA End of Support](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_0525020842.html).
@@ -54,10 +56,25 @@ From NetSuite's help, read 12/26/2026: [OAuth 2.0 Client Credentials Setup](http
 | --- | --- |
 | Check now | `SELECT COUNT(*) AS n FROM item` |
 | Price levels | every level (`pricelevel`, needs Accounting Lists); prices by level and by brand (`itemprice`, `item`); cost rows by level and by brand (`customrecord_ns_prm`, Purchase Rate Mapping); each brand's supplier (`item` joined to `vendor`, needs Suppliers; without it, the supplier's number from the item alone) |
+| A brand's prices (12/27) | the item number, price level and price of one brand's items (`itemprice` joined to `item`), prices above zero only. Brand Pricing Strategy sets them beside the prices its file would make; executives only |
+
+| A send's items (12/27) | for a list of item numbers: what each item is called, whether it is an inventory or a serialized item, whether it is inactive (`item`); its price at every level (`itemprice`); its cost rows (`customrecord_ns_prm`). Dealer cost: executives only. Asked 900 numbers at a time, and never kept |
 
 New reads go in `lib/netsuite-reads.js`. Keep them to what a page needs, and to counts wherever counts will do.
 
-**Brand Pricing Strategy uses the price levels read too** (12/26): the brands, their suppliers and their levels on that page are this read, and its saves check against the last one kept (`netsuitePriceLevelsKept()`), so a save never waits on NetSuite. See [brand-pricing-strategy.md](brand-pricing-strategy.md).
+**Brand Pricing Strategy uses the price levels read too** (12/26), with the brands that have items and no price yet (`unpriced`, 12/27, which this page does not show): the brands, their suppliers and their levels on that page are this read, and its saves check against the last one kept (`netsuitePriceLevelsKept()`), so a save never waits on NetSuite. See [brand-pricing-strategy.md](brand-pricing-strategy.md).
+
+## What it changes (12/27)
+
+| Change | The request |
+| --- | --- |
+| An item's price at one or more levels | `PATCH /services/rest/record/v1/inventoryItem/<id>` (or `serializedInventoryItem`) with `{ "price": { "items": [{ "currencyPage": { "id": "1" }, "priceLevel": { "id": "<level>" }, "quantity": { "value": 0 }, "price": 699 }] } }`. NetSuite lays those lines over the item's price list by level and leaves the rest. |
+| A cost row made | `POST /services/rest/record/v1/customrecord_ns_prm` with the item, the price level, the PO rate, currency 1 and an external id `agility-<item>-<level>`, so NetSuite refuses a second for the same pair |
+| A cost row's rate changed | `PATCH /services/rest/record/v1/customrecord_ns_prm/<row>` with the rate alone |
+
+From NetSuite's help, read 12/27/2026: [Working with the Pricing Sublist on Item Records](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_159531460854.html), [Updating a Sublist](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_1545295601.html) ("Keyed sublist lines are updated if the key matches, otherwise, a new line is created"), [Inventory Item](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_161522936052.html), [Using CRUD Operations on Custom Records](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_158100110171.html). An item's price list was read through the chat's connection the same day and is laid out as the request expects.
+
+**Not yet seen live:** no change has been sent to NetSuite. The first is to be a small one, read back afterwards.
 
 ## What a person is told when it fails
 
@@ -68,6 +85,9 @@ New reads go in `lib/netsuite-reads.js`. Keep them to what a page needs, and to 
 | The key has a password | Said in those words |
 | The key cannot be read | "The NetSuite private key cannot be read." and why: it is the certificate; it is a public key; only part of it arrived; it is not the key's text (a name or a path); its text is damaged. With the number of characters that arrived, never any of them. |
 | The role lacks a permission | "NetSuite refused the question." and which permission, where NetSuite's reason says: SuiteAnalytics Workbook (NetSuite's "Your current role does not have permission to perform this action"), a permission NetSuite names, or the record the role cannot read. Otherwise "The Agility Link role may be missing a permission." NetSuite's own reason is always shown under it. |
+| The role may not make a change | "NetSuite did not allow the change." and what the role needs: the permission NetSuite names, at Edit; otherwise Items at Edit for a price, Custom Record Entries at Edit for a cost row. NetSuite's own reason under it. |
+| NetSuite will not take a change | "NetSuite did not take that change." and NetSuite's reason. On a send that one change is listed as not sent and the rest go on. |
+| Something that is not one of the two changes | "Agility will not send that to NetSuite:" and what it was. Nothing is sent. |
 | Too many requests | "NetSuite is busy. Try again in a minute." |
 | No answer in 30 seconds | "NetSuite did not answer. Try again in a minute." |
 
@@ -79,6 +99,7 @@ Locally, against a stand-in for NetSuite that checks the signed request with the
 - **In a browser** (79 checks), with the routes as written in `server.js`: not set up; connected; brands opening and closing; By brand grouped by supplier, by supplier number, and ungrouped; Refresh; NetSuite failing while the page is open and coming back; a refused sign-in; someone who is not an executive; the menu; four colour schemes at phone and desktop width, 320 and 768 wide.
 - **The grouped view at real size**: 45 made-up brands under 14 made-up suppliers and "No supplier", in the four colour schemes at 390, 768, 1280 and 1720 wide. Nothing runs off the side, every heading and chip passes the contrast check, and the supplier headings stand apart from the column headings (the shell's dark scheme greys every `th`, so the dark rule for them is marked important).
 - **The supplier question against NetSuite**, through the chat's own connection on 12/26: both forms answer, 41 brands with one supplier each.
+- **The two changes (12/27)**: 95 library checks and 95 browser checks, listed in [brand-pricing-strategy.md](brand-pricing-strategy.md). The library and browser checks above still pass (100 and 79), three of them rewritten: the status no longer says read-only, and the code is checked to have exactly three places that can change a record and none that can delete.
 
 **The first live run, 12/26/2026.** Andrew pushed at 1:52 PM and set the link up as he went. Three things stopped it, in order, and each is now in the steps above or handled by the code:
 
@@ -94,8 +115,8 @@ Not yet seen live: By brand grouped by supplier (saved 12/26 after that run), an
 
 ## Where the code is
 
-- `lib/netsuite.js`: settings, sign-in, `suiteql()`, `netsuiteStatus()`.
-- `lib/netsuite-reads.js`: `netsuitePriceLevels()`, `netsuitePriceLevelsKept()`, `NO_BRAND`.
+- `lib/netsuite.js`: settings, sign-in, `suiteql()`, `netsuiteStatus()`, and the two changes, `netsuiteSetItemPrices()` and `netsuiteSetCostRow()` (12/27).
+- `lib/netsuite-reads.js`: `netsuitePriceLevels()`, `netsuitePriceLevelsKept()`, `netsuiteBrandPrices()`, `netsuiteItemsNow()` and `netsuiteCostRowsNow()` (12/27), `NO_BRAND`.
 - `server.js`: `GET /api/netsuite/status`, `GET /api/netsuite/price-levels`, both executives only; the page in `INTERNAL_PAGE_PATHS`, `EXECUTIVE_ONLY_PAGE_PATHS` and `PAGE_LABELS`.
 - `netsuite-link.html`; the Admin menu in `internal-shell.js`.
 - For a local start: leave the NetSuite settings unset (the page says Not set up), or set `NETSUITE_API_BASE` to a local stand-in. Never point a test at NetSuite.

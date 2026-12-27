@@ -8,9 +8,10 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="internal-shell.css" />
   <style>
-    /* Brand Pricing Strategy (Andrew 12/26): for each brand, where its cost comes from and how each of its
-       NetSuite price levels is priced. Executives only. RULES ONLY: nothing on this page changes a price in
-       NetSuite, in ePASS or on the shop. See docs/netsuite/brand-pricing-strategy.md. */
+    /* Brand Pricing Strategy (Andrew 12/26, 12/27): each brand's price file, where its cost comes from, how each of
+       its NetSuite price levels is priced, the prices that makes, and sending them to NetSuite. Executives only: a
+       price file carries dealer cost. Nothing on this page changes ePASS or the shop. NetSuite changes only from
+       Send to NetSuite, after every change has been shown. See docs/netsuite/brand-pricing-strategy.md. */
     :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc; }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; background: linear-gradient(180deg, var(--primary-tint) 0%, var(--bg) 100%); color: var(--text); font-family: "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 24px 18px 48px; }
@@ -26,7 +27,7 @@
     .bp-tools { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin: 14px 0 6px; }
     .bp-tools input[type="search"] { flex: 0 1 260px; min-width: 0; min-height: 40px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; background: #fff; color: var(--text); }
     .bp-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; cursor: pointer; }
-    .bp-tick input, .bp-set input, .bp-own input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
+    .bp-tick input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
     button.go { appearance: none; border: none; background: var(--primary); color: #fff; padding: 10px 20px; min-height: 42px; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; }
     button.go:hover { background: var(--primary-hover); } button.go:disabled, button.quiet:disabled { opacity: 0.6; cursor: default; }
     button.quiet { border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; min-height: 40px; font-size: 13px; font-weight: 700; background: #fff; color: #374151; cursor: pointer; }
@@ -35,9 +36,10 @@
     table.bp { width: 100%; border-collapse: collapse; font-size: 14px; }
     table.bp thead th { text-align: left; padding: 7px 10px 0 0; font-size: 11.5px; font-weight: 700; color: #475569; }
     table.bp td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
-    table.bp td.name { width: 19%; min-width: 120px; font-weight: 700; overflow-wrap: break-word; }
-    table.bp td.cost { width: 17%; overflow-wrap: break-word; }
-    table.bp td.act { width: 1%; padding-right: 0; white-space: nowrap; }
+    table.bp td.name { width: 14%; min-width: 110px; font-weight: 700; overflow-wrap: break-word; }
+    table.bp td.file { width: 17%; overflow-wrap: anywhere; } table.bp td.file small { display: block; color: var(--muted); font-size: 12.5px; }
+    table.bp td.cost { width: 13%; overflow-wrap: break-word; }
+    table.bp td.act { width: 1%; padding-right: 0; white-space: nowrap; text-align: right; } table.bp td.act button + button { margin-left: 6px; }
     table.bp .none { color: var(--muted); }
     table.bp tr.bp-sup th { text-align: left; padding: 22px 0 7px; border-bottom: 2px solid var(--primary-soft, var(--border)); font-size: 15px; font-weight: 800; color: var(--primary); overflow-wrap: break-word; }
     table.bp tbody tr.bp-sup:first-child th { padding-top: 10px; }
@@ -50,12 +52,13 @@
     .bp-chip.todo { border-style: dashed; color: var(--muted); }
     .bp-chip.todo b { font-weight: 500; }
     .bp-chip.off { color: var(--muted); }
+    .bp-chip.lost { background: #fef3c7; border-color: transparent; color: #78350f; }  /* its column is not in the file */
     .bp-chip.feed { color: #4b5563; background: var(--primary-wash, #f4f6f8); border-color: transparent; }  /* RetailDeck fills it: nothing to set */
     .bp-chip.feed b { font-weight: 500; }
     .bp-feed { color: var(--muted); font-size: 13.5px; padding: 2px 0 6px; }
 
     /* The drawer: one brand's rules. Down the side on a desktop, up from the bottom on a phone. */
-    dialog.bp-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(500px, 100vw); max-width: 100vw; height: 100%; max-height: 100%; border: none; border-left: 1px solid var(--border); border-radius: 18px 0 0 18px; padding: 0; background: var(--surface, #fff); color: var(--text); box-shadow: -14px 0 34px rgba(15, 23, 42, 0.18); }
+    dialog.bp-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(560px, 100vw); max-width: 100vw; height: 100%; max-height: 100%; border: none; border-left: 1px solid var(--border); border-radius: 18px 0 0 18px; padding: 0; background: var(--surface, #fff); color: var(--text); box-shadow: -14px 0 34px rgba(15, 23, 42, 0.18); }
     dialog.bp-drawer::backdrop { background: rgba(15, 23, 42, 0.35); }
     dialog.bp-drawer[open] { animation: bpIn 0.16s ease-out; }
     @keyframes bpIn { from { transform: translateX(28px); opacity: 0; } }
@@ -69,8 +72,10 @@
     .bp-dbody h4 { margin: 18px 0 8px; font-size: 13px; font-weight: 800; color: var(--primary); }
     .bp-set { border: 1px solid var(--border); border-radius: 12px; margin: 0; padding: 8px 12px 10px; display: grid; gap: 2px; min-width: 0; }
     .bp-set legend { padding: 0 6px; font-size: 13px; font-weight: 800; color: var(--primary); }
-    .bp-set label, .bp-own { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 14px; cursor: pointer; }
-    .bp-set .gap { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border); }
+    .bp-file { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0; }
+    .bp-file > div { flex: 1 1 200px; min-width: 0; font-size: 14px; overflow-wrap: anywhere; } .bp-file small { display: block; margin-top: 1px; color: var(--muted); font-size: 12.5px; }
+    .bp-file .warn, .bp-sum .warn { color: #92400e; font-weight: 700; } .bp-sum .bad, .bp-card .bad, table.bp-items .bad { color: #b91c1c; font-weight: 700; }
+    .bp-lost { color: #92400e; font-weight: 700; font-size: 12.5px; margin-top: 6px; }
     .bp-lv { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px 6px; margin-bottom: 8px; }
     .bp-lv-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
     .bp-lv-head b { font-size: 14.5px; overflow-wrap: anywhere; }
@@ -80,12 +85,59 @@
     .bp-lv-rule select { flex: 0 1 auto; min-width: 0; }
     .bp-pct { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
     .bp-pct input { width: 84px; }
-    .bp-eg { margin-top: 6px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+    .bp-eg, .bp-sum { margin-top: 6px; color: var(--muted); font-size: 12.5px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .bp-more { margin: 6px 0 4px; } .bp-more summary { min-height: 32px; padding: 6px 0; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--primary); }
+    .bp-more[open] summary { margin-bottom: 2px; }
+    .bp-opt { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 4px 10px; align-items: center; padding: 4px 0; font-size: 13px; } .bp-opt > span:first-child { font-weight: 700; }
+
+    /* Every price the rules make: over the drawer, nearly the whole screen. */
+    dialog.bp-all { margin: auto; width: min(1280px, calc(100vw - 32px)); max-width: none; height: calc(100vh - 40px); height: calc(100dvh - 40px); max-height: none; border: none; border-radius: 18px; padding: 0; background: var(--surface, #fff); color: var(--text); box-shadow: 0 24px 60px rgba(15, 23, 42, 0.32); }
+    dialog.bp-all::backdrop { background: rgba(15, 23, 42, 0.45); }
+    .bp-all-in { height: 100%; display: flex; flex-direction: column; }
+    .bp-all-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 8px; } .bp-all-head > div { flex: 1 1 auto; min-width: 0; } .bp-all-head h3 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+    .bp-all-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 20px 24px; }
+    .bp-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .bp-card { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.55; font-variant-numeric: tabular-nums; } .bp-card b.t { display: block; font-size: 14px; overflow-wrap: anywhere; } .bp-card span { color: var(--muted); } .bp-card .warn { color: #92400e; font-weight: 700; }
+    .bp-all .bp-tools { margin: 14px 0 8px; } .bp-all select { min-height: 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; background: #fff; color: var(--text); }
+    .bp-scroll { overflow-x: auto; }
+    /* The file's own columns, in the drawer. */
+    table.bp-cols { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+    table.bp-cols th { text-align: right; padding: 4px 0 4px 10px; font-size: 11.5px; font-weight: 700; color: #475569; border-bottom: 1px solid var(--border); }
+    table.bp-cols td { text-align: right; padding: 5px 0 5px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    table.bp-cols tr:last-child td { border-bottom: none; }
+    table.bp-cols th:first-child, table.bp-cols td:first-child { text-align: left; padding-left: 0; white-space: normal; overflow-wrap: anywhere; }
+    /* Send to NetSuite: the changes, then the send. */
+    .bp-all-head .go { flex: none; }
+    .bp-send-top { font-size: 16px; margin: 2px 0 12px; overflow-wrap: anywhere; }
+    .bp-pickl { display: flex; align-items: center; gap: 8px; min-height: 34px; cursor: pointer; font-size: 14px; overflow-wrap: anywhere; }
+    .bp-pickl input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
+    .bp-card.off { opacity: 0.62; }
+    .bp-left { margin: 10px 0 0; font-size: 13.5px; font-weight: 700; color: #92400e; }
+    .bp-under { margin-top: 6px; }
+    .bp-send-go { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 6px; }
+    .hint.bad { color: #b91c1c; font-weight: 700; }
+    .bp-last a { color: var(--primary); font-weight: 700; }
+    a.bp-a { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: #374151; font-size: 13px; font-weight: 700; text-decoration: none; }
+    progress.bp-bar { display: block; width: 100%; height: 12px; margin: 0 0 8px; accent-color: var(--primary); }
+    .bp-check { margin: 10px 0 4px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; } .bp-check .bad { color: #b91c1c; font-weight: 700; }
+    h4.bp-h { margin: 16px 0 6px; font-size: 13px; font-weight: 800; color: var(--primary); }
+    table.bp-items.bp-failed th, table.bp-items.bp-failed td { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+    table.bp-items td.idle { color: var(--muted); }
+    table.bp-items th.fc, table.bp-items td.fc { color: #475569; } /* the file's own columns, beside what is worked out from them */
+    .bp-all-body.busy { opacity: 0.55; pointer-events: none; }
+    table.bp-items { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+    table.bp-items th { text-align: right; padding: 7px 12px 7px 0; font-size: 11.5px; font-weight: 700; color: #475569; border-bottom: 1px solid var(--border); vertical-align: bottom; }
+    table.bp-items td { text-align: right; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }
+    table.bp-items th:first-child, table.bp-items td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--surface, #fff); white-space: normal; min-width: 130px; max-width: 320px; overflow-wrap: anywhere; }
+    table.bp-items small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; } table.bp-items small.up { color: #92400e; } table.bp-items small.down { color: #1d4ed8; }
     .bp-row { display: grid; gap: 4px; margin-top: 12px; font-size: 13px; font-weight: 700; }
     .bp-row select, .bp-row textarea { width: 100%; font-weight: 400; }
     .bp-row textarea { resize: vertical; line-height: 1.4; }
 
     @media (max-width: 760px) {
+      dialog.bp-all { width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; } .bp-all-head { padding: 14px 16px 6px; } .bp-all-body { padding: 4px 16px 20px; }
+      .bp-cards { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } .bp-file > div { flex-basis: 100%; }
+      table.bp-items th:first-child, table.bp-items td:first-child { min-width: 118px; max-width: 132px; } table.bp-items td:first-child small { display: none; } table.bp-items td:first-child small.keep { display: block; }
       body { padding: 14px 12px 40px; } .surface { padding: 16px; border-radius: 16px; }
       h2 { font-size: 20px; }
       .bp-tools input[type="search"] { flex: 1 1 100%; }
@@ -96,7 +148,7 @@
       table.bp td { display: block; border: none; padding: 0; }
       table.bp td.name { width: auto; min-width: 0; font-size: 15px; }
       table.bp td.act { width: auto; grid-column: 2; grid-row: 1; }
-      table.bp td.cost, table.bp td.lv { width: auto; grid-column: 1 / -1; }
+      table.bp td.file, table.bp td.cost, table.bp td.lv { width: auto; grid-column: 1 / -1; } table.bp td.file small { display: inline; margin-left: 4px; }
       table.bp tr.bp-sup { display: block; padding: 0; border: none; }
       table.bp tr.bp-sup th { display: block; }
       .bp-lab { display: inline; margin-right: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
@@ -110,6 +162,20 @@
     html[data-theme="dark"] .bp-ok { color: #86efac; }
     html[data-theme="dark"] .bp-chip { border-color: #3a4a66; color: #e5e7eb; }
     html[data-theme="dark"] .bp-chip.feed { background: #1b2740; }
+    html[data-theme="dark"] .bp-chip.lost { background: #3a2a0a; color: #fcd34d; }
+    html[data-theme="dark"] .bp-file small, html[data-theme="dark"] .bp-sum, html[data-theme="dark"] table.bp td.file small, html[data-theme="dark"] .bp-card span, html[data-theme="dark"] table.bp-items small { color: #a9b4c4; }
+    html[data-theme="dark"] .bp-file .warn, html[data-theme="dark"] .bp-sum .warn, html[data-theme="dark"] .bp-card .warn, html[data-theme="dark"] .bp-lost, html[data-theme="dark"] table.bp-items small.up { color: #fcd34d; }
+    html[data-theme="dark"] table.bp-items small.down { color: #93c5fd; }
+    html[data-theme="dark"] .bp-sum .bad, html[data-theme="dark"] .bp-card .bad, html[data-theme="dark"] table.bp-items .bad { color: #fca5a5; }
+    html[data-theme="dark"] .bp-left { color: #fcd34d; }
+    html[data-theme="dark"] .hint.bad, html[data-theme="dark"] .bp-check .bad { color: #fca5a5; }
+    html[data-theme="dark"] a.bp-a { background: #1b2740; color: #e5e7eb; border-color: #3a4a66; }
+    html[data-theme="dark"] .bp-last a { color: #86efac; }
+    html[data-theme="dark"] h4.bp-h { color: #86efac !important; }
+    html[data-theme="dark"] table.bp-items td.idle, html[data-theme="dark"] table.bp-items td.fc { color: #a9b4c4; }
+    html[data-theme="dark"] table.bp-cols td { border-color: #334155; }
+    html[data-theme="dark"] .bp-more summary { color: #86efac; } html[data-theme="dark"] .bp-card { border-color: #334155; }
+    html[data-theme="dark"] dialog.bp-all, html[data-theme="dark"] table.bp-items th:first-child, html[data-theme="dark"] table.bp-items td:first-child { background: #111a2b !important; }
     html[data-theme="dark"] .bp-chip.todo, html[data-theme="dark"] .bp-chip.off, html[data-theme="dark"] .bp-chip.feed, html[data-theme="dark"] .bp-feed, html[data-theme="dark"] table.bp .none, html[data-theme="dark"] .bp-lv-head small, html[data-theme="dark"] .bp-eg, html[data-theme="dark"] .bp-lab { color: #a9b4c4; }
     html[data-theme="dark"] button.go { background: #86efac; color: #0b1a10; }
     html[data-theme="dark"] .bp-set legend { color: #86efac; }
@@ -141,8 +207,16 @@
       <form id="bpForm" novalidate>
         <div class="bp-dhead"><h3 id="bpTitle"></h3><div class="hint" id="bpSupplier"></div></div>
         <div class="bp-dbody" id="bpBody"></div>
-        <div class="bp-dfoot"><button type="submit" class="go" id="bpSave">Save</button><button type="button" class="quiet" id="bpCancel">Cancel</button><span class="hint" id="bpSay" role="status"></span></div>
+        <div class="bp-dfoot"><button type="submit" class="go" id="bpSave">Save</button><button type="button" class="quiet" id="bpCancel">Cancel</button><button type="button" class="quiet" id="bpSee" hidden>See prices</button><span class="hint" id="bpSay" role="status"></span></div>
       </form>
+    </dialog>
+    <input type="file" id="bpPick" accept=".xlsx,.xls,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
+
+    <dialog class="bp-all" id="bpAll" aria-labelledby="bpAllTitle">
+      <div class="bp-all-in">
+        <div class="bp-all-head"><div><h3 id="bpAllTitle"></h3><div class="hint" id="bpAllSub"></div></div><button type="button" class="go" id="bpAllSend" hidden>Send to NetSuite</button><button type="button" class="quiet" id="bpAllBack" hidden>Back</button><button type="button" class="quiet" id="bpAllClose">Close</button></div>
+        <div class="bp-all-body" id="bpAllBody"></div>
+      </div>
     </dialog>
 
     <div id="internal-shell-footer"></div>
@@ -154,61 +228,73 @@
       const $ = (id) => document.getElementById(id);
       const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
       const n = (v) => (Number(v) || 0).toLocaleString("en-US");
+      const count = (k, one) => `${n(k)} ${one}${k === 1 ? "" : "s"}`;
       const money = (v) => "$" + (Math.round(v * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const clock = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
+      const shortDay = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ""); return m ? `${Number(m[2])}/${Number(m[3])}/${m[1].slice(2)}` : ""; };
+      const added = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "numeric", day: "numeric", year: "2-digit" }); };
       async function api(path, body) {
-        const res = await fetch(path, body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { credentials: "same-origin" });
+        const form = typeof FormData !== "undefined" && body instanceof FormData;
+        const res = await fetch(path, body ? { method: "POST", credentials: "same-origin", ...(form ? { body } : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) } : { credentials: "same-origin" });
         const out = await res.json().catch(() => ({}));
         if (!res.ok) { const err = new Error(out.error || "Request failed."); err.detail = out.detail || ""; throw err; }
         return out;
       }
 
-      // How a level is priced. The same words the drawer offers and the row shows.
-      const KINDS = [["", "Not set"], ["sheet", "Sheet price"], ["same", "Same as"], ["off", "Percent off"], ["over", "Percent over"], ["plus", "Cost plus"], ["margin", "Margin"], ["none", "Not used"]];
-      const PCT = { off: 99.99, over: 500, plus: 500, margin: 99.99 }, FOLLOWS = { same: 1, off: 1, over: 1 };
+      // Where a price starts (a column of the brand's file, our cost, or another level) and what is done to it.
+      // What is done to it, in the words for where it starts: a column of the file, our cost, or another level
+      // (Andrew 12/27: "take that field (like UMRP) and say [Use Column Value] or apply a margin rate to cost or discount from the column value").
+      const HOW = { col: [["as", "Use column value"], ["off", "Discount"], ["over", "Markup"], ["margin", "Margin"]], cost: [["margin", "Margin"], ["over", "Markup"], ["as", "At cost"]], level: [["as", "Same price"], ["off", "Discount"], ["over", "Markup"]] };
+      const HOW_ELSE = { as: "As is", off: "Discount", over: "Markup", margin: "Margin" }; // a pick saved with a choice its list does not offer keeps it
+      const srcKind = (s) => (s === "cost" ? "cost" : /^level:/.test(s || "") ? "level" : "col");
+      const howFor = (p) => { const list = HOW[srcKind(p.src)]; return list.some(([v]) => v === p.how) ? list : [...list, [p.how, HOW_ELSE[p.how] || p.how]]; };
+      // A pick moved to start somewhere else. Between two columns it keeps what was being done to it. From a column to
+      // our cost or to a level, or back, it starts over: a margin for cost, the value itself for the others.
+      const moved = (was, src) => (was && was.src && srcKind(was.src) === srcKind(src) ? { ...was, src } : { src, how: HOW[srcKind(src)][0][0], pct: null });
+      const PCT = { off: 99.99, over: 500, margin: 99.99 };
+      const ROUND = [["", "To the cent"], ["1", "To the dollar"], ["9", "Ends in 9"], ["99", "Ends in .99"]];
       const pct = (p) => String(Math.round(Number(p) * 100) / 100);
-      // A price taken from the manufacturer's sheet says which of the sheet's prices it is.
-      const SHEET = [["msrp", "MSRP"], ["umrp", "UMRP"], ["map", "MAP"], ["program", "Program price"]];
-      const sheetGuess = (name) => (/msrp/i.test(name) ? "msrp" : /umrp/i.test(name) ? "umrp" : /\bmap\b/i.test(name) ? "map" : /builder|trade|program|\bptp\b|pro plus|platinum/i.test(name) ? "program" : "");
-      const sheetText = (l) => { const which = (SHEET.find(([v]) => v === l.sheet) || [])[1]; return !which ? "sheet price" : l.sheet !== "program" && sheetGuess(l.name) === l.sheet ? "from the sheet" : `sheet ${l.sheet === "program" ? "program price" : which}`; };
+      const headKey = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9%$#]/g, "");
+      const srcHead = (s) => (/^col:/.test(s || "") ? s.slice(4) : ""), srcLevel = (s) => (/^level:/.test(s || "") ? s.slice(6) : "");
+      const srcText = (s, names) => (s === "cost" ? "cost" : srcLevel(s) ? names.get(srcLevel(s)) || "…" : srcHead(s));
+      function pickText(p, names) {
+        const from = srcText(p.src, names);
+        return p.how === "off" ? `${pct(p.pct)}% off ${from}` : p.how === "over" ? `${from} + ${pct(p.pct)}%` : p.how === "margin" ? (p.src === "cost" ? `${pct(p.pct)}% margin` : `${from} at a ${pct(p.pct)}% margin`) : p.src === "cost" ? "at cost" : from;
+      }
       function ruleText(l, names) {
         if (l.feed) return l.feed;
-        const base = names.get(l.base) || "…";
-        const says = { sheet: sheetText(l), same: `same as ${base}`, off: `${pct(l.pct)}% off ${base}`, over: `${pct(l.pct)}% over ${base}`, plus: `cost plus ${pct(l.pct)}%`, margin: `${pct(l.pct)}% margin`, none: "not used" }[l.kind] || "not set";
-        return says + (l.ownCost ? " · own cost" : "");
+        const says = l.use === "none" ? "not used" : l.use !== "set" ? "not set" : pickText(l.pick, names) + (l.or ? `, or ${pickText(l.or, names)}` : "") + (l.floor ? `, minimum ${srcText(l.floor, names)}` : "");
+        return says + (l.cost ? " · own cost" : "");
       }
-      const costText = (c) => [c.from === "sheet" ? "Price sheet" : c.from === "lowest" ? "Lower of sheet and quote" : "", c.lessSpa ? "less SPA" : ""].filter(Boolean).join(", ").replace(/^less/, "Less");
-      // What a cost-plus or a margin percent does to a round cost, so the two cannot be mistaken for each other.
-      function example(l) {
-        const p = Number(l.pct);
-        if (!(p > 0) || p > PCT[l.kind]) return "";
-        return `$1,000 cost → ${money(l.kind === "plus" ? 1000 * (1 + p / 100) : 1000 / (1 - p / 100))}`;
-      }
+      const costText = (c) => (!c.pick ? "" : [pickText(c.pick, new Map()) + (c.or ? `, or ${pickText(c.or, new Map())}` : ""), c.low ? `or lower ${srcHead(c.low)}` : "", c.less ? `less ${srcHead(c.less)}` : ""].filter(Boolean).join(", "));
+      const heads = (l) => [l.pick?.src, l.or?.src, l.floor, l.cost?.src].map(srcHead).filter(Boolean);
+      const fileText = (f) => [count(f.items, "item"), shortDay(f.starts) ? `starts ${shortDay(f.starts)}` : "", shortDay(f.ends) ? `ends ${shortDay(f.ends)}` : ""].filter(Boolean).join(" · ");
 
-      let data = null, draft = null, first = "", busy = false;
+      let data = null, draft = null, first = "", busy = false, sums = null, asked = 0, waiting = 0;
       const brands = () => (data ? data.suppliers.flatMap((g) => g.brands) : []);
 
       // ---- the list ----
       function draw() {
         if (!data) return;
-        const ns = data.netsuite, c = data.counts, s = (k) => (k === 1 ? "" : "s");
-        $("bpSub").textContent = ns.ok ? `${n(c.brands)} brand${s(c.brands)} · ${n(c.finished)} finished · from NetSuite ${clock(ns.readAt)}` : `${n(c.brands)} brand${s(c.brands)} set`;
+        const ns = data.netsuite, c = data.counts;
+        $("bpSub").textContent = ns.ok ? `${count(c.brands, "brand")} · ${count(c.files, "price file")} · ${n(c.finished)} finished · from NetSuite ${clock(ns.readAt)}` : `${count(c.brands, "brand")} set`;
         $("bpMsg").hidden = ns.ok;
         $("bpMsg").innerHTML = ns.ok ? "" : `${esc(ns.message)}${ns.detail ? `<small>NetSuite said: ${esc(ns.detail)}</small>` : ""}`;
         const find = $("bpFind").value.trim().toLowerCase(), hide = $("bpTodo").checked;
         const groups = data.suppliers.map((g) => ({ ...g, brands: g.brands.filter((b) => (!hide || b.toSet !== 0) && (!find || b.brand.toLowerCase().includes(find) || (g.name || "").toLowerCase().includes(find))) })).filter((g) => g.brands.length);
         if (!groups.length) { $("bpList").innerHTML = `<div class="hint" style="margin-top:10px;">${c.brands ? "No brand matches." : ns.ok ? "No brand has a price level in NetSuite yet." : "No brand is set yet."}</div>`; return; }
         const row = (b) => {
-          const names = new Map(b.levels.map((l) => [l.id, l.name]));
-          const chips = b.levels.map((l) => `<span class="bp-chip${l.feed ? " feed" : l.kind === "none" ? " off" : l.kind ? "" : " todo"}">${esc(l.name)} <b>${esc(ruleText(l, names))}</b></span>`).join("");
+          const names = new Map(b.levels.map((l) => [l.id, l.name])), lost = new Set(b.missing.map(headKey));
+          const chips = b.levels.map((l) => `<span class="bp-chip${l.feed ? " feed" : heads(l).some((h) => lost.has(headKey(h))) ? " lost" : l.use === "none" ? " off" : l.use ? "" : " todo"}">${esc(l.name)} <b>${esc(ruleText(l, names))}</b></span>`).join("");
           const cost = costText(b.cost);
           return `<tr data-key="${esc(b.key)}"><td class="name">${esc(b.brand)}${b.toSet === 0 ? ` <span class="bp-ok" role="img" aria-label="Finished" title="Finished">✓</span>` : ""}${b.gone ? ` <span class="bp-tag">Not in NetSuite</span>` : ""}</td>`
+            + `<td class="file"><span class="bp-lab">File</span>${b.file ? `${esc(b.file.name.replace(/\.(xlsx|xlsm|xls)$/i, ""))} <small>${esc(fileText(b.file))}</small>` : `<span class="none">None</span>`}</td>`
             + `<td class="cost"><span class="bp-lab">Cost</span>${cost ? esc(cost) : `<span class="none">Not set</span>`}</td>`
-            + `<td class="lv"><div class="bp-chips">${chips}</div></td>`
-            + `<td class="act"><button type="button" class="quiet bp-edit" aria-label="Edit ${esc(b.brand)}">Edit</button></td></tr>`;
+            + `<td class="lv"><div class="bp-chips">${chips}</div>${b.missing.length ? `<div class="bp-lost">Not in the file: ${esc(b.missing.join(", "))}</div>` : ""}</td>`
+            + `<td class="act">${b.file && b.levels.some((l) => l.use === "set") ? `<button type="button" class="quiet bp-see" aria-label="${esc(b.brand)} prices">Prices</button>` : ""}<button type="button" class="quiet bp-edit" aria-label="Edit ${esc(b.brand)}">Edit</button></td></tr>`;
         };
-        const head = (g) => (data.grouped ? `<tr class="bp-sup"><th colspan="4" scope="colgroup">${esc(g.name || (g.code ? `Supplier ${g.code}` : "No supplier"))}${g.name && g.code ? ` <small>${esc(g.code)}</small>` : ""}</th></tr>` : "");
-        $("bpList").innerHTML = `<table class="bp"><thead><tr><th scope="col">Brand</th><th scope="col">Cost</th><th scope="col">Prices</th><th scope="col" aria-label="Edit"></th></tr></thead><tbody>${groups.map((g) => head(g) + g.brands.map(row).join("")).join("")}</tbody></table>`;
+        const head = (g) => (data.grouped ? `<tr class="bp-sup"><th colspan="5" scope="colgroup">${esc(g.name || (g.code ? `Supplier ${g.code}` : "No supplier"))}${g.name && g.code ? ` <small>${esc(g.code)}</small>` : ""}</th></tr>` : "");
+        $("bpList").innerHTML = `<table class="bp"><thead><tr><th scope="col">Brand</th><th scope="col">Price file</th><th scope="col">Cost</th><th scope="col">Prices</th><th scope="col" aria-label="Edit"></th></tr></thead><tbody>${groups.map((g) => head(g) + g.brands.map(row).join("")).join("")}</tbody></table>`;
       }
 
       async function load(refresh) {
@@ -220,98 +306,206 @@
         finally { $("bpRefresh").disabled = false; }
       }
 
-      // ---- the drawer: one brand's rules, saved together ----
+      // ---- the drawer: one brand's file and rules. The file is kept as soon as it is chosen; the rules are saved together. ----
+      const sendPick = (p) => (p && p.src ? { src: p.src, how: p.how, ...(PCT[p.how] ? { pct: Number(p.pct) || 0 } : {}) } : null);
       const rule = () => ({
-        cost: { from: draft.cost.from, lessSpa: draft.cost.lessSpa },
-        levels: draft.levels.map((l) => (l.feed ? { id: l.id, kind: "" } : { id: l.id, kind: l.kind, sheet: l.kind === "sheet" ? l.sheet || "" : undefined, pct: PCT[l.kind] ? Number(l.pct) || 0 : undefined, base: FOLLOWS[l.kind] ? l.base : undefined, ownCost: l.ownCost })),
+        cost: { pick: sendPick(draft.cost.pick), or: sendPick(draft.cost.or), low: draft.cost.low, less: draft.cost.less },
+        levels: draft.levels.map((l) => (l.feed ? { id: l.id, use: "" } : { id: l.id, use: l.use, pick: sendPick(l.pick), or: sendPick(l.or), round: l.round, floor: l.floor, cost: l.cost ? sendPick(l.cost) || { src: "", how: "as" } : null })),
         note: draft.note.trim()
       });
       const changed = () => !!draft && JSON.stringify(rule()) !== first;
       const say = (text, bad) => { $("bpSay").textContent = text; $("bpSay").classList.toggle("bad", !!bad); };
       const byId = (a, b) => Number(a.id) - Number(b.id) || String(a.id).localeCompare(String(b.id));
+      const opt = (value, text, on) => `<option value="${esc(value)}"${on ? " selected" : ""}>${esc(text)}</option>`;
+
+      // The list a number can start from: the file's columns, our cost, the other levels. One that was picked and is no longer there stays, marked.
+      function sources(now, firsts, { cost = false, levels = [] } = {}) {
+        const have = draft.file ? draft.file.heads : data.usualHeads, h = srcHead(now), here = have.find((x) => headKey(x) === headKey(h));
+        const cols = have.map((x) => opt(`col:${x}`, x, x === here)).join("") + (h && !here ? opt(now, draft.file ? `${h} (not in the file)` : h, true) : "");
+        return firsts.map(([v, t]) => opt(v, t, v === now)).join("") + `<optgroup label="${draft.file ? "Price file" : "Column"}">${cols}</optgroup>`
+          + (cost || levels.length ? `<optgroup label="Or start from">${cost ? opt("cost", "Our cost", now === "cost") : ""}${levels.map((o) => opt(`level:${o.id}`, o.name, now === `level:${o.id}`)).join("")}</optgroup>` : "");
+      }
+      // One pick: where from, what is done to it, how much.
+      function pickHtml(at, p, what, firsts, more, now) {
+        const on = p && p.src;
+        return `<span class="bp-lv-rule"><select data-at="${at}" data-f="src" aria-label="${esc(what)}">${sources(now ?? p?.src ?? "", firsts, more)}</select>`
+          + (on ? `<select data-at="${at}" data-f="how" aria-label="${esc(what)}: what to do with it">${howFor(p).map(([v, t]) => opt(v, t, v === p.how)).join("")}</select>` : "")
+          + (on && PCT[p.how] ? `<span class="bp-pct"><input type="number" data-at="${at}" data-f="pct" inputmode="decimal" min="0" max="${PCT[p.how]}" step="0.01" value="${esc(p.pct ?? "")}" aria-label="${esc(what)}: percent" /><span>%</span></span>` : "") + `</span>`;
+      }
+      const optRow = (label, html) => `<div class="bp-opt"><span>${label}</span><span>${html}</span></div>`;
 
       function drawDrawer() {
+        const f = draft.file, c = draft.cost;
         $("bpTitle").textContent = draft.brand; $("bpSupplier").textContent = draft.supplier;
-        const opt = (value, text, on) => `<option value="${esc(value)}"${on ? " selected" : ""}>${esc(text)}</option>`;
+        $("bpSee").hidden = !f;
         const levels = draft.levels.map((l, i) => {
-          const others = draft.levels.filter((o) => o.id !== l.id && o.kind !== "none");
-          const counts = [l.priced ? `${n(l.priced)} priced` : "", l.costItems ? `${n(l.costItems)} with cost` : ""].filter(Boolean).join(" · ") || "no prices yet";
-          if (l.feed) return `<div class="bp-lv" data-i="${i}"><div class="bp-lv-head"><b>${esc(l.name)}</b><small>${counts}</small></div><div class="bp-feed">From ${esc(l.feed)}</div></div>`;
-          return `<div class="bp-lv" data-i="${i}">`
-            + `<div class="bp-lv-head"><b>${esc(l.name)}</b><small>${counts}</small></div>`
-            + `<div class="bp-lv-rule"><select data-f="kind" aria-label="${esc(l.name)}: how it is priced">${KINDS.map(([v, t]) => opt(v, t, v === l.kind)).join("")}</select>`
-            + (l.kind === "sheet" ? `<select data-f="sheet" aria-label="${esc(l.name)}: which price on the sheet">${opt("", "Pick a price", !l.sheet)}${SHEET.map(([v, t]) => opt(v, t, v === l.sheet)).join("")}</select>` : "")
-            + (PCT[l.kind] ? `<span class="bp-pct"><input type="number" data-f="pct" inputmode="decimal" min="0" max="${PCT[l.kind]}" step="0.01" value="${esc(l.pct ?? "")}" aria-label="${esc(l.name)}: percent" /><span>%</span></span>` : "")
-            + (FOLLOWS[l.kind] ? `<select data-f="base" aria-label="${esc(l.name)}: the level it follows">${opt("", "Pick a level", !l.base)}${others.map((o) => opt(o.id, o.name, o.id === l.base)).join("")}</select>` : "")
-            + `</div>`
-            + (l.kind === "plus" || l.kind === "margin" ? `<div class="bp-eg" data-eg>${esc(example(l))}</div>` : "")
-            + `<label class="bp-own"><input type="checkbox" data-f="ownCost"${l.ownCost ? " checked" : ""} /> Has its own cost</label></div>`;
+          const counts = [l.priced ? `${n(l.priced)} priced` : "", l.costItems ? `${n(l.costItems)} with cost` : ""].filter(Boolean).join(", ");
+          const top = `<div class="bp-lv" data-i="${i}"><div class="bp-lv-head"><b>${esc(l.name)}</b><small>${counts ? `${counts} in NetSuite` : "no prices in NetSuite yet"}</small></div>`;
+          if (l.feed) return `${top}<div class="bp-feed">From ${esc(l.feed)}</div></div>`;
+          const others = draft.levels.filter((o) => o.id !== l.id && o.use !== "none");
+          const own = l.cost && !l.cost.src;
+          return top + pickHtml("pick", l.use === "set" ? l.pick : null, l.name, [["", "Not set"], ["none", "Not used"]], { cost: true, levels: others }, l.use === "none" ? "none" : undefined)
+            + `<div class="bp-sum" data-sum="${esc(l.id)}">${sumText(l)}</div>`
+            + `<details class="bp-more"${l.open ? " open" : ""}><summary>${l.use === "set" ? "If blank, round, minimum, cost" : "Cost"}</summary>`
+            + (l.use === "set" ? optRow("If blank", pickHtml("or", l.or, `${l.name}, if blank`, [["", "Leave blank"]], { cost: true, levels: others }))
+              + optRow("Round", `<select data-f="round" aria-label="${esc(l.name)}: round">${ROUND.map(([v, t]) => opt(v, t, v === l.round)).join("")}</select>`)
+              + optRow("Minimum", `<select data-f="floor" aria-label="${esc(l.name)}: minimum">${sources(l.floor, [["", "None"]], { cost: true, levels: others })}</select>`) : "")
+            + optRow("Cost", pickHtml("cost", l.cost, `${l.name}: cost`, [["", "Same as the brand"], ...(own ? [["?", "Pick a column"]] : [])], {}, own ? "?" : undefined))
+            + `</details></div>`;
         }).join("");
         const more = data.levels.filter((x) => !draft.levels.some((l) => l.id === x.id));
         const from = brands().filter((b) => b.set && b.key !== draft.key);
-        $("bpBody").innerHTML = `<fieldset class="bp-set"><legend>Cost</legend>`
-          + `<label><input type="radio" name="bpCost" value=""${draft.cost.from ? "" : " checked"} /> Not set</label>`
-          + `<label><input type="radio" name="bpCost" value="sheet"${draft.cost.from === "sheet" ? " checked" : ""} /> Price sheet</label>`
-          + `<label><input type="radio" name="bpCost" value="lowest"${draft.cost.from === "lowest" ? " checked" : ""} /> Lower of sheet and quote</label>`
-          + `<label class="gap"><input type="checkbox" id="bpSpa"${draft.cost.lessSpa ? " checked" : ""} /> Less SPA</label></fieldset>`
-          + `<h4>Prices</h4>${levels}`
+        $("bpBody").innerHTML = `<fieldset class="bp-set"><legend>Price file</legend><div class="bp-file"><div>${f ? `<b>${esc(f.name)}</b><small>${esc(fileText(f))}${added(f.at) ? ` · added ${added(f.at)}` : ""}</small>` : `<span class="hint">None</span>`}</div>`
+          + `<button type="button" class="quiet" id="bpAddFile">${f ? "Replace" : "Add file"}</button>${f ? `<button type="button" class="quiet" id="bpDropFile">Remove</button>` : ""}</div>${f ? `<div data-cols>${colsHtml()}</div>` : ""}</fieldset>`
+          + `<h4>Cost</h4><div class="bp-lv" data-cost>${pickHtml("pick", c.pick, "Cost", [["", "Not set"]])}<div class="bp-sum" data-sum="cost">${costSum()}</div>`
+          + (c.pick ? `<details class="bp-more"${draft.costOpen ? " open" : ""}><summary>If blank, a lower quote, an allowance</summary>`
+            + optRow("If blank", pickHtml("or", c.or, "Cost, if blank", [["", "Leave blank"]]))
+            + optRow("Or, if lower", `<select data-f="low" aria-label="Cost: a quote, if lower">${sources(c.low, [["", "None"]])}</select>`)
+            + optRow("Less", `<select data-f="less" aria-label="Cost: less an allowance">${sources(c.less, [["", "Nothing"]])}</select>`) + `</details>` : "")
+          + `</div><h4>Prices</h4>${levels}`
           + (more.length ? `<label class="bp-row"><span>Add a level</span><select id="bpAdd">${opt("", "Pick a level", true)}${more.map((x) => opt(x.id, x.name)).join("")}</select></label>` : "")
           + (from.length ? `<label class="bp-row"><span>Copy from</span><select id="bpCopy">${opt("", "Pick a brand", true)}${from.map((b) => opt(b.key, b.brand)).join("")}</select></label>` : "")
           + `<label class="bp-row"><span>Note</span><textarea id="bpNote" maxlength="500" rows="2">${esc(draft.note)}</textarea></label>`;
       }
-      const focusKind = (id) => { const i = draft.levels.findIndex((l) => l.id === id); const el = $("bpBody").querySelector(`.bp-lv[data-i="${i}"] [data-f="kind"]`); if (el) el.focus({ preventScroll: false }); };
+      const focusOn = (sel) => { const el = $("bpBody").querySelector(sel); if (el) el.focus({ preventScroll: false }); };
       const focusEdit = (key) => { const el = [...document.querySelectorAll("#bpList tr[data-key]")].find((r) => r.dataset.key === key); if (el) el.querySelector(".bp-edit").focus({ preventScroll: true }); };
+
+      // Under each pick: one of the brand's own items worked through, and how all of them come out.
+      const percent = (v) => `${Math.round(v * 100)}%`;
+      const share = (part, all) => `${n(part)} of ${n(all)}`;
+      function sumText(l) {
+        const s = sums && sums.levels.find((x) => x.id === l.id);
+        if (l.use !== "set") return "";
+        if (!draft.file) { // no file yet: what the percent does to a round cost, so a markup and a margin are not mistaken for each other
+          const p = Number(l.pick.pct);
+          return l.pick.src === "cost" && ["over", "margin"].includes(l.pick.how) && p > 0 && p <= PCT[l.pick.how] ? `$1,000 cost → ${money(l.pick.how === "over" ? 1000 * (1 + p / 100) : 1000 / (1 - p / 100))}` : "";
+        }
+        if (!s || !s.set) return "";
+        const eg = s.eg ? `${esc(s.eg.model)}: ${s.eg.from === s.eg.price ? money(s.eg.price) : `${money(s.eg.from)} → ${money(s.eg.price)}`}<br>` : "";
+        return eg + [`${share(s.priced, sums.items)} priced`, s.margin ? `${percent(s.margin.mid)} margin` : "", s.held ? `${n(s.held)} at the minimum` : "", s.under ? `<span class="bad">${n(s.under)} under cost</span>` : ""].filter(Boolean).join(" · ");
+      }
+      function costSum() {
+        if (!sums || !draft.file || !draft.cost.pick) return "";
+        const c = sums.cost;
+        return (c.eg ? `${esc(c.eg.model)}: ${money(c.eg.price)}<br>` : "") + `${share(c.known, sums.items)} with a cost`;
+      }
+      // The file's own columns, the ones to pick from: how many items have an amount in each, and how far it runs.
+      function colsHtml() {
+        const cols = sums && sums.columns ? sums.columns : draft.file.heads.map((head) => ({ head }));
+        return `<table class="bp-cols"><thead><tr><th scope="col">Column</th><th scope="col">Items</th><th scope="col">Lowest</th><th scope="col">Highest</th></tr></thead><tbody>${cols.map((c) => `<tr><td>${esc(c.head)}</td><td>${c.n == null ? "" : n(c.n)}</td><td>${c.low == null ? "" : money(c.low)}</td><td>${c.high == null ? "" : money(c.high)}</td></tr>`).join("")}</tbody></table>`;
+      }
+      function paintSums() {
+        if (!draft) return;
+        const cols = $("bpBody").querySelector("[data-cols]"); if (cols) cols.innerHTML = colsHtml();
+        for (const el of $("bpBody").querySelectorAll("[data-sum]")) el.innerHTML = el.dataset.sum === "cost" ? costSum() : sumText(draft.levels.find((l) => l.id === el.dataset.sum) || {});
+      }
+      async function work() {
+        clearTimeout(waiting);
+        if (!draft || !draft.file) { sums = null; return; }
+        const mine = ++asked;
+        try { const out = await api("/api/brand-pricing/prices", { brand: draft.brand, rule: rule() }); if (mine !== asked || !draft) return; sums = out; if (out.problem) say(out.problem, true); }
+        catch (err) { if (mine !== asked || !draft) return; sums = null; say(err.message, true); }
+        paintSums();
+      }
+      const workSoon = () => { clearTimeout(waiting); waiting = setTimeout(work, 250); };
 
       function openDrawer(key) {
         const g = data.suppliers.find((x) => x.brands.some((b) => b.key === key)); if (!g) return;
-        const b = g.brands.find((x) => x.key === key);
-        draft = { key, brand: b.brand, supplier: data.grouped ? g.name || (g.code ? `Supplier ${g.code}` : "No supplier") : "", cost: { ...b.cost }, note: b.note || "", levels: b.levels.map((l) => ({ ...l, sheet: l.kind === "sheet" ? l.sheet || sheetGuess(l.name) : "" })) };
-        first = JSON.stringify(rule()); say(""); drawDrawer();
-        $("bpDrawer").showModal(); $("bpBody").scrollTop = 0;
+        const b = g.brands.find((x) => x.key === key), copy = (p) => (p ? { ...p } : null);
+        draft = {
+          key, brand: b.brand, supplier: data.grouped ? g.name || (g.code ? `Supplier ${g.code}` : "No supplier") : "", file: b.file, note: b.note || "",
+          cost: { pick: copy(b.cost.pick), or: copy(b.cost.or), low: b.cost.low, less: b.cost.less }, costOpen: !!(b.cost.or || b.cost.low || b.cost.less),
+          levels: b.levels.map((l) => ({ ...l, pick: copy(l.pick), or: copy(l.or), cost: copy(l.cost), open: !!(l.or || l.round || l.floor || l.cost) }))
+        };
+        first = JSON.stringify(rule()); sums = null; say(""); drawDrawer();
+        $("bpDrawer").showModal(); $("bpBody").scrollTop = 0; work();
       }
       // Another brand's rules laid over this one's: its cost, and every level it has a rule for (and any level
       // those follow). Levels this brand has that the other does not keep what they have. Nothing is saved yet.
       function copyFrom(key) {
         const src = brands().find((b) => b.key === key); if (!src) return;
-        draft.cost = { ...src.cost };
-        const followed = new Set(src.levels.filter((l) => FOLLOWS[l.kind]).map((l) => l.base));
+        const copy = (p) => (p ? { ...p } : null);
+        draft.cost = { pick: copy(src.cost.pick), or: copy(src.cost.or), low: src.cost.low, less: src.cost.less };
+        draft.costOpen = !!(src.cost.or || src.cost.low || src.cost.less);
+        const followed = new Set(src.levels.flatMap((l) => [l.pick?.src, l.or?.src, l.floor].map(srcLevel)));
         for (const sl of src.levels) {
-          if (!sl.kind && !sl.ownCost && !followed.has(sl.id)) continue;
+          if (!sl.use && !sl.cost && !followed.has(sl.id)) continue;
           let t = draft.levels.find((l) => l.id === sl.id);
           if (!t) { t = { id: sl.id, name: sl.name, priced: 0, costItems: 0, feed: sl.feed || "" }; draft.levels.push(t); }
-          Object.assign(t, { kind: sl.kind, sheet: sl.kind === "sheet" ? sl.sheet || sheetGuess(sl.name) : "", pct: sl.pct, base: sl.base, ownCost: sl.ownCost });
+          Object.assign(t, { use: sl.use, pick: copy(sl.pick), or: copy(sl.or), round: sl.round, floor: sl.floor, cost: copy(sl.cost), open: !!(sl.or || sl.round || sl.floor || sl.cost) });
         }
         draft.levels.sort(byId);
-        drawDrawer(); say(`Copied from ${src.brand}.`);
+        drawDrawer(); say(`Copied from ${src.brand}.`); work();
       }
 
+      // Which rows are open, read off the page before anything is drawn again.
+      const keepOpen = () => { for (const d of $("bpBody").querySelectorAll("details")) { const box = d.closest(".bp-lv"); if ("cost" in box.dataset) draft.costOpen = d.open; else draft.levels[Number(box.dataset.i)].open = d.open; } };
       $("bpBody").addEventListener("change", (e) => {
         if (!draft) return;
-        const t = e.target, box = t.closest(".bp-lv"), l = box ? draft.levels[Number(box.dataset.i)] : null;
-        if (l && t.dataset.f === "kind") {
-          l.kind = t.value;
-          l.sheet = l.kind === "sheet" ? l.sheet || sheetGuess(l.name) : "";   // an MSRP, UMRP or MAP level starts on its own price
-          if (!FOLLOWS[l.kind]) l.base = "";
-          if (!PCT[l.kind]) l.pct = null;
-          if (l.kind === "none") draft.levels.forEach((o) => { if (o.base === l.id) o.base = ""; }); // nothing can follow a level that is not used
-          drawDrawer(); focusKind(l.id);
-        } else if (l && t.dataset.f === "base") l.base = t.value;
-        else if (l && t.dataset.f === "sheet") l.sheet = t.value;
-        else if (l && t.dataset.f === "ownCost") l.ownCost = t.checked;
-        else if (t.name === "bpCost") draft.cost.from = t.value;
-        else if (t.id === "bpSpa") draft.cost.lessSpa = t.checked;
+        keepOpen();
+        const t = e.target, box = t.closest(".bp-lv"), part = t.dataset.f, at = t.dataset.at || "";
+        const cost = !!box && "cost" in box.dataset, l = box ? (cost ? draft.cost : draft.levels[Number(box.dataset.i)]) : null;
+        if (l && at && part === "src") {
+          if (at === "pick" && !cost) {
+            l.use = t.value === "none" ? "none" : t.value ? "set" : "";
+            l.pick = l.use === "set" ? moved(l.pick, t.value) : null;
+            if (l.use !== "set") { l.or = null; l.round = ""; l.floor = ""; }
+            if (l.use === "none") for (const o of draft.levels) { // nothing can follow a level that is not used
+              const me = `level:${l.id}`;
+              if (o.pick?.src === me) { o.pick = null; o.or = null; o.use = ""; o.round = ""; o.floor = ""; }
+              if (o.or?.src === me) o.or = null;
+              if (o.floor === me) o.floor = "";
+            }
+          } else if (t.value === "?") l[at] = { src: "", how: "as" };
+          else l[at] = t.value ? moved(l[at], t.value) : null;
+          if (cost && !l.pick) { l.or = null; l.low = ""; l.less = ""; }
+        } else if (l && at && part === "how") { l[at].how = t.value; if (!PCT[t.value]) l[at].pct = null; }
+        else if (l && ["round", "floor", "low", "less"].includes(part)) l[part] = t.value;
         else if (t.id === "bpAdd" && t.value) {
           const x = data.levels.find((v) => v.id === t.value);
-          if (x) { draft.levels.push({ id: x.id, name: x.name, feed: x.feed || "", priced: 0, costItems: 0, kind: "", sheet: "", pct: null, base: "", ownCost: false }); draft.levels.sort(byId); drawDrawer(); focusKind(x.id); }
-        } else if (t.id === "bpCopy" && t.value) copyFrom(t.value);
-        if (t.id !== "bpCopy") say("");
+          if (x) { draft.levels.push({ id: x.id, name: x.name, feed: x.feed || "", priced: 0, costItems: 0, use: "", pick: null, or: null, round: "", floor: "", cost: null }); draft.levels.sort(byId); drawDrawer(); focusOn(`.bp-lv[data-i="${draft.levels.findIndex((v) => v.id === x.id)}"] select`); say(""); }
+          return;
+        } else if (t.id === "bpCopy" && t.value) return copyFrom(t.value);
+        else return;
+        say("");
+        if (part === "src" || part === "how") { // the row grows or shrinks: a percent box, the choices under More
+          const where = cost ? "[data-cost]" : `[data-i="${box.dataset.i}"]`;
+          drawDrawer();
+          focusOn(part === "how" && PCT[t.value] ? `.bp-lv${where} [data-at="${at}"][data-f="pct"]` : `.bp-lv${where} [data-at="${at}"][data-f="${part}"]`);
+        }
+        work();
       });
       $("bpBody").addEventListener("input", (e) => {
         if (!draft) return;
-        const t = e.target, box = t.closest(".bp-lv"), l = box ? draft.levels[Number(box.dataset.i)] : null;
-        if (l && t.dataset.f === "pct") { l.pct = t.value; const eg = box.querySelector("[data-eg]"); if (eg) eg.textContent = example(l); say(""); }
+        const t = e.target, box = t.closest(".bp-lv");
+        if (box && t.dataset.f === "pct") { const l = "cost" in box.dataset ? draft.cost : draft.levels[Number(box.dataset.i)]; l[t.dataset.at].pct = t.value; say(""); if (draft.file) workSoon(); else paintSums(); }
         else if (t.id === "bpNote") { draft.note = t.value; say(""); }
       });
+      // The file: kept as soon as it is chosen. What has been picked so far stays as it is.
+      $("bpBody").addEventListener("click", async (e) => {
+        if (e.target.id === "bpAddFile") { $("bpPick").value = ""; $("bpPick").click(); return; }
+        if (e.target.id !== "bpDropFile" || busy) return;
+        if (!e.target.dataset.sure) { e.target.dataset.sure = "1"; e.target.textContent = "Yes, remove"; return; }
+        await fileChange(() => api("/api/brand-pricing/file/remove", { brand: draft.brand }), "Removing…", () => "File removed.");
+      });
+      $("bpPick").addEventListener("change", async () => {
+        const file = $("bpPick").files[0]; if (!file || !draft || busy) return;
+        const form = new FormData(); form.append("brand", draft.brand); form.append("file", file);
+        await fileChange(() => api("/api/brand-pricing/file", form), "Reading the file…", (out) => `${count(out.items, "item")}, ${count(out.columns, "price column")}.${out.noId ? ` ${count(out.noId, "row")} left out: no NetSuite ID.` : ""}`);
+      });
+      async function fileChange(send, during, after) {
+        const key = draft.key;
+        busy = true; $("bpSave").disabled = true; say(during);
+        try {
+          const out = await send();
+          data = out; draw();
+          if (!draft || draft.key !== key) return;
+          keepOpen(); draft.file = brands().find((b) => b.key === key)?.file || null; sums = null;
+          drawDrawer(); say(after(out)); focusOn("#bpAddFile"); await work();
+        } catch (err) { say(err.message, true); }
+        finally { busy = false; $("bpSave").disabled = false; }
+      }
+
       $("bpForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         if (busy || !draft) return;
@@ -325,12 +519,196 @@
         finally { busy = false; $("bpSave").disabled = false; }
       });
       // Escape or a click outside closes the drawer only when nothing in it has changed.
-      $("bpDrawer").addEventListener("cancel", (e) => { if (changed()) { e.preventDefault(); say("Save or Cancel.", true); } });
+      $("bpDrawer").addEventListener("cancel", (e) => { if (e.target !== $("bpDrawer")) return; if (changed()) { e.preventDefault(); say("Save or Cancel.", true); } });
       $("bpDrawer").addEventListener("click", (e) => { if (e.target !== $("bpDrawer")) return; if (changed()) say("Save or Cancel.", true); else $("bpDrawer").close(); });
       $("bpCancel").addEventListener("click", () => $("bpDrawer").close());
-      $("bpDrawer").addEventListener("close", () => { const key = draft && draft.key; draft = null; if (key) focusEdit(key); });
+      $("bpDrawer").addEventListener("close", () => { const key = draft && draft.key; draft = null; sums = null; clearTimeout(waiting); if (key) focusEdit(key); });
 
-      $("bpList").addEventListener("click", (e) => { const b = e.target.closest(".bp-edit"); if (b) { $("bpDid").textContent = ""; openDrawer(b.closest("tr").dataset.key); } });
+      // ---- every price the rules make ----
+      const SHOW = [["", "All items"], ["blank", "No price"], ["under", "Under cost"], ["held", "At the minimum"], ["up", "Going up"], ["down", "Going down"], ["fresh", "New price"]];
+      let all = null, most = 200;
+      const cellCost = (r, c) => (c.c !== undefined ? c.c : r.c);
+      const isIt = {
+        blank: (r, c) => c.p == null, under: (r, c) => c.p != null && cellCost(r, c) != null && c.p < cellCost(r, c), held: (r, c) => !!c.h,
+        up: (r, c) => c.p != null && c.w != null && c.p > c.w, down: (r, c) => c.p != null && c.w != null && c.p < c.w, fresh: (r, c) => c.p != null && c.w == null
+      };
+      async function seePrices(brand, draftRule, unsaved, refresh) {
+        all = null; send = null; most = 200; $("bpAllSend").hidden = true; $("bpAllBack").hidden = true;
+        $("bpAllTitle").textContent = `${brand} prices`; $("bpAllSub").textContent = ""; $("bpAllBody").innerHTML = `<div class="hint">Working out the prices…</div>`;
+        $("bpAll").showModal(); $("bpAllClose").focus();
+        try { all = await api("/api/brand-pricing/prices", { brand, rows: true, ...(refresh ? { refresh: true } : {}), ...(draftRule ? { rule: draftRule } : {}) }); }
+        catch (err) { $("bpAllBody").innerHTML = `<div class="bp-msg">${esc(err.message)}</div>`; return; }
+        $("bpAllSub").textContent = [all.file.name, count(all.items, "item"), unsaved ? "not saved yet" : ""].filter(Boolean).join(" · ");
+        $("bpAllSend").hidden = !!unsaved || !all.levels.some((l) => l.set); // what goes to NetSuite is what is saved
+        const set = all.levels.filter((l) => l.set), shown = SHOW.filter(([v]) => all.compared || !["up", "down", "fresh"].includes(v));
+        const card = (l) => `<div class="bp-card"><b class="t">${esc(l.name)}</b>${share(l.priced, all.items)} priced`
+          + (l.margin ? `<br><span>Margin</span> ${percent(l.margin.mid)} <span>(${percent(l.margin.low)} to ${percent(l.margin.high)})</span>` : "")
+          + (l.fell ? `<br>${n(l.fell)} <span>used If blank</span>` : "") + (l.held ? `<br>${n(l.held)} at the minimum` : "") + (l.under ? `<br><span class="bad">${n(l.under)} under cost</span>` : "")
+          + (all.compared ? `<br><span>Against NetSuite</span> ${[l.up ? `${n(l.up)} up` : "", l.down ? `${n(l.down)} down` : "", l.same ? `${n(l.same)} the same` : "", l.fresh ? `${n(l.fresh)} new` : ""].filter(Boolean).join(", ")}` : "") + `</div>`;
+        $("bpAllBody").innerHTML = (all.problem ? `<div class="bp-msg" style="margin:0 0 12px;">${esc(all.problem)}</div>` : "")
+          + (set.length ? `<div class="bp-cards">${set.map(card).join("")}</div>` : `<div class="hint">No price level is set yet.</div>`)
+          + `<div class="bp-tools"><input type="search" id="bpAllFind" placeholder="Find a model" aria-label="Find a model" autocomplete="off" /><select id="bpAllShow" aria-label="Show">${shown.map(([v, t]) => opt(v, t, !v)).join("")}</select><label class="bp-tick"><input type="checkbox" id="bpAllCols" /> File columns</label><span class="hint" id="bpAllCount" role="status"></span></div><div class="bp-scroll" id="bpAllRows"></div>`;
+        drawRows();
+      }
+      function drawRows() {
+        const cols = all.levels, find = $("bpAllFind").value.trim().toLowerCase(), show = $("bpAllShow").value, priced = cols.filter((l) => l.set);
+        const own = $("bpAllCols").checked ? all.heads : []; // the file's own columns, as they came in
+        const rows = all.rows.filter((r) => (!find || r.m.toLowerCase().includes(find) || r.d.toLowerCase().includes(find)) && (!show || priced.some((l) => isIt[show](r, r.l[l.id]))));
+        $("bpAllCount").textContent = count(rows.length, "item");
+        const cell = (r, l) => {
+          const c = r.l[l.id], k = cellCost(r, c), own = l.ownCost ? `<small>cost ${k == null ? "—" : money(k)}</small>` : "";
+          if (c.p == null) return `<td>—${own}</td>`;
+          const under = isIt.under(r, c), was = !all.compared ? "" : c.w == null ? `<small>new</small>` : c.w === c.p ? `<small>same</small>` : `<small class="${c.p > c.w ? "up" : "down"}">was ${money(c.w)}</small>`;
+          return `<td>${under ? `<b class="bad">${money(c.p)}</b>` : money(c.p)}${c.h ? `<small>minimum</small>` : ""}${k != null && c.p ? `<small${under ? ` class="bad"` : ""}>${percent((c.p - k) / c.p)} margin</small>` : ""}${own}${was}</td>`;
+        };
+        $("bpAllRows").innerHTML = !rows.length ? `<div class="hint">No item matches.</div>`
+          : `<table class="bp-items"><thead><tr><th scope="col">Model</th>${own.map((h) => `<th scope="col" class="fc">${esc(h)}</th>`).join("")}<th scope="col">Our cost</th>${cols.map((l) => `<th scope="col">${esc(l.name)}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, most).map((r) => `<tr><td><b>${esc(r.m)}</b><small>${esc(r.d)}</small></td>${own.map((h, k) => `<td class="fc">${r.f[k] == null ? "—" : money(r.f[k])}</td>`).join("")}<td>${r.c == null ? "—" : money(r.c)}</td>${cols.map((l) => cell(r, l)).join("")}</tr>`).join("")}</tbody></table>`
+          + (rows.length > most ? `<button type="button" class="quiet" id="bpAllMore" style="margin-top:12px;">Show more</button>` : "");
+      }
+      $("bpAllBody").addEventListener("input", (e) => { if (all && e.target.id === "bpAllFind") { most = 200; drawRows(); } });
+      $("bpAllBody").addEventListener("change", (e) => { if (all && (e.target.id === "bpAllShow" || e.target.id === "bpAllCols")) { most = 200; drawRows(); } });
+      $("bpAllBody").addEventListener("click", (e) => { if (all && e.target.id === "bpAllMore") { most += 400; drawRows(); } });
+      $("bpAllClose").addEventListener("click", () => $("bpAll").close());
+      $("bpAll").addEventListener("click", (e) => { if (e.target === $("bpAll")) $("bpAll").close(); });
+      $("bpAll").addEventListener("close", () => { all = null; send = null; $("bpAllBody").innerHTML = ""; }); // dealer cost does not stay on the page, and a send waits
+      $("bpAllSend").addEventListener("click", () => { if (all) openSend(all.brand); });
+      $("bpAllBack").addEventListener("click", () => { if (send) seePrices(send.brand); });
+
+      // ---- sending to NetSuite: every change set out first, then the send, which goes on only while this is open ----
+      const LEFT = { missing: "not in NetSuite", model: "NetSuite has a different model for that number", inactive: "inactive in NetSuite", kind: "a kind of item Agility does not change" };
+      const SEND_SHOW = [["send", "To send"], ["under", "Under cost"], ["big", "Changing over 20%"], ["left", "Left out"], ["", "All items"]];
+      let send = null, running = false;
+      const levelName = (id) => (data.levels.find((l) => l.id === String(id)) || {}).name || `Level ${id}`;
+      const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${d.toLocaleDateString("en-US", { month: "numeric", day: "numeric", year: "2-digit" })}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`; };
+      const both = (p, c) => [p ? count(p, "price") : "", c ? count(c, "cost row") : ""].filter(Boolean).join(" and ");
+      const told = (p) => `<div class="bp-msg" style="margin:0 0 12px;">${esc(p.message)}${p.detail ? `<small>NetSuite said: ${esc(p.detail)}</small>` : ""}</div>`;
+      const differs = (c) => ["fresh", "up", "down"].includes(c.op) || ["fresh", "change"].includes(c.cop);
+
+      async function openSend(brand) {
+        all = null; send = { brand, plan: null, open: null, last: [], levels: null, underCost: false, problem: null, paused: true, sure: false, show: "send", find: "", most: 200 };
+        $("bpAllTitle").textContent = `Send ${brand} to NetSuite`; $("bpAllSub").textContent = ""; $("bpAllSend").hidden = true; $("bpAllBack").hidden = false;
+        $("bpAllBody").innerHTML = `<div class="hint">Reading from NetSuite…</div>`;
+        await review(true); // opened, it starts from what NetSuite has this minute; ticking a level works on that same read
+      }
+      // Every change, counted and listed, for the levels ticked. Or the send that is not finished.
+      async function review(refresh) {
+        const mine = send; if (!mine) return;
+        $("bpAllBody").classList.add("busy");
+        try {
+          const out = await api("/api/brand-pricing/send/review", { brand: mine.brand, ...(mine.levels ? { levels: [...mine.levels] } : {}), underCost: mine.underCost, ...(refresh ? { refresh: true } : {}) });
+          if (send !== mine) return;
+          mine.last = out.last || []; mine.sure = false; mine.problem = null;
+          if (out.open) { mine.open = out.open; mine.plan = null; mine.paused = true; }
+          else { mine.plan = out; mine.open = null; mine.levels = new Set(out.levels.filter((l) => l.chosen).map((l) => l.id)); }
+          drawSend();
+        } catch (err) { if (send === mine) $("bpAllBody").innerHTML = told({ message: err.message, detail: err.detail }); }
+        finally { $("bpAllBody").classList.remove("busy"); }
+      }
+      function drawSend() {
+        if (!send) return;
+        if (send.open) return drawGoing();
+        const p = send.plan, s = p.sending, last = send.last[0], any = s.prices + s.costs > 0;
+        $("bpAllSub").textContent = [p.file.name, count(p.items, "item"), `from NetSuite ${clock(p.readAt)}`].join(" · ");
+        const parts = (list) => list.filter(([k]) => k).map(([k, t]) => `${n(k)} ${t}`).join(" · ") || "none";
+        const card = (l) => `<div class="bp-card${l.chosen ? "" : " off"}"><label class="bp-pickl"><input type="checkbox" data-lv="${esc(l.id)}"${l.chosen ? " checked" : ""} /><b>${esc(l.name)}</b></label>`
+          + `<span>Prices</span> ${parts([[l.price.fresh, "new"], [l.price.up, "up"], [l.price.down, "down"], [l.price.same, "the same"], [l.price.none, "with no price"]])}`
+          + `<br><span>Cost rows</span> ${parts([[l.cost.fresh, "new"], [l.cost.change, "changed"], [l.cost.same, "the same"], [l.cost.none, "with no cost"], [l.cost.twice, "with two rows in NetSuite"]])}`
+          + (l.under ? `<br><span class="bad">${n(l.under)} under cost</span>` : "") + (l.big ? `<br><span class="warn">${n(l.big)} changing over 20%</span>` : "") + `</div>`;
+        const left = Object.entries(p.left).filter(([, k]) => k).map(([why, k]) => `<div>${count(k, "item")} left out: ${LEFT[why]}.</div>`).join("");
+        $("bpAllBody").innerHTML = `<div class="bp-send-top">${any ? `<b>${both(s.prices, s.costs)}</b> to send, on ${count(s.items, "item")}.` : `<b>Nothing to send.</b>`}</div>`
+          + `<div class="bp-cards">${p.levels.map(card).join("")}</div>`
+          + (left ? `<div class="bp-left">${left}</div>` : "")
+          + (p.under ? `<label class="bp-tick bp-under"><input type="checkbox" id="bpSendUnder"${send.underCost ? " checked" : ""} /> Send the ${n(p.under)} under cost too</label>` : "")
+          + `<div class="bp-send-go"><button type="button" class="go" id="bpSendGo"${any ? "" : " disabled"}>${send.sure ? `Yes, send ${both(s.prices, s.costs)}` : "Send to NetSuite"}</button><button type="button" class="quiet" id="bpSendAgain">Check NetSuite again</button><span class="hint" id="bpSendSay" role="status"></span></div>`
+          + (last ? `<div class="hint bp-last">Last sent ${esc(when(last.startedAt))}: ${both(last.prices.sent, last.costs.sent) || "nothing"}${last.prices.failed + last.costs.failed ? `, ${n(last.prices.failed + last.costs.failed)} not sent` : ""}${last.state === "stopped" ? ", stopped" : ""}. <a href="/api/brand-pricing/send/${esc(last.id)}/record.csv">Download</a></div>` : "")
+          + `<div class="bp-tools"><input type="search" id="bpSendFind" placeholder="Find a model" aria-label="Find a model" autocomplete="off" value="${esc(send.find)}" /><select id="bpSendShow" aria-label="Show">${SEND_SHOW.map(([v, t]) => opt(v, t, v === send.show)).join("")}</select><span class="hint" id="bpSendCount" role="status"></span></div><div class="bp-scroll" id="bpSendRows"></div>`;
+        drawSendRows();
+      }
+      const sendIs = {
+        send: (r) => Object.values(r.l).some((c) => c.sp || c.sc), under: (r) => !r.why && Object.values(r.l).some((c) => c.u),
+        big: (r) => !r.why && Object.values(r.l).some((c) => c.b), left: (r) => !!r.why
+      };
+      function drawSendRows() {
+        const p = send.plan, find = send.find.trim().toLowerCase();
+        const rows = p.rows.filter((r) => (!find || r.m.toLowerCase().includes(find) || r.d.toLowerCase().includes(find)) && (!send.show || sendIs[send.show](r)));
+        $("bpSendCount").textContent = count(rows.length, "item");
+        const cell = (r, l) => {
+          const c = r.l[l.id];
+          if (c.p == null) return `<td class="idle">—</td>`;
+          const price = c.op === "fresh" ? `<small>new</small>` : c.op === "same" ? `<small>same</small>` : `<small class="${c.op}">was ${money(c.w)}</small>`;
+          const cost = c.c == null ? `<small>no cost</small>` : `<small${c.u ? ` class="bad"` : ""}>cost ${money(c.c)}${c.cop === "fresh" ? ", new" : c.cop === "change" ? `, was ${money(c.cw)}` : c.cop === "twice" ? ", two rows in NetSuite" : ""}</small>`;
+          const held = !r.why && l.chosen && c.u && differs(c) && !c.sp && !c.sc ? `<small class="bad">held back</small>` : "";
+          return `<td${c.sp || c.sc ? "" : ` class="idle"`}>${c.u ? `<b class="bad">${money(c.p)}</b>` : money(c.p)}${price}${cost}${held}</td>`;
+        };
+        $("bpSendRows").innerHTML = !rows.length ? `<div class="hint">${send.show === "send" ? "Nothing to send." : "No item matches."}</div>`
+          : `<table class="bp-items"><thead><tr><th scope="col">Model</th>${p.levels.map((l) => `<th scope="col">${esc(l.name)}</th>`).join("")}</tr></thead><tbody>${rows.slice(0, send.most).map((r) => `<tr><td><b>${esc(r.m)}</b><small>${esc(r.d)}</small>${r.why ? `<small class="bad keep">Left out: ${LEFT[r.why]}${r.theirs ? ` (${esc(r.theirs)})` : ""}</small>` : ""}</td>${p.levels.map((l) => cell(r, l)).join("")}</tr>`).join("")}</tbody></table>`
+          + (rows.length > send.most ? `<button type="button" class="quiet" id="bpSendMore" style="margin-top:12px;">Show more</button>` : "");
+      }
+      // A send under way, waiting, stopped or done.
+      function drawGoing() {
+        const o = send.open, total = o.prices.all + o.costs.all, gone = o.prices.sent + o.prices.failed + o.costs.sent + o.costs.failed, bad = o.prices.failed + o.costs.failed, going = o.state === "sending", k = o.checked;
+        $("bpAllSub").textContent = [o.file, `started ${when(o.startedAt)}`].join(" · ");
+        const head = going ? (send.paused ? `<b>Not finished.</b> ${n(gone)} of ${n(total)} done.` : `<b>Sending…</b> ${n(gone)} of ${n(total)}`)
+          : o.state === "stopped" ? `<b>Stopped.</b> ${both(o.prices.sent, o.costs.sent) || "Nothing"} sent, ${n(total - gone)} not sent.`
+          : `<b>Sent.</b> ${both(o.prices.sent, o.costs.sent) || "Nothing went."}`;
+        const check = going || (o.state === "stopped" && !k) ? "" : !k ? `<div class="bp-check">NetSuite could not be checked afterwards. <button type="button" class="quiet" id="bpSendCheck">Check again</button></div>`
+          : `<div class="bp-check">${k.differ ? `<span class="bad">${n(k.differ)} different in NetSuite.</span> ${k.first.map((d) => `${esc(d.model)} ${esc(levelName(d.level))} ${d.kind}`).join(", ")}` : k.prices + k.costs ? "Checked against NetSuite: every one is there." : ""}`
+            + (k.also.length ? `<div>NetSuite also changed ${k.also.map((a) => `${esc(levelName(a.level))} on ${count(a.n, "item")}`).join(" and ")}.</div>` : "") + `</div>`;
+        const failed = !o.failed.length ? "" : `<h4 class="bp-h">${n(bad)} not sent</h4><div class="bp-scroll"><table class="bp-items bp-failed"><thead><tr><th scope="col">Model</th><th scope="col">What</th><th scope="col">NetSuite said</th></tr></thead><tbody>${o.failed.map((f) => `<tr><td><b>${esc(f.model)}</b></td><td>${f.kind === "cost" ? "Cost" : "Price"}: ${esc(f.level)}</td><td>${esc(f.error)}</td></tr>`).join("")}</tbody></table></div>`;
+        $("bpAllBody").innerHTML = `<div class="bp-send-top">${head}</div><progress class="bp-bar" max="${total || 1}" value="${gone}" aria-label="Sent so far"></progress>`
+          + (going && !send.paused ? `<div class="hint">Keep this page open.</div>` : "")
+          + (send.problem ? told(send.problem) : "")
+          + `<div class="bp-send-go">${going ? (send.paused ? `<button type="button" class="go" id="bpSendOn">Continue</button>` : "") + `<button type="button" class="quiet" id="bpSendStop">Stop</button>` : `<button type="button" class="go" id="bpSendDone">Done</button><a class="bp-a" href="/api/brand-pricing/send/${esc(o.id)}/record.csv">Download what was sent</a>`}</div>`
+          + check + failed;
+      }
+      // The send goes on for as long as this is open and nobody has stopped it: one call sends the next few.
+      async function runSend() {
+        if (running || !send || !send.open) return;
+        const mine = send; running = true; mine.paused = false; mine.problem = null; drawSend();
+        try {
+          while (send === mine && !mine.paused && mine.open.state === "sending") {
+            const out = await api("/api/brand-pricing/send/step", { id: mine.open.id });
+            mine.open = out.open;
+            if (out.problem) { mine.problem = out.problem; mine.paused = true; }
+            if (send === mine) drawSend();
+          }
+        } catch (err) { mine.problem = { message: err.message, detail: err.detail || "" }; mine.paused = true; if (send === mine) drawSend(); }
+        finally { running = false; }
+      }
+      $("bpAllBody").addEventListener("click", async (e) => {
+        const t = e.target, mine = send; if (!mine) return;
+        if (t.id === "bpSendMore") { mine.most += 400; drawSendRows(); }
+        else if (t.id === "bpSendAgain") review(true);
+        else if (t.id === "bpSendGo") {
+          if (!mine.sure) { mine.sure = true; t.textContent = `Yes, send ${both(mine.plan.sending.prices, mine.plan.sending.costs)}`; return; }
+          t.disabled = true;
+          try {
+            const out = await api("/api/brand-pricing/send/start", { brand: mine.brand, levels: [...mine.levels], underCost: mine.underCost, key: mine.plan.key });
+            if (send !== mine) return;
+            mine.open = out.open; mine.plan = null; runSend();
+          } catch (err) { if (send !== mine) return; mine.sure = false; drawSend(); $("bpSendSay").textContent = err.message; $("bpSendSay").classList.add("bad"); }
+        } else if (t.id === "bpSendOn") runSend();
+        else if (t.id === "bpSendStop" || t.id === "bpSendCheck") {
+          mine.paused = true; t.disabled = true;
+          try { mine.open = (await api(`/api/brand-pricing/send/${t.id === "bpSendStop" ? "stop" : "check"}`, { id: mine.open.id })).open; mine.problem = null; }
+          catch (err) { mine.problem = { message: err.message, detail: err.detail || "" }; }
+          if (send === mine) drawSend();
+        } else if (t.id === "bpSendDone") seePrices(mine.brand, null, false, true);
+      });
+      $("bpAllBody").addEventListener("change", (e) => {
+        const t = e.target; if (!send || !send.plan) return;
+        if (t.dataset.lv) { if (t.checked) send.levels.add(t.dataset.lv); else send.levels.delete(t.dataset.lv); review(); }
+        else if (t.id === "bpSendUnder") { send.underCost = t.checked; review(); }
+        else if (t.id === "bpSendShow") { send.show = t.value; send.most = 200; drawSendRows(); }
+      });
+      $("bpAllBody").addEventListener("input", (e) => { if (send && send.plan && e.target.id === "bpSendFind") { send.find = e.target.value; send.most = 200; drawSendRows(); } });
+      $("bpSee").addEventListener("click", () => { if (draft) seePrices(draft.brand, rule(), changed()); });
+
+      $("bpList").addEventListener("click", (e) => {
+        const row = e.target.closest("tr[data-key]"); if (!row) return;
+        if (e.target.closest(".bp-edit")) { $("bpDid").textContent = ""; openDrawer(row.dataset.key); }
+        else if (e.target.closest(".bp-see")) seePrices(brands().find((b) => b.key === row.dataset.key).brand);
+      });
       $("bpFind").addEventListener("input", draw);
       $("bpTodo").addEventListener("change", draw);
       $("bpRefresh").addEventListener("click", () => { $("bpDid").textContent = ""; load(true); });

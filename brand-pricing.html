@@ -159,6 +159,13 @@
     }
     html[data-theme="dark"] .bp-msg { background: #3a2a0a; color: #fcd34d; }
     html[data-theme="dark"] .bp-tag { background: #3a2a0a; color: #fcd34d; }
+    /* The Website card (12/28): the strikethrough, and the switch that puts the brand's Online Price on the website. */
+    .bp-tag.web { background: #dcfce7; color: #14532d; }
+    html[data-theme="dark"] .bp-tag.web { background: #12331f; color: #86efac; }
+    .bp-web-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 6px; }
+    .bp-web-row .state { font-size: 13.5px; font-weight: 700; }
+    .bp-web-row .state.on { color: #166534; }
+    html[data-theme="dark"] .bp-web-row .state.on { color: #86efac; }
     html[data-theme="dark"] .bp-ok { color: #86efac; }
     html[data-theme="dark"] .bp-chip { border-color: #3a4a66; color: #e5e7eb; }
     html[data-theme="dark"] .bp-chip.feed { background: #1b2740; }
@@ -271,6 +278,9 @@
       const fileText = (f) => [count(f.items, "item"), shortDay(f.starts) ? `starts ${shortDay(f.starts)}` : "", shortDay(f.ends) ? `ends ${shortDay(f.ends)}` : ""].filter(Boolean).join(" · ");
 
       let data = null, draft = null, first = "", busy = false, sums = null, asked = 0, waiting = 0;
+      // The website (12/28): which brands sell at their Online Price there (by brand key), and the open brand's card.
+      let webOn = new Set(), web = null, webBusy = false;
+      async function loadWeb() { try { const out = await api("/api/brand-pricing/website"); webOn = new Set(out.brands.filter((b) => b.on).map((b) => b.key)); draw(); } catch { /* the list still shows; the tag is left off */ } }
       const brands = () => (data ? data.suppliers.flatMap((g) => g.brands) : []);
 
       // ---- the list ----
@@ -287,7 +297,7 @@
           const names = new Map(b.levels.map((l) => [l.id, l.name])), lost = new Set(b.missing.map(headKey));
           const chips = b.levels.map((l) => `<span class="bp-chip${l.feed ? " feed" : heads(l).some((h) => lost.has(headKey(h))) ? " lost" : l.use === "none" ? " off" : l.use ? "" : " todo"}">${esc(l.name)} <b>${esc(ruleText(l, names))}</b></span>`).join("");
           const cost = costText(b.cost);
-          return `<tr data-key="${esc(b.key)}"><td class="name">${esc(b.brand)}${b.toSet === 0 ? ` <span class="bp-ok" role="img" aria-label="Finished" title="Finished">✓</span>` : ""}${b.gone ? ` <span class="bp-tag">Not in NetSuite</span>` : ""}</td>`
+          return `<tr data-key="${esc(b.key)}"><td class="name">${esc(b.brand)}${b.toSet === 0 ? ` <span class="bp-ok" role="img" aria-label="Finished" title="Finished">✓</span>` : ""}${b.gone ? ` <span class="bp-tag">Not in NetSuite</span>` : ""}${webOn.has(b.key) ? ` <span class="bp-tag web">On the website</span>` : ""}</td>`
             + `<td class="file"><span class="bp-lab">File</span>${b.file ? `${esc(b.file.name.replace(/\.(xlsx|xlsm|xls)$/i, ""))} <small>${esc(fileText(b.file))}</small>` : `<span class="none">None</span>`}</td>`
             + `<td class="cost"><span class="bp-lab">Cost</span>${cost ? esc(cost) : `<span class="none">Not set</span>`}</td>`
             + `<td class="lv"><div class="bp-chips">${chips}</div>${b.missing.length ? `<div class="bp-lost">Not in the file: ${esc(b.missing.join(", "))}</div>` : ""}</td>`
@@ -301,7 +311,7 @@
         $("bpRefresh").disabled = true;
         if (!data) $("bpList").innerHTML = `<div class="hint" style="margin-top:10px;">Reading from NetSuite…</div>`;
         else if (refresh) $("bpSub").textContent = "Reading from NetSuite…";
-        try { data = await api(`/api/brand-pricing${refresh ? "?refresh=1" : ""}`); draw(); }
+        try { data = await api(`/api/brand-pricing${refresh ? "?refresh=1" : ""}`); draw(); loadWeb(); }
         catch (err) { $("bpMsg").hidden = false; $("bpMsg").textContent = err.message; if (!data) $("bpList").innerHTML = ""; else draw(); }
         finally { $("bpRefresh").disabled = false; }
       }
@@ -363,11 +373,69 @@
             + optRow("Or, if lower", `<select data-f="low" aria-label="Cost: a quote, if lower">${sources(c.low, [["", "None"]])}</select>`)
             + optRow("Less", `<select data-f="less" aria-label="Cost: less an allowance">${sources(c.less, [["", "Nothing"]])}</select>`) + `</details>` : "")
           + `</div><h4>Prices</h4>${levels}`
+          + `<h4>Website</h4><div class="bp-lv bp-web" id="bpWeb">${webHtml()}</div>`
           + (more.length ? `<label class="bp-row"><span>Add a level</span><select id="bpAdd">${opt("", "Pick a level", true)}${more.map((x) => opt(x.id, x.name)).join("")}</select></label>` : "")
           + (from.length ? `<label class="bp-row"><span>Copy from</span><select id="bpCopy">${opt("", "Pick a brand", true)}${from.map((b) => opt(b.key, b.brand)).join("")}</select></label>` : "")
           + `<label class="bp-row"><span>Note</span><textarea id="bpNote" maxlength="500" rows="2">${esc(draft.note)}</textarea></label>`;
       }
       const focusOn = (sel) => { const el = $("bpBody").querySelector(sel); if (el) el.focus({ preventScroll: false }); };
+
+      // ---- the Website card (12/28): the brand's strikethrough price, and whether the website sells at its Online Price.
+      // It works on the SAVED rules, and saves by itself: it is not part of Save. Nothing here shows a cost.
+      const onlineOf = () => draft.levels.find((l) => /^online\b/i.test(String(l.name || "").trim())) || null;
+      const day = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${added(iso)}, ${clock(iso)}`; };
+      function webHtml() {
+        if (!web || web.key !== draft.key) return `<div class="bp-sum">${web && web.error ? `<span class="bad">${esc(web.error)}</span>` : "Working out the website's prices…"}</div>`;
+        const online = onlineOf(), c = web.counts || {}, f = draft.file;
+        const levels = draft.levels.filter((l) => (!online || l.id !== online.id) && (l.feed || l.use === "set"));
+        const here = f ? f.heads.find((h) => headKey(h) === headKey(srcHead(web.strike))) : null;
+        const pick = `<span class="bp-lv-rule"><select id="bpWebStrike" aria-label="Strikethrough price"${webBusy ? " disabled" : ""}>${opt("", "None", !web.strike)}`
+          + (f ? `<optgroup label="Price file">${f.heads.map((h) => opt(`col:${h}`, h, h === here)).join("")}</optgroup>` : "")
+          + (levels.length ? `<optgroup label="Or a level">${levels.map((l) => opt(`level:${l.id}`, l.name, web.strike === `level:${l.id}`)).join("")}</optgroup>` : "")
+          + (web.strike && !here && !levels.some((l) => web.strike === `level:${l.id}`) ? opt(web.strike, web.strikeName || "…", true) : "") + `</select></span>`;
+        const sum = !f ? "Add the price file first." : !c.set ? "Set the Online Price first, and save."
+          : [`${share(c.priced || 0, c.items || 0)} sell at the ${esc(c.online || "Online Price")}`, c.none ? `${n(c.none)} request a quote` : "", c.under ? `${n(c.under)} under cost` : "", web.strike ? `${n(c.struck || 0)} struck through` : "", c.notInFile ? `${n(c.notInFile)} more not in the file: request a quote` : ""].filter(Boolean).join(" · ");
+        const state = web.on ? `<span class="state on">On the website</span><span class="hint">${web.workedAt ? `as of ${esc(day(web.workedAt))}` : ""}</span>` : `<span class="state">Not on the website</span>`;
+        const act = web.on ? `<button type="button" class="quiet" id="bpWebOff"${webBusy ? " disabled" : ""}>Stop using on the website</button>`
+          : web.sure ? `<button type="button" class="go" id="bpWebYes"${webBusy ? " disabled" : ""}>Yes, sell ${esc(draft.brand)} at its Online Price</button><button type="button" class="quiet" id="bpWebNo">No</button>`
+          : `<button type="button" class="quiet" id="bpWebOn"${webBusy || !f || !c.set || !c.priced ? " disabled" : ""}>Use on the website</button>`;
+        return `<div class="bp-lv-head"><b>Strikethrough price</b></div>${pick}<div class="bp-sum">${sum}</div>`
+          + (web.problem ? `<div class="bp-sum"><span class="bad">${esc(web.problem)}</span></div>` : "")
+          + `<div class="bp-web-row">${state}${act}</div>`;
+      }
+      const paintWeb = () => { const el = $("bpWeb"); if (el && draft) el.innerHTML = webHtml(); };
+      async function lookWeb() {
+        if (!draft) return;
+        const key = draft.key; web = null; paintWeb();
+        try { const out = await api("/api/brand-pricing/website/look", { brand: draft.brand }); if (draft && draft.key === key) web = { ...out, key }; }
+        catch (err) { if (draft && draft.key === key) web = { key: "", error: err.message }; }
+        paintWeb();
+      }
+      // One change to the website: the strikethrough, or the switch. The rules have to be saved first, because the
+      // website sells at what is saved, not at what is half picked here.
+      async function setWeb(body, done) {
+        if (!draft || webBusy) return;
+        if (changed()) { say("Save first. The website uses the saved rules.", true); paintWeb(); return; }
+        const key = draft.key; webBusy = true; paintWeb(); say("");
+        try {
+          const out = await api("/api/brand-pricing/website", { brand: draft.brand, ...body });
+          if (draft && draft.key === key) { web = { ...out, key }; say(done(out)); }
+          if (out.on) webOn.add(key); else webOn.delete(key);
+          draw();
+        } catch (err) { if (draft && draft.key === key) { if (web) web.sure = false; say(err.message, true); } }
+        finally { webBusy = false; paintWeb(); }
+      }
+      $("bpBody").addEventListener("change", (e) => {
+        if (e.target.id !== "bpWebStrike" || !draft) return;
+        setWeb({ strike: e.target.value }, (out) => (out.strikeName ? `${out.strikeName} is struck through${out.on ? " on the website" : ""}.` : "Nothing is struck through."));
+      });
+      $("bpBody").addEventListener("click", (e) => {
+        if (!draft || !web) return;
+        if (e.target.id === "bpWebOn") { if (changed()) { say("Save first. The website uses the saved rules.", true); return; } web.sure = true; paintWeb(); focusOn("#bpWebYes"); }
+        else if (e.target.id === "bpWebNo") { web.sure = false; paintWeb(); focusOn("#bpWebOn"); }
+        else if (e.target.id === "bpWebYes") setWeb({ on: true }, (out) => `${out.brand} is on the website at its Online Price.`);
+        else if (e.target.id === "bpWebOff") setWeb({ on: false }, (out) => `${out.brand} is off. The website prices it as it did before.`);
+      });
       const focusEdit = (key) => { const el = [...document.querySelectorAll("#bpList tr[data-key]")].find((r) => r.dataset.key === key); if (el) el.querySelector(".bp-edit").focus({ preventScroll: true }); };
 
       // Under each pick: one of the brand's own items worked through, and how all of them come out.
@@ -417,8 +485,8 @@
           cost: { pick: copy(b.cost.pick), or: copy(b.cost.or), low: b.cost.low, less: b.cost.less }, costOpen: !!(b.cost.or || b.cost.low || b.cost.less),
           levels: b.levels.map((l) => ({ ...l, pick: copy(l.pick), or: copy(l.or), cost: copy(l.cost), open: !!(l.or || l.round || l.floor || l.cost) }))
         };
-        first = JSON.stringify(rule()); sums = null; say(""); drawDrawer();
-        $("bpDrawer").showModal(); $("bpBody").scrollTop = 0; work();
+        first = JSON.stringify(rule()); sums = null; web = null; say(""); drawDrawer();
+        $("bpDrawer").showModal(); $("bpBody").scrollTop = 0; work(); lookWeb();
       }
       // Another brand's rules laid over this one's: its cost, and every level it has a rule for (and any level
       // those follow). Levels this brand has that the other does not keep what they have. Nothing is saved yet.
@@ -501,7 +569,7 @@
           data = out; draw();
           if (!draft || draft.key !== key) return;
           keepOpen(); draft.file = brands().find((b) => b.key === key)?.file || null; sums = null;
-          drawDrawer(); say(after(out)); focusOn("#bpAddFile"); await work();
+          drawDrawer(); say(after(out)); focusOn("#bpAddFile"); await work(); lookWeb();
         } catch (err) { say(err.message, true); }
         finally { busy = false; $("bpSave").disabled = false; }
       }
@@ -618,7 +686,6 @@
         $("bpAllBody").innerHTML = `<div class="bp-send-top">${any ? `<b>${both(s.prices, s.costs)}</b> to send, on ${count(s.items, "item")}.` : `<b>Nothing to send.</b>`}</div>`
           + `<div class="bp-cards">${p.levels.map(card).join("")}</div>`
           + (left ? `<div class="bp-left">${left}</div>` : "")
-          + (p.under ? `<label class="bp-tick bp-under"><input type="checkbox" id="bpSendUnder"${send.underCost ? " checked" : ""} /> Send the ${n(p.under)} under cost too</label>` : "")
           + `<div class="bp-send-go"><button type="button" class="go" id="bpSendGo"${any ? "" : " disabled"}>${send.sure ? `Yes, send ${both(s.prices, s.costs)}` : "Send to NetSuite"}</button><button type="button" class="quiet" id="bpSendAgain">Check NetSuite again</button><span class="hint" id="bpSendSay" role="status"></span></div>`
           + (last ? `<div class="hint bp-last">Last sent ${esc(when(last.startedAt))}: ${both(last.prices.sent, last.costs.sent) || "nothing"}${last.prices.failed + last.costs.failed ? `, ${n(last.prices.failed + last.costs.failed)} not sent` : ""}${last.state === "stopped" ? ", stopped" : ""}. <a href="/api/brand-pricing/send/${esc(last.id)}/record.csv">Download</a></div>` : "")
           + `<div class="bp-tools"><input type="search" id="bpSendFind" placeholder="Find a model" aria-label="Find a model" autocomplete="off" value="${esc(send.find)}" /><select id="bpSendShow" aria-label="Show">${SEND_SHOW.map(([v, t]) => opt(v, t, v === send.show)).join("")}</select><span class="hint" id="bpSendCount" role="status"></span></div><div class="bp-scroll" id="bpSendRows"></div>`;
@@ -698,7 +765,6 @@
       $("bpAllBody").addEventListener("change", (e) => {
         const t = e.target; if (!send || !send.plan) return;
         if (t.dataset.lv) { if (t.checked) send.levels.add(t.dataset.lv); else send.levels.delete(t.dataset.lv); review(); }
-        else if (t.id === "bpSendUnder") { send.underCost = t.checked; review(); }
         else if (t.id === "bpSendShow") { send.show = t.value; send.most = 200; drawSendRows(); }
       });
       $("bpAllBody").addEventListener("input", (e) => { if (send && send.plan && e.target.id === "bpSendFind") { send.find = e.target.value; send.most = 200; drawSendRows(); } });

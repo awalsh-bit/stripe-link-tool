@@ -118,7 +118,7 @@
         {
           key: "inventory", title: "Serialized Inventory", cadence: "DAILY",
           src: "ePASS → Inventory → ExportModel…xlsx (serialized export)",
-          desc: "Every unit in stock with its serial number and status. Feeds the Clearance Hit List and the Online Shop — the shop AUTO-PAUSES checkout when this is more than 48 hours old, so this is the one that can't slip.",
+          desc: "Every unit in stock with its serial number and status. Feeds Inventory Lookup and the Online Shop — the shop AUTO-PAUSES checkout when this is more than 48 hours old, so this is the one that can't slip.",
           endpoint: "/api/epass-uploads/inventory", field: "report", fresh: [26, 48]
         },
         {

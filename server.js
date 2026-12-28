@@ -288,6 +288,8 @@ import { addNetsuiteItemsRoutes, netsuiteItemsUploadRefusal, netsuiteItemsLive }
 import { shopProductDetails } from "./lib/shop-product-details.js";
 import { shopOutletOnly, shopListed, shopListedItems, outletHomeNumbers, MAIN_WEBSITE_URL } from "./lib/shop-outlet.js";
 import { buildWebsiteFeed, websiteFeedXml } from "./lib/website-merchant-feed.js";
+import { listWebsitePrices } from "./lib/website-prices.js";
+import { addWebsitePriceRoutes } from "./lib/website-prices-routes.js";
 import { listSkillsets, listSkillsetItems, saveSkillset, orderSkillsets, removeSkillset, assignSkillset, codeSkillsetResolver, serviceLinkResolver, listServiceCodeLinks, setServiceCodeLink, clearServiceCodeLink, serviceKey, miscItemId, MISC_ITEM_PREFIX, NS_ITEM_PREFIX } from "./lib/skillsets.js";
 import {
   buildStops as buildCapacityStops, computeDay as computeCapacityDay, jobFit as capacityJobFit, personDay as personCapacityDay, crewDay as crewCapacityDay,
@@ -8693,7 +8695,7 @@ const SHOP_STOCK_LOW_MAX = 3; // 1–3 units = Low Stock, 4+ = In Stock
 //   brandMap              — model → { brand } (NetSuite catalog / snapshot)
 //   brandNames            — brand CODE → name, learned from the clearance list
 //   clearanceUnitKeys     — model|serial keys the clearance list already prices
-function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = ({ brand }) => brand, images, mapPolicy, mapFloor, mapRegular = {}, statusById, clearanceUnitKeys, mapExemptFor = () => "", pageKeys = new Set(), accessoryKeys = new Set(), l1MapBrand = () => false }) {
+function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = ({ brand }) => brand, images, mapPolicy, mapFloor, mapRegular = {}, statusById, clearanceUnitKeys, mapExemptFor = () => "", pageKeys = new Set(), accessoryKeys = new Set(), l1MapBrand = () => false, webPrices = null }) {
   const brandRule = shopBrandRules();
   const byModel = new Map();
   const heldByModel = new Map(); // ALL units spoken for / reserved, per model (for the stock table)
@@ -8741,7 +8743,11 @@ function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = 
   for (const g of byModel.values()) {
     const cfg = settings[g.key] || {};
     const available = g.units.filter((x) => !statusById.has(x.id)); // sold / held / web-locked
-    const price = cfg.price != null && cfg.price > 0 ? cfg.price : (g.list > 0 ? g.list : 0);
+    // Brand Pricing Strategy on the website (12/28): a model of a brand switched on there sells at that brand's
+    // Online Price, and has no price here when the brand gives it none ("request for quote to start"). The Store
+    // Catalog's own price for the model and ePASS's are not looked at. Every other model is priced as before.
+    const web = webPrices ? webPrices.get(g.key) || null : null;
+    const price = web ? (web.price > 0 ? web.price : 0) : cfg.price != null && cfg.price > 0 ? cfg.price : (g.list > 0 ? g.list : 0);
     const ns = brandMap[g.model.toUpperCase()] || {};
     const brandWas = ns.brand || brandNames[g.brandCode.toUpperCase()]
       || (g.brandCode.length > 3 ? g.brandCode.charAt(0) + g.brandCode.slice(1).toLowerCase() : g.brandCode); // SAMSUNG → Samsung; FP stays FP
@@ -8780,7 +8786,7 @@ function shopStockItems({ snapshot, settings, brandMap, brandNames, nameBrand = 
         stock: available.length, stockLevel: available.length > SHOP_STOCK_LOW_MAX ? "in" : "low",
         image: images[g.key] || "", price: Math.round(price * 100) / 100, noPrice: !price,
         deal: shopDealGroupFor({ product: g.prod, subclass: g.subclass, category: g.category, price }), ...shopDealSlot({ product: g.prod, subclass: g.subclass, category: g.category, price }), mapPublic, mapExempt, mapFloor: Number.isFinite(Number(floor)) ? Number(floor) : null,
-        mapRegular: Number(mapRegular[g.key]) > 0 ? Number(mapRegular[g.key]) : null, // the price without promotions (11/18) — see regularPriceToShow
+        mapRegular: web ? (web.strike > 0 ? web.strike : null) : Number(mapRegular[g.key]) > 0 ? Number(mapRegular[g.key]) : null, // priced on Brand Pricing Strategy (12/28): its Strikethrough price, and never the feed's; // the price without promotions (11/18) — see regularPriceToShow
         badge: cfg.badge || "", badgeStyle: cfg.badgeStyle || "red", hideStockBadge: !!cfg.hideStockBadge,
         ...(anyPrice ? { anyPrice: true } : {}), ...(rule.noPromo ? { noPromo: true } : {}), // the brand's row on the grid (12/9)
         ...(accessorySell ? { gridHidden: true } : {})
@@ -8928,6 +8934,10 @@ async function computeShopCatalogFresh() {
     // If the DB is down, sell nothing rather than something already sold.
     throw new Error("Shop availability is temporarily unreadable.");
   }
+  // Brand Pricing Strategy on the website (12/28): for a brand an executive has switched on there, model key ->
+  // its Online Price and Strikethrough price, or neither. Empty while no brand is on, which is every model priced
+  // as before. It never throws: when it cannot be read, its last good read stands (lib/website-prices.js).
+  const webPrices = await listWebsitePrices();
 
   // Stale automated feed → pause the store rather than sell ghosts. A shop
   // with no snapshot at all is still in pre-automation mode and stays open.
@@ -9081,7 +9091,7 @@ async function computeShopCatalogFresh() {
   const brandNames = {};
   for (const i of clearance.items || []) { if (i.brandCode && i.brand && !brandNames[String(i.brandCode).toUpperCase()]) brandNames[String(i.brandCode).toUpperCase()] = i.brand; }
   const stock = snapshot
-    ? shopStockItems({ snapshot, settings: modelSettings, brandMap, brandNames, nameBrand, images, mapPolicy, mapFloor, mapRegular, statusById, clearanceUnitKeys, mapExemptFor, l1MapBrand, pageKeys: new Set(await listProductPageKeys(SHOP_PRODUCT_PAGE_DIR).catch(() => [])), accessoryKeys: new Set(Object.keys(addonsFile?.accessoryModels || {})) })
+    ? shopStockItems({ snapshot, settings: modelSettings, brandMap, brandNames, nameBrand, images, mapPolicy, mapFloor, mapRegular, statusById, clearanceUnitKeys, mapExemptFor, l1MapBrand, webPrices, pageKeys: new Set(await listProductPageKeys(SHOP_PRODUCT_PAGE_DIR).catch(() => [])), accessoryKeys: new Set(Object.keys(addonsFile?.accessoryModels || {})) })
     : { items: [], models: [] };
   items.push(...stock.items);
   unifyBrandSpellings(items, stock.models); // two spellings of one name become one
@@ -9165,6 +9175,7 @@ async function computeShopCatalogFresh() {
     stockModels: stock.models,
     modelPhotos,
     mapExemptStats,
+    webPrices, // model key -> { price, strike } for the brands priced on Brand Pricing Strategy (12/28). Read by the stock lookup and the checkout; never sent anywhere as it is.
     l1MapBrands, // [{ key, brand, addedBy, addedAt }] — the brands using L1 as MAP for this build
     snapshotAgeHours,
     mapPriceCount: Object.keys(mapFloor).length,
@@ -9986,6 +9997,25 @@ function shopOrderInRule({ inquireOnly = false, onFile = true, discontinued = fa
   if (tier === "extended") return { kind: "quote", reason: "area", price: null };
   return { kind: "special", reason: "", price };
 }
+// Brand Pricing Strategy on the website (12/28; Andrew 12/27: "I'd like to see brand pricing strategy files send
+// instead of the current catalog pricing", and for a model with no Online Price, "go with request for quote to
+// start"). catalog.webPrices holds, for every item of a brand an executive has switched on there, its Online
+// Price and Strikethrough price, or neither (lib/website-prices.js). A model that is not in it is priced as before.
+function shopWebPriceOf(catalog, ...names) {
+  const m = catalog?.webPrices;
+  if (!m || !m.size) return null;
+  for (const n of names) { const w = n ? m.get(normalizeModelKey(n)) : null; if (w) return w; }
+  return null;
+}
+// The price a model that is not in the building is ordered in at. Priced as before: the manufacturer's advertised
+// price. Priced on Brand Pricing Strategy: its Online Price, when that is at or above the manufacturer's
+// advertised price on file. Under it, or with none on file, there is no price, which shopOrderInRule turns into a
+// quote: a price that may not be advertised is never sent to a page. No Online Price is a quote too.
+function shopOrderInPrice(web, floor) {
+  if (!web) return floor;
+  const p = Number(web.price);
+  return p > 0 && floor != null && p >= Number(floor) - 0.005 ? Math.round(p * 100) / 100 : null;
+}
 // The number a set of units may be shown at anywhere that isn't the cart - the manufacturer's advertising rules,
 // as the shop's own tiles follow them: the lowest price that may be advertised; else the advertised floor, with
 // the real price in the cart (`belowMap`); else no number at all (`priceInCart`).
@@ -10179,6 +10209,7 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
       const record = sources.brandMap[String(itemModel).toUpperCase()] || sources.brandMap[normalizeModelKey(itemModel)] || {};
       const onFile = isKnown(itemModel), discontinued = Boolean(record.discontinued);
       const mapPrice = inquireOnly ? null : mapPriceOf(model, d.itemModel, d.displayModel);
+      const orderPrice = inquireOnly ? null : shopOrderInPrice(shopWebPriceOf(catalog, itemModel, model, d.displayModel), mapPrice); // 12/28: the brand's Online Price where the brand is priced on Brand Pricing Strategy; otherwise mapPrice, as before
       // What can be sold right now: sealed units and open-box units, kept apart (12/1). An ordinary line at the
       // checkout takes sealed units only, so the model's price is the sealed units' price; the open-box unit
       // is an offer of its own (`outlet`). Before this, one open-box unit set the price of a model that also
@@ -10189,7 +10220,7 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
 
       // `offer`: what the checkout does with an ordinary line of this model (shopOrderInRule is the checkout's own rule).
       const shown = sealed.length ? shopAdvertisedPriceOf(sealed) : null;
-      const rule = shown ? null : shopOrderInRule({ inquireOnly, onFile, discontinued, price: mapPrice, tier, paused });
+      const rule = shown ? null : shopOrderInRule({ inquireOnly, onFile, discontinued, price: orderPrice, tier, paused });
       const offer = shown ? { kind: "in_stock", price: shown.price, priceInCart: shown.priceInCart, belowMap: shown.belowMap, regularPrice: (shown.price != null && regularPriceToShow(shown.unit, shown.price)) || null, buyOnline: canBuyHere }
         : rule.kind === "special" ? { kind: "special_order", price: rule.price, priceInCart: false, belowMap: false, regularPrice: null, buyOnline: canBuyHere }
         : rule.kind === "paused" ? { kind: "paused", price: null, buyOnline: false }
@@ -10237,7 +10268,7 @@ app.get("/api/shop/stock", shopStockLimiter, async (req, res) => {
       };
       // Brands not sold online are quoted in person — no number at all.
       if (inquireOnly) return { ...base, inStock: false, available: 0, price: null, mapPrice: null, priceSource: null, priceInCart: false, addUrl: null, note: "Quoted in person — ask for a specialist.", ...more };
-      if (!units.length) return { ...base, inStock: false, available: 0, newUnits: 0, outletUnits: 0, price: mapPrice, mapPrice, priceSource: mapPrice != null ? "map" : null, belowMap: false, priceInCart: false, addUrl: null, ...more };
+      if (!units.length) return { ...base, inStock: false, available: 0, newUnits: 0, outletUnits: 0, price: orderPrice, mapPrice, priceSource: orderPrice != null ? (orderPrice === mapPrice ? "map" : "shop") : null, belowMap: false, priceInCart: false, addUrl: null, ...more };
       // ATS is sealed stock only (Andrew 11/9): open-box and display units
       // sell in the outlet but never count as "available". The fields below are the lookup's first shape, kept
       // for the pages built on it: `price` follows the sealed units when there are any, and is the open-box
@@ -10617,7 +10648,7 @@ async function shopResolveCheckout({ lines, zip = "", catalog, prefer = [] }) {
     // shopOrderInRule is the one rule, shared with the stock lookup's `offer` (12/1).
     const record = sources.brandMap[String(itemModel).toUpperCase()] || sources.brandMap[normalizeModelKey(itemModel)] || {};
     const rest = short > 0
-      ? shopOrderInRule({ inquireOnly: d.inquireOnly, onFile: isKnown(itemModel), discontinued: Boolean(record.discontinued), price: d.inquireOnly ? null : advertised(line.model, d.itemModel, d.displayModel), tier, outlet: Boolean(line.outlet), paused: Boolean(catalog.paused) })
+      ? shopOrderInRule({ inquireOnly: d.inquireOnly, onFile: isKnown(itemModel), discontinued: Boolean(record.discontinued), price: d.inquireOnly ? null : shopOrderInPrice(shopWebPriceOf(catalog, itemModel, line.model, d.displayModel), advertised(line.model, d.itemModel, d.displayModel)), tier, outlet: Boolean(line.outlet), paused: Boolean(catalog.paused) })
       : { kind: "", reason: "", price: null };
 
     // Each appliance on the line is a slot; a picked add-on is shared across the slots in order, so two washers
@@ -22468,6 +22499,10 @@ const brandPricingFailed = (res, err, fallback) => {
   console.error("Brand pricing failed:", err.message);
   return res.status(500).json({ error: fallback });
 };
+// Brand Pricing Strategy's prices on the website (12/28): the switch for each brand, its strikethrough, and the
+// working that follows a brand's rules and file. lib/website-prices-routes.js; it has to sit ahead of the routes
+// below, which it watches. Executives only. A change takes effect on the shop's next catalog build.
+addWebsitePriceRoutes(app, { requireExecutiveApi, recordAudit, onChanged: invalidateShopCatalog });
 app.get("/api/brand-pricing", requireExecutiveApi, async (req, res) => {
   try { return res.json(await brandPricingOut(await brandPricingNetsuite({ refresh: req.query.refresh === "1" }))); }
   catch (err) { return brandPricingFailed(res, err, "Unable to load the brand pricing rules."); }

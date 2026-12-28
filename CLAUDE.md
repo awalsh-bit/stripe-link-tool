@@ -138,6 +138,7 @@ These are Andrew's. They outrank a request that seems to conflict; ask him.
 4. **Commissions: an even exchange should pay exactly once.** Raised and waiting on Andrew. Ask him before touching it.
 5. **Small questions left with Andrew:** whether the Ordering Report's supplier blocks should also be A to Z; the requested date and comment in the Ordering Report's order export; Ordering Report rows in the dark scheme; a wording pass over older pages under `docs/DEV-NOTES.md`.
 6. **Google's product file for the website** (`docs/shop/website-merchant-feed.md`, 12/27). Built and saved. It answers "try again" until the website's list carries each model's page address and photo (the website's work, `docs/shop/website-integration.md` 1e) and Andrew adds the address in Merchant Center. Special orders are left out: Andrew was asked on 12/27 what expected date to state. Ask him before building that.
+7. **Brand Pricing Strategy on the website** (`docs/shop/website-prices.md`, 12/28). Built and saved: a brand's drawer has a Website card (Strikethrough price, and a switch that makes its Online Price the website's and the checkout's price). Every brand starts off. **The changed lines of `server.js` have never run in the real server:** the first brand Andrew switches on is the first real test, so start with a small one. Still to do: Website Brand Rules' "$" drawer is to show these choices read-only with a link (its own older choices do nothing), and "in cart" pricing, which Andrew said he will take up later.
 
 ## 9. What did not come with this folder
 

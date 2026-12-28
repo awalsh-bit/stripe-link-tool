@@ -12,7 +12,7 @@
 
 Brand by brand: **add the brand's price file, pick the column for its cost and for each price level, see every price that makes, and send them to NetSuite.**
 
-- Nothing on the page changes ePASS or the shop. **NetSuite changes only from *Send to NetSuite***, after every change has been set out, and only an item's prices and the cost rows that go with them (see *Sending to NetSuite*).
+- Nothing on the page changes ePASS. **The shop and the website change only for a brand switched on under *Website* in its drawer** (12/28: [../shop/website-prices.md](../shop/website-prices.md)); every brand starts off. **NetSuite changes only from *Send to NetSuite***, after every change has been set out, and only an item's prices and the cost rows that go with them (see *Sending to NetSuite*).
 - The file is kept in Agility's database, dealer cost included. The page and every one of its routes are executives only.
 - The brands, their suppliers, their levels and today's prices come from NetSuite through the link ([agility-link.md](agility-link.md)). The files and the rules are Agility's own.
 
@@ -123,13 +123,14 @@ Only what differs from NetSuite is sent.
 | | |
 | --- | --- |
 | An item the rules give no price | NetSuite is left as it is. A price is never blanked or set to zero. |
-| A price under its cost | Held back, in red, unless *Send the N under cost too* is ticked |
 | An item NetSuite has no item for under that number | Left out whole, and said |
 | An item NetSuite calls something else than the file does | Left out whole, with NetSuite's name beside it. Capitals and spaces do not count, and "parent : child" is the child. |
 | An item that is inactive in NetSuite | Left out whole |
 | An item that is neither an inventory item nor a serialized one | Left out whole. Those two kinds are every item with a supplier today (13,727 on 12/27). |
 | A cost row where NetSuite already has two for the item and level | Left alone and said (every Zephyr item has two). The price still goes. |
 | A price with no cost known | The price goes without a cost row, and the card counts them |
+
+**A price under its cost is sent like any other, and stays in red** (changed 12/28). *Andrew, 12/28, 12:21 AM: "Online prices can be under standard cost. That just means there is a retail SPA or other off invoice deal Agility isn't aware of"; 12:29 AM: "Don't worry about being under cost holding things back, just continue to flag it. I'll know when it is wrong."* Until then it was held back unless *Send the N under cost too* was ticked; the tick is gone. Each card still counts them, the *Under cost* filter still lists them, and the price and its cost are red on the item's row. Checked 12/28: on 400 made-up plans the new plan is exactly the old plan with the tick on, and the count of flagged prices is unchanged. The send's earlier checks that counted the held-back price now count it as sent, each by that one price and its cost row.
 
 **2. The send.** *Send to NetSuite*, then *Yes, send 1,785 prices and 1,785 cost rows*. Two clicks; nothing goes on the first.
 
@@ -195,7 +196,7 @@ The first version (12/26) kept a sheet price as *MSRP, UMRP, MAP or Program pric
 5. **A level follows another's finished price**, after its rounding and its minimum.
 6. **Not here yet:** rules below the brand (by class or by model), a price typed for one item, and more than one set of dates.
 7. **A send goes only while the page is open**, one change at a time. Slow and easy to stop, on purpose, for the first version.
-8. **Under cost is held back** unless ticked. A level meant to sell under cost needs the tick each time.
+8. **Under cost is sent and flagged**, never held back (his word, 12/28). Before that it needed a tick each time.
 9. **Inactive items are left out.** A discontinued model that still needs a price would have to be made active first.
 10. **No price is ever taken off an item.** A level set to *Not used* stops being sent; what NetSuite already has there stays.
 11. **There is no undo button.** Each send keeps what NetSuite had, as a record. Sending again after correcting the rule is the way to put a wrong price right.
@@ -208,7 +209,7 @@ The first version (12/26) kept a sheet price as *MSRP, UMRP, MAP or Program pric
 - **A send that goes on with the page closed**, and more than one change at a time, once it has been seen to run.
 
 - **The files.** *Andrew, 12/26: "I can have you build an updated version from the raw sheet and upload the 1-5 brand files ... and I control both POS and Online prices".* GE's five (GE, Cafe, GE Profile, Hotpoint, Haier) are in `ns-data/2027 brand files/` on his computer, ready to add. Whirlpool's wait for his quote. Items come first: a brand's new items are made in NetSuite before its file is built, because a row needs its NetSuite ID.
-- **The website.** Website Brand Rules already has, per brand, a strikethrough price and a selling price, saved and not live ([../shop/brand-sheet.md](../shop/brand-sheet.md)). With each level priced in NetSuite, the answer to where those come from is the level of that name, and Online Price is what the website sells at. The shop's rule stands: a price the manufacturer does not let us advertise is never sent to a shop page.
+- **The website.** Built 12/28: a brand's drawer has a **Website** card with its Strikethrough price and a switch that makes its Online Price the website's and the checkout's price ([../shop/website-prices.md](../shop/website-prices.md)). It works from the file and the saved picks in Agility, so it does not wait on a send to NetSuite. The shop's rule stands: a price the manufacturer does not let us advertise is never sent to a shop page. Still to do: Website Brand Rules' own strikethrough and selling price choices ([../shop/brand-sheet.md](../shop/brand-sheet.md)) are older and do nothing; that page is to show this one's choices, read-only, with a link.
 
 ## Tested
 

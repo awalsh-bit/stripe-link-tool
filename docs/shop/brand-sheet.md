@@ -67,6 +67,8 @@ Trey's workbook has columns with the sign-in names and passwords for the makers'
 - **A row saved while there were three ticks reads as what the ticks meant**: MAP ticked is selling price MAP, with MSRP (or UMRP) struck through if that was ticked too; MAP unticked makes UMRP, then MSRP, the selling price. The first save of such a row writes the two choices and lets the ticks go.
 - Pricing off keeps the two choices for when it is back on.
 
+**12/28: pricing is now controlled on Brand Pricing Strategy** (Andrew, 12/27: "I think we should control pricing on the brand pricing strategy page and show it on the website brand rules with a link to pricing strategy"). A brand's Strikethrough price and the switch that puts its Online Price on the website are in its drawer there ([website-prices.md](website-prices.md)). The choices below are the older ones. They still save, still do nothing, and are to be replaced by a read-only view of that page's choices with a link.
+
 **The pricing choices do not change anything yet.** The group is headed *Pricing · not live yet* on the page. They are saved and audited, and the website's stock lookup does not read them. Wiring them is the next piece, and it needs these settled first:
 
 - With pricing off for a brand: no price on the website at all, or "See price in cart" for what is in stock?

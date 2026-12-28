@@ -77,6 +77,12 @@
     .ws-snap-meta { font-size: 12px; color: var(--muted); max-width: 420px; line-height: 1.45; }
     .ws-file { display: inline-flex; align-items: center; background: #fff; border: 1px solid var(--border); color: inherit; border-radius: 10px; padding: 7px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
     .ws-file input { display: none; }
+    .ws-alert { color: #b91c1c; font-weight: 700; }
+    html[data-theme="dark"] .ws-alert { color: #fca5a5; }
+    html[data-theme="dark"] .ws-file { background: var(--surface-2); color: var(--text); } /* was light text on a white button */
+    /* Dark scheme (12/27): the unselected filter buttons were light text on white, and an order's lines dark text on a dark card. */
+    html[data-theme="dark"] .ws-chip:not(.active) { background: var(--surface-2); color: var(--text); }
+    html[data-theme="dark"] .ws-lines { color: var(--text); }
     .ws-order { border: 1px solid var(--border); border-radius: 13px; padding: 13px 15px; margin-bottom: 11px; }
     .ws-order.conflict { border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.12); }
     .ws-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 7px; }
@@ -188,22 +194,22 @@
     <div class="surface">
         <div class="page-head">
           <h2>Online Shop Orders</h2>
-          <p class="section-note">Web orders from <a href="https://shop.wilsonappliance.com" target="_blank" rel="noopener">shop.wilsonappliance.com</a> — claim one, build the ticket in ePASS, then complete it here to flip its <a href="clearance.html">hit-list</a> locks to Sold. Canceling releases them. Client account admin moved to <a href="shopper-profiles.html">Shopper Profiles</a>.</p>
+          <p class="section-note">Orders placed on wilsonappliance.com and the Outlet. Claim one, build the ticket in ePASS, then complete it here, which marks its units sold. Canceling an order puts them back on sale. Client accounts are on <a href="shopper-profiles.html">Shopper Profiles</a>.</p>
         </div>
         <div id="wsStatus" class="ws-status"></div>
         <div class="ws-toolbar">
           <div class="ws-chips" id="wsChips"></div>
           <div class="ws-snap">
-            <span class="ws-snap-meta" id="wsSnapMeta">No availability snapshot yet — the shop shows the full clearance list.</span>
-            <button type="button" class="ws-btn" id="wsSnapRebuild" title="Rebuild the availability snapshot from the last ePASS feed (every 15 minutes) — reopens a paused shop">Rebuild from ePASS feed</button>
-            <label class="ws-file">Upload ExportModel .xlsx
+            <span class="ws-snap-meta" id="wsSnapMeta">No stock from ePASS yet.</span>
+            <button type="button" class="ws-btn" id="wsSnapRebuild" title="ePASS sends stock every 15 minutes. This takes the latest now, and reopens online ordering if it was paused.">Update stock now</button>
+            <label class="ws-file" title="For when ePASS has stopped sending stock: the ExportModel .xlsx from ePASS.">Upload a stock file
               <input type="file" id="wsSnapFile" accept=".xlsx" />
             </label>
           </div>
         </div>
         <div class="ws-toolbar" style="margin-top:-4px;">
           <span class="ws-snap-meta" id="wsMapMeta"></span>
-          <button type="button" class="ws-btn" id="wsMapRefresh" style="background:#fff; color:#374151; border:1px solid var(--border); display:none;">Refresh MAP prices</button>
+          <button type="button" class="ws-btn" id="wsMapRefresh" style="background:#fff; color:#374151; border:1px solid var(--border); display:none;">Update advertised prices</button>
         </div>
         <div id="wsOrders"></div>
       </div>
@@ -399,9 +405,12 @@
     // ------------------------------------------------------------------
     // Online Shop Orders module — the web-order queue from
     // shop.wilsonappliance.com. Claim → complete with the ePASS ticket
-    // (flips the Clearance Hit List web locks to Sold) or cancel
-    // (releases them). Also hosts the ExportModel availability snapshot
-    // upload that trims the storefront to live ePASS inventory.
+    // (the order's unit holds become Sold) or cancel (the holds are
+    // released). Also hosts the stock line: the on-hand units ePASS sent,
+    // which trim the storefront to what is in the building, and the
+    // ExportModel upload that stands in when ePASS stops sending.
+    // The Clearance Hit List page these holds first showed on was retired
+    // 11/11; its last words on this page went 12/27.
     // ------------------------------------------------------------------
     (function () {
       const state = { orders: [], snapshot: null, filter: "open", viewer: {} };
@@ -450,16 +459,16 @@
       function renderSnapshot() {
         const meta = document.getElementById("wsSnapMeta");
         if (!state.snapshot) {
-          meta.textContent = "No availability snapshot yet — the shop shows the full clearance list.";
+          meta.textContent = "No stock from ePASS yet.";
           return;
         }
-        const writtenBit = state.snapshot.writtenCount ? ` · written-to excluded` : "";
-        const typeBit = state.snapshot.typedCount
-          ? " · condition flags live"
-          : " · ⚠ NO condition flags — re-upload the newer ExportModel (with the Serial Type column)";
-        meta.textContent = `Snapshot: ${state.snapshot.sourceFile || "ExportModel"} · ${Number(state.snapshot.count).toLocaleString()} serials${typeBit}${writtenBit} · ${when(state.snapshot.uploadedAt)}`;
+        // Plain words (12/27). An uploaded file is named; stock ePASS sent itself is not.
+        const source = String(state.snapshot.sourceFile || "");
+        const fileBit = source && !/^ePASS feed/i.test(source) ? ` · from the file ${source}` : "";
+        const typeBit = state.snapshot.typedCount ? "" : " · This file has no Serial Type column, so open box cannot be told from new. Upload the newer ExportModel.";
+        meta.textContent = `Stock from ePASS: ${Number(state.snapshot.count).toLocaleString()} units · ${when(state.snapshot.uploadedAt)}${fileBit}${typeBit}`;
         if (state.snapshot.stale) {
-          meta.innerHTML = `<span style="color:#b91c1c; font-weight:700;">⚠ SNAPSHOT STALE — the storefront is PAUSED (older than ${state.snapshot.maxAgeHours}h). Click <b>Rebuild from ePASS feed</b> to reopen; if that fails, the ePASS feed itself has stopped.</span><br>` + meta.textContent;
+          meta.innerHTML = `<span class="ws-alert">Online ordering is paused: stock from ePASS is more than ${esc(state.snapshot.maxAgeHours)} hours old. Press <b>Update stock now</b>. If ordering stays paused, ePASS has stopped sending stock.</span><br>` + esc(meta.textContent);
         }
       }
 
@@ -468,34 +477,37 @@
         const btn = document.getElementById("wsMapRefresh");
         btn.style.display = state.mapFeedConfigured ? "" : "none";
         if (!state.mapFeedConfigured) {
-          meta.textContent = "MAP price feed not configured (SHOP_MAP_PRICE_URL) — no items show public pricing.";
+          meta.title = "";
+          meta.textContent = "Advertised prices (MAP) are not set up, so the shop shows no prices.";
           return;
         }
+        // Plain words (12/27). How the prices were read is kept for an executive who hovers over the line.
+        meta.title = state.viewer.isExecutive && state.mapPrices?.sourceNote ? String(state.mapPrices.sourceNote) : "";
         meta.textContent = state.mapPrices
-          ? `MAP/UMRP floor prices: ${Number(state.mapPrices.count).toLocaleString()} models · fetched ${when(state.mapPrices.fetchedAt)}${state.mapPrices.sourceNote ? " · " + state.mapPrices.sourceNote : ""}`
-          : "MAP price feed configured — first overnight fetch pending (or use Refresh).";
+          ? `Advertised prices (MAP): ${Number(state.mapPrices.count).toLocaleString()} models · ${when(state.mapPrices.fetchedAt)}`
+          : "Advertised prices (MAP) arrive overnight. Update advertised prices gets them now.";
         if (state.modelImages) {
           meta.textContent += state.modelImages.count
-            ? ` · thumbnails: ${Number(state.modelImages.count).toLocaleString()} models (same fetch)`
-            : " · thumbnails: none yet — the next fetch (or Refresh) fills them in";
+            ? ` · Photos: ${Number(state.modelImages.count).toLocaleString()} models`
+            : " · No photos yet: they arrive with the prices.";
         }
         if (state.mapFeedLastAttempt && !state.mapFeedLastAttempt.ok) {
-          meta.innerHTML += ` <span style="color:#b91c1c; font-weight:700;">⚠ Last fetch attempt failed (${esc(when(state.mapFeedLastAttempt.at))}): ${esc(state.mapFeedLastAttempt.error)}</span>`;
+          meta.innerHTML = esc(meta.textContent) + ` <span class="ws-alert">The last update failed (${esc(when(state.mapFeedLastAttempt.at))}): ${esc(state.mapFeedLastAttempt.error)}</span>`;
         }
       }
 
       document.getElementById("wsMapRefresh").addEventListener("click", async (e) => {
         e.target.disabled = true;
-        e.target.textContent = "Refreshing…";
+        e.target.textContent = "Updating…";
         try {
           const result = await api("/api/shop/map-prices/refresh", { method: "POST", body: "{}" });
-          setWsStatus(`MAP prices refreshed: ${Number(result.count).toLocaleString()} models (${result.note}).`, "ok");
+          setWsStatus(`Advertised prices updated: ${Number(result.count).toLocaleString()} models.`, "ok");
           await load();
         } catch (err) {
           setWsStatus(err.message, "error");
         } finally {
           e.target.disabled = false;
-          e.target.textContent = "Refresh MAP prices";
+          e.target.textContent = "Update advertised prices";
         }
       });
 
@@ -649,7 +661,7 @@
           </div>
           <div class="ws-lines">${lines}</div>
           <div class="ws-client">${clientBits}</div>
-          ${(order.lockConflicts || []).length ? `<div class="ws-conflict-note">Heads up — ${esc(order.lockConflicts.map((x) => x.model).join(", "))} couldn't be locked on the hit list (someone marked it first). Confirm availability with the client before building the ticket.</div>` : ""}`;
+          ${(order.lockConflicts || []).length ? `<div class="ws-conflict-note">Heads up — ${esc(order.lockConflicts.map((x) => x.model).join(", "))} could not be held for this order: someone took it first. Confirm availability with the client before building the ticket.</div>` : ""}`;
 
         if (["new", "claimed"].includes(order.status)) {
           const actions = document.createElement("div");
@@ -695,7 +707,7 @@
           cancel.className = "ws-btn danger";
           cancel.textContent = "Cancel order";
           cancel.addEventListener("click", (e) => {
-            const reason = prompt(`Cancel ${order.orderNumber}? The hit-list locks release immediately.\n\nReason (shared internally):`);
+            const reason = prompt(`Cancel ${order.orderNumber}? Its units go back on sale right away.\n\nReason (shared internally):`);
             if (reason === null) return;
             act(e.target, `/api/shop-orders/${order.id}/cancel`, { reason });
           });
@@ -906,14 +918,14 @@
 
       document.getElementById("wsSnapRebuild").addEventListener("click", async () => {
         const btn = document.getElementById("wsSnapRebuild");
-        btn.disabled = true; btn.textContent = "Rebuilding…";
+        btn.disabled = true; btn.textContent = "Updating…";
         try {
           const out = await api("/api/shop/inventory-snapshot/rebuild", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-          if (out.skipped) setWsStatus(`Not rebuilt: ${out.skipped}.`, "error");
-          else setWsStatus(`Snapshot rebuilt from the ePASS feed${out.feedPulledAt ? " pulled " + out.feedPulledAt.replace("T", " ") : ""}: ${Number(out.units).toLocaleString()} units${out.withModel ? ` (${Number(out.withModel).toLocaleString()} with brand/description)` : " — ⚠ no Model columns in the feed; product codes come from the model map"}. The shop reads it immediately.`, "ok");
+          if (out.skipped) setWsStatus(`Stock was not updated: ${out.skipped}.`, "error");
+          else setWsStatus(`Stock updated: ${Number(out.units).toLocaleString()} units${out.withModel ? "" : ", without their brands and descriptions"}. The shop has it now.`, "ok");
           await load();
         } catch (err) { setWsStatus(err.message, "error"); }
-        finally { btn.disabled = false; btn.textContent = "Rebuild from ePASS feed"; }
+        finally { btn.disabled = false; btn.textContent = "Update stock now"; }
       });
       document.getElementById("wsSnapFile").addEventListener("change", async (event) => {
         const file = event.target.files?.[0];
@@ -928,10 +940,7 @@
             method: "POST",
             body: JSON.stringify({ serials, types, written, sourceFile: file.name })
           });
-          const bits = [`${unitCount.toLocaleString()} serials`];
-          bits.push(result.typedCount ? "condition flags live" : "no Serial Type column");
-          if (result.writtenCount) bits.push(`written-to units excluded from the shop`);
-          setWsStatus(`Snapshot updated — ${bits.join(" · ")}.`, "ok");
+          setWsStatus(`Stock file read: ${unitCount.toLocaleString()} units${result.typedCount ? "" : ". It has no Serial Type column"}. The shop has it now.`, "ok");
           await load();
         } catch (err) {
           setWsStatus(err.message, "error");

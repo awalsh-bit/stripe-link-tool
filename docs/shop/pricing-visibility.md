@@ -2,6 +2,8 @@
 
 *Added 11/10. Where the "Price in cart" reveal comes from and what lifts it.*
 
+*12/28: for a brand switched on under Website on Brand Pricing Strategy, "our price" below is that brand's Online Price in place of ePASS's. The rules on this page are applied to it unchanged. See [website-prices.md](website-prices.md).*
+
 The storefront shows a number on a product card only when the manufacturer's advertising rules allow it; otherwise the card says **Price in cart** and the price appears once the unit is in the cart (`/api/shop/cart-prices`). Nothing about what we charge changes — only whether the number is advertised.
 
 ## A price shows on the card when any of these is true

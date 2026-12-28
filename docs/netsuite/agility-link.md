@@ -5,10 +5,11 @@
 ## What it does
 
 - **Agility can ask NetSuite questions.** It signs in by itself, asks a SuiteQL `SELECT`, and gets rows back.
-- **Since 12/27/2026 it can change two things in NetSuite, and nothing else** (*Andrew, 12/27: "Yes build the step that sends it to NetSuite"*): an item's prices, and a Purchase Rate Mapping row, the cost that goes with a price. Until then it was read-only. What holds it to those two:
-  1. `lib/netsuite.js` has four calls and no others: the sign-in, the question, `netsuiteSetItemPrices()` and `netsuiteSetCostRow()`. Each of the last two goes to one fixed place and refuses anything that is not exactly its own kind of change before a word is sent: another kind of record, anything that is not a number where a number belongs, a price or cost of zero, a blank. There is no call that deletes.
+- **Since 12/27/2026 the item list every page uses comes from NetSuite this way**, read every few minutes, in place of the items export (*Andrew, 12/27: "We need to use the NetSuite to Agility connection as the source of truth for items live now instead of the export"*). See [items-live.md](items-live.md).
+- **Since 12/27/2026 it can change three things in NetSuite, and nothing else.** Two are for prices (*Andrew, 12/27: "Yes build the step that sends it to NetSuite"*): an item's prices, and a Purchase Rate Mapping row, the cost that goes with a price. The third is an item's Lifecycle Status and Replacement Model (*Andrew, 12/27: "I think we should do that via the Model Replacements page in Agility"*; see [model-replacements.md](../sales/model-replacements.md)). Until 12/27 it was read-only. What holds it to those three:
+  1. `lib/netsuite.js` has five calls and no others: the sign-in, the question, `netsuiteSetItemPrices()`, `netsuiteSetCostRow()` and `netsuiteSetItemLifecycle()`. Each of the last three goes to one fixed place and refuses anything that is not exactly its own kind of change before a word is sent: another kind of record, anything that is not a number where a number belongs, a price or cost of zero, a blank. There is no call that deletes.
   2. `suiteql()` refuses anything that is not a single `SELECT`, before it is sent.
-  3. Only Brand Pricing Strategy's send calls them, from an executive's click, after every change has been shown ([brand-pricing-strategy.md](brand-pricing-strategy.md), *Sending to NetSuite*). Nothing runs on a timer.
+  3. Only Brand Pricing Strategy's send calls the first two, from an executive's click, after every change has been shown ([brand-pricing-strategy.md](brand-pricing-strategy.md), *Sending to NetSuite*). Only *Send* on a row of Model Replacements calls the third, one model at a time, from a click by someone who can use that page. No change runs on a timer. (One read does: the item list, [items-live.md](items-live.md).)
   4. The NetSuite role it signs in with ("Agility Link") has View on everything but Items and Custom Record Entries.
 - **The NetSuite Link page** (`netsuite-link.html`, executives only, in the Admin menu) shows whether the link works and the price levels it reads:
   - Connected, Not set up (with the names of the settings still needed) or Not working (with NetSuite's own reason).
@@ -59,6 +60,8 @@ From NetSuite's help, read 12/26/2026: [OAuth 2.0 Client Credentials Setup](http
 | A brand's prices (12/27) | the item number, price level and price of one brand's items (`itemprice` joined to `item`), prices above zero only. Brand Pricing Strategy sets them beside the prices its file would make; executives only |
 
 | A send's items (12/27) | for a list of item numbers: what each item is called, whether it is an inventory or a serialized item, whether it is inactive (`item`); its price at every level (`itemprice`); its cost rows (`customrecord_ns_prm`). Dealer cost: executives only. Asked 900 numbers at a time, and never kept |
+| Model Replacements (12/27) | for a list of models: the items that go by each one, matched on letters and digits; each item's kind, whether it is inactive, its Lifecycle Status (`custitem34`) and Replacement Model (`custitemwaca_replacement_model`). 400 models at a time, never kept. And the Lifecycle Status list (`customlist1280`), kept ten minutes; if the role cannot read it, Discontinued, Limited Supply and Obsolete as they were numbered on 12/27 (5, 6, 7) |
+| The item list (12/27) | every five minutes, how many items, the newest and when one last changed (`item`); when that differs, every active item with its brand, type, description, long description, finish, Primary Supplier, merch classes, nominal sizes, ADA and minutes (`item`, 1,000 at a time), the suppliers' numbers and names (`vendor`, needs Suppliers; without it, the number from the item), and the Base Price level (`itemprice`, level 1). No cost. `lib/netsuite-items.js`, [items-live.md](items-live.md) |
 
 New reads go in `lib/netsuite-reads.js`. Keep them to what a page needs, and to counts wherever counts will do.
 
@@ -71,10 +74,11 @@ New reads go in `lib/netsuite-reads.js`. Keep them to what a page needs, and to 
 | An item's price at one or more levels | `PATCH /services/rest/record/v1/inventoryItem/<id>` (or `serializedInventoryItem`) with `{ "price": { "items": [{ "currencyPage": { "id": "1" }, "priceLevel": { "id": "<level>" }, "quantity": { "value": 0 }, "price": 699 }] } }`. NetSuite lays those lines over the item's price list by level and leaves the rest. |
 | A cost row made | `POST /services/rest/record/v1/customrecord_ns_prm` with the item, the price level, the PO rate, currency 1 and an external id `agility-<item>-<level>`, so NetSuite refuses a second for the same pair |
 | A cost row's rate changed | `PATCH /services/rest/record/v1/customrecord_ns_prm/<row>` with the rate alone |
+| An item's Lifecycle Status and Replacement Model (Model Replacements) | `PATCH /services/rest/record/v1/inventoryItem/<id>` (or `serializedInventoryItem`) with exactly `{ "custitem34": { "id": "<status>" }, "custitemwaca_replacement_model": "<model>" }`. The model must read as a model number: letters, digits, spaces and `. _ / + # & ( ) -`, 80 characters at most. |
 
 From NetSuite's help, read 12/27/2026: [Working with the Pricing Sublist on Item Records](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_159531460854.html), [Updating a Sublist](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_1545295601.html) ("Keyed sublist lines are updated if the key matches, otherwise, a new line is created"), [Inventory Item](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_161522936052.html), [Using CRUD Operations on Custom Records](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_158100110171.html). An item's price list was read through the chat's connection the same day and is laid out as the request expects.
 
-**Not yet seen live:** no change has been sent to NetSuite. The first is to be a small one, read back afterwards.
+**Not yet seen live:** no change has been sent to NetSuite by Agility. The first is to be a small one, read back afterwards. (The same Lifecycle Status change was made once by hand on 12/27, through the chat's NetSuite connection, on PDR108MB; NetSuite took it in that form.)
 
 ## What a person is told when it fails
 
@@ -87,7 +91,7 @@ From NetSuite's help, read 12/27/2026: [Working with the Pricing Sublist on Item
 | The role lacks a permission | "NetSuite refused the question." and which permission, where NetSuite's reason says: SuiteAnalytics Workbook (NetSuite's "Your current role does not have permission to perform this action"), a permission NetSuite names, or the record the role cannot read. Otherwise "The Agility Link role may be missing a permission." NetSuite's own reason is always shown under it. |
 | The role may not make a change | "NetSuite did not allow the change." and what the role needs: the permission NetSuite names, at Edit; otherwise Items at Edit for a price, Custom Record Entries at Edit for a cost row. NetSuite's own reason under it. |
 | NetSuite will not take a change | "NetSuite did not take that change." and NetSuite's reason. On a send that one change is listed as not sent and the rest go on. |
-| Something that is not one of the two changes | "Agility will not send that to NetSuite:" and what it was. Nothing is sent. |
+| Something that is not one of the three changes | "Agility will not send that to NetSuite:" and what it was. Nothing is sent. |
 | Too many requests | "NetSuite is busy. Try again in a minute." |
 | No answer in 30 seconds | "NetSuite did not answer. Try again in a minute." |
 
@@ -99,6 +103,7 @@ Locally, against a stand-in for NetSuite that checks the signed request with the
 - **In a browser** (79 checks), with the routes as written in `server.js`: not set up; connected; brands opening and closing; By brand grouped by supplier, by supplier number, and ungrouped; Refresh; NetSuite failing while the page is open and coming back; a refused sign-in; someone who is not an executive; the menu; four colour schemes at phone and desktop width, 320 and 768 wide.
 - **The grouped view at real size**: 45 made-up brands under 14 made-up suppliers and "No supplier", in the four colour schemes at 390, 768, 1280 and 1720 wide. Nothing runs off the side, every heading and chip passes the contrast check, and the supplier headings stand apart from the column headings (the shell's dark scheme greys every `th`, so the dark rule for them is marked important).
 - **The supplier question against NetSuite**, through the chat's own connection on 12/26: both forms answer, 41 brands with one supplier each.
+- **The third change (12/27)**: 113 library and route checks and 155 browser checks, listed in [model-replacements.md](../sales/model-replacements.md). The code is now checked to have exactly four places that can change a record and none that can delete; the earlier tests' count of three is the one check in each that no longer passes.
 - **The two changes (12/27)**: 95 library checks and 95 browser checks, listed in [brand-pricing-strategy.md](brand-pricing-strategy.md). The library and browser checks above still pass (100 and 79), three of them rewritten: the status no longer says read-only, and the code is checked to have exactly three places that can change a record and none that can delete.
 
 **The first live run, 12/26/2026.** Andrew pushed at 1:52 PM and set the link up as he went. Three things stopped it, in order, and each is now in the steps above or handled by the code:
@@ -115,8 +120,9 @@ Not yet seen live: By brand grouped by supplier (saved 12/26 after that run), an
 
 ## Where the code is
 
-- `lib/netsuite.js`: settings, sign-in, `suiteql()`, `netsuiteStatus()`, and the two changes, `netsuiteSetItemPrices()` and `netsuiteSetCostRow()` (12/27).
-- `lib/netsuite-reads.js`: `netsuitePriceLevels()`, `netsuitePriceLevelsKept()`, `netsuiteBrandPrices()`, `netsuiteItemsNow()` and `netsuiteCostRowsNow()` (12/27), `NO_BRAND`.
+- `lib/netsuite.js`: settings, sign-in, `suiteql()`, `netsuiteStatus()`, and the three changes, `netsuiteSetItemPrices()`, `netsuiteSetCostRow()` and `netsuiteSetItemLifecycle()` (12/27).
+- `lib/netsuite-reads.js`: `netsuitePriceLevels()`, `netsuitePriceLevelsKept()`, `netsuiteBrandPrices()`, `netsuiteItemsNow()` and `netsuiteCostRowsNow()` (12/27), `netsuiteModelItems()` and `netsuiteLifecycleStatuses()` (12/27, for Model Replacements), `NO_BRAND`.
+- `lib/model-replacements-netsuite.js`: the Model Replacements routes that use the third change.
 - `server.js`: `GET /api/netsuite/status`, `GET /api/netsuite/price-levels`, both executives only; the page in `INTERNAL_PAGE_PATHS`, `EXECUTIVE_ONLY_PAGE_PATHS` and `PAGE_LABELS`.
 - `netsuite-link.html`; the Admin menu in `internal-shell.js`.
 - For a local start: leave the NetSuite settings unset (the page says Not set up), or set `NETSUITE_API_BASE` to a local stand-in. Never point a test at NetSuite.

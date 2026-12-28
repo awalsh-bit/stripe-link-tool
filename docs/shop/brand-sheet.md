@@ -105,7 +105,7 @@ Each brand is shown beside NetSuite's brand of the same name (capitals, spaces a
 
 - **A brand NetSuite has no brand for is flagged "Not in NetSuite"** on its row. **Only brands not in NetSuite** lists them.
 - **Catalog Check counts them** on its Website vs NetSuite view, as *Brand not in NetSuite*, and the daily alert email names a new one. See `docs/purchasing/website-vs-netsuite.md`.
-- NetSuite's brands are the brands on the NetSuite items last uploaded. With none on file, nothing is flagged.
+- NetSuite's brands are the brands on the NetSuite items on file, which since 12/27 come from NetSuite by itself (`docs/netsuite/items-live.md`). With none on file, nothing is flagged.
 - The answer also carries NetSuite's brands that have no row on the sheet (`netsuite.notOnSheet`). No screen lists them yet.
 
 ## Tested

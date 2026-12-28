@@ -1,5 +1,7 @@
 # The shop and search engines
 
+> **Since 12/27/2026 the shop is Outlet Deals only** ([outlet-only.md](outlet-only.md)): its own pages list open-box units, floor models and closeouts, and new-in-box product is sold through wilsonappliance.com. What follows describes the whole shop, which is what `SHOP_OUTLET_ONLY=off` brings back.
+
 *Changed 11/20. Andrew passed on an LLM's check of the shop: "The page's extracted text includes an announcement that online ordering is temporarily paused and an empty-inventory message ... Google ... recommends making product information, pricing, and availability accessible in the initial HTML." Asked what the shop should tell Google, he chose **Open the shop**.*
 
 ## What was wrong
@@ -75,6 +77,12 @@ So the feed, the page and checkout always agree, and the advertised-price rules 
 - **Shipping.** Local delivery by ZIP, with its fees.
 - **Sales tax.** Texas.
 - **Return policy.**
+
+### The website's products: a second file (12/27)
+
+Andrew switched Merchant Center and Google Ads to wilsonappliance.com on 12/27 and kept this file as a product source. The website's own products go to Google in a second file, `https://shop.wilsonappliance.com/merchant-feed-website.xml`: see [website-merchant-feed.md](website-merchant-feed.md).
+
+**A model in the website's file is left out of this one**, so Google is never sent the same product twice with two addresses. With the shop on Outlet Deals only, this file holds closeouts that have a product page here, and each of those the website also lists moves to the website's file. If the website's file has nothing to go on (no list, or a list more than three days old), this file is exactly as it was.
 
 ## Each view of the shop is its own page
 

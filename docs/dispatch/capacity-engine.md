@@ -55,7 +55,7 @@ Time on site has three other choices in Settings, for comparison or as a fallbac
 
 **Truck space (demand).** Every product on a stop takes its Points times its quantity. Where an item's Points come from, best first:
 
-1. The **Points** on its NetSuite item record. NetSuite does not have that field yet; when the items export has a column headed Points (or Box Points, Truck Points, Size Points), the upload reads it. 0 on the record means the item takes no room.
+1. The **Points** on its NetSuite item record. NetSuite does not have that field yet, so Points come in by file or by paste (see *Getting NetSuite's minutes and Points in*). 0 on the record means the item takes no room.
 2. Its **width, height and depth**, when all three are on the record: cubic feet, plus 20% for the box, divided by 38. Today only a handful of items have all three, so this rarely applies.
 3. A **table by ePASS product type** in Settings (RE 1.5, REBI 1.8, RA 0.7, DW 0.4 and so on; the longest code that starts the product's type wins). These are rough carton sizes entered as a starting point and are meant to be corrected.
 4. None. The item takes no room and the day warns that it has no size.
@@ -153,11 +153,11 @@ Code: `preloadInstallers()` in `server.js` (called from `capacitySupply`), `prel
 
 ## Getting NetSuite's minutes and Points in
 
-Both come from the NetSuite item list Agility already holds, loaded on **Written Models** ("NetSuite items").
+Both are on the NetSuite item list Agility holds. **Since 12/27 that list comes from NetSuite by itself** (`docs/netsuite/items-live.md`), so nothing is uploaded for minutes:
 
-- The full items export is uploaded there as always. Its **Time (in minutes)** column is read for every item, appliances and services alike. The list has to be uploaded once after this change for the minutes to be on file; Settings says "None has minutes yet" until then.
-- When the export gains a Points column, the same upload reads it. Until then an upload leaves the Points already on file alone.
-- A file with only model numbers and Points (or minutes) is taken as an update to those models. It never replaces the list.
+- **Time (in minutes)** is read from every item, appliances and services alike, every few minutes. Minutes pasted in Settings or sent in a file are replaced by NetSuite's at the next read.
+- **Points** are not in NetSuite yet. A file with model numbers and Points is still taken on the Ordering Report's item card, and a paste in Settings still works. Points on file stay through every read. When NetSuite gains a Points field, `lib/netsuite-items.js` is where it is read.
+- On a server with no NetSuite link the items export is uploaded as before, and its Time (in minutes) column is read.
 - Or paste them in Capacity, Settings.
 
 ## ePASS codes and NetSuite services

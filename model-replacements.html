@@ -11,6 +11,8 @@
     /* Model Replacements (Andrew 12/1): a retired model -> the model that took its place. Kept by hand here and
        from the units drawer on Brand Sales; the Brand Sales YoY compare counts a retired model on its
        replacement's row. Rides the Brand Sales grant. See docs/sales/model-replacements.md.
+       NetSuite (Andrew 12/27): each row shows what NetSuite holds for the retired model, and Send marks it there
+       with a Lifecycle Status and its Replacement Model. The column is only there when NetSuite is connected.
        Colour: brand colour only from the shell's --primary variables; every neutral is var(--name, light) so the
        dark scheme can supply its own. */
     :root { --border: #dbe1ea; --text: #1f2937; --muted: #6b7280; --bg: #f7f8fc; }
@@ -65,6 +67,15 @@
     td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     td.acts { white-space: nowrap; text-align: right; } td.acts button + button { margin-left: 12px; }
     .empty { text-align: center; color: var(--muted); padding: 26px 10px; font-size: 14px; }
+
+    /* what NetSuite holds for the retired model, and the control that marks it there */
+    table.wide { min-width: 940px; }
+    td.ns { min-width: 196px; }
+    .ns-ok { font-weight: 700; color: #166534; } html[data-theme="dark"] .ns-ok { color: #86efac; }
+    .ns-set { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+    .ns-set select { border: 1.5px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: 13px; min-height: 32px; background: var(--surface, #fff); color: var(--text); font-family: inherit; max-width: 150px; }
+    .ns-set select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .ns-bad { display: block; margin-top: 5px; font-size: 12.5px; line-height: 1.4; color: #991b1b; overflow-wrap: anywhere; } html[data-theme="dark"] .ns-bad { color: #fca5a5; }
   </style>
 </head>
 <body data-shell-label="Model Replacements" data-shell-icon="sales">
@@ -106,6 +117,7 @@
       <div class="bar">
         <div class="grow"><label class="f" for="filter">Find</label><input type="search" id="filter" placeholder="Model, brand or note" /></div>
         <span class="count" id="count"></span>
+        <span class="count" id="nsNote" hidden></span>
         <button type="button" class="quiet" id="csvBtn">Export CSV</button>
       </div>
       <div class="scroll" id="listHost"><div class="empty">Loading…</div></div>
@@ -147,6 +159,10 @@
     const about = (x) => [x.brand, x.description].filter(Boolean).join(" · ");
     const altBox = (name) => name ? `<span class="alt" title="Equivalent / vendor name">${esc(name)}</span>` : "";
     let rows = [], cands = null, confirming = "";
+    // NetSuite: what it holds for each retired model (null until it has answered), the status picked on a row, the
+    // row being sent, and what went wrong on a row
+    let ns = null, sending = "";
+    const picked = {}, nsWrong = {};
 
     // ---- a model box with suggestions; picking one fills the box and the line under it
     function picker(inputId, popId, knownId) {
@@ -194,21 +210,35 @@
     function cell(model, x, extra) {
       return `<span class="m">${esc(model)}</span>${altBox(x.vendorName)}${x.onFile ? "" : '<span class="tag" title="Neither ePASS nor NetSuite has this model yet">not on file</span>'}<span class="d">${esc(about(x))}</span>${extra || ""}`;
     }
+    function nsCell(r) {
+      const x = ns.rows[keyOf(r.oldModel)], bad = nsWrong[r.oldModel] ? `<span class="ns-bad" role="alert">${esc(nsWrong[r.oldModel])}</span>` : "";
+      if (!x) return "";
+      if (x.state === "missing") return `<span class="mut">Not in NetSuite</span>${bad}`;
+      if (x.state === "many") return `<span class="mut">More than one item in NetSuite</span>${bad}`;
+      if (x.state === "other") return `<span class="mut">Not an inventory item</span>${bad}`;
+      const has = `${esc(x.status || "No status")}${x.inactive ? " · inactive" : ""}`, by = x.replacement ? `<span class="d">Replaced by ${esc(x.replacement)}</span>` : "";
+      if (x.marked) return `<span class="ns-ok">${has}</span>${by}`;
+      const busy = sending === r.oldModel, want = picked[r.oldModel] || (ns.statuses.includes(x.status) ? x.status : ns.statuses[0]);
+      return `<span class="${x.status ? "m" : "mut"}">${has}</span>${by}
+        <span class="ns-set"><select aria-label="Status for ${esc(r.oldModel)} in NetSuite"${busy ? " disabled" : ""}>${ns.statuses.map((name) => `<option${name === want ? " selected" : ""}>${esc(name)}</option>`).join("")}</select>
+        <button type="button" class="link" data-act="ns" title="Sets its Lifecycle Status and Replacement Model in NetSuite"${busy ? " disabled" : ""}>${busy ? "Sending…" : "Send"}</button></span>${bad}`;
+    }
     function renderList() {
-      const q = $("filter").value.trim().toLowerCase(), qk = keyOf(q);
+      const q = $("filter").value.trim().toLowerCase(), qk = keyOf(q), nsOn = !!(ns && ns.connected && ns.statuses.length);
       const shown = rows.filter((r) => !q || [r.oldModel, r.newModel, r.old.brand, r.new.brand, r.old.description, r.new.description, r.old.vendorName, r.new.vendorName, r.note, r.endsAt].some((v) => String(v || "").toLowerCase().includes(q) || (qk && keyOf(v).includes(qk))));
       $("count").textContent = rows.length ? (shown.length === rows.length ? `${rows.length} on file` : `${shown.length} of ${rows.length}`) : "";
       $("csvBtn").hidden = !rows.length;
       if (!rows.length) { $("listHost").innerHTML = '<div class="empty">No replacements recorded yet. Add the first one above, or start from the list below.</div>'; return; }
       if (!shown.length) { $("listHost").innerHTML = '<div class="empty">Nothing on file matches that.</div>'; return; }
-      $("listHost").innerHTML = `<table>
-        <thead><tr><th>Retired model</th><th></th><th>Replaced by</th><th>Note</th><th>Changed</th><th></th></tr></thead>
+      $("listHost").innerHTML = `<table${nsOn ? ' class="wide"' : ""}>
+        <thead><tr><th>Retired model</th><th></th><th>Replaced by</th><th>Note</th>${nsOn ? "<th>NetSuite</th>" : ""}<th>Changed</th><th></th></tr></thead>
         <tbody>${shown.map((r) => `
           <tr data-old="${esc(r.oldModel)}">
             <td>${cell(r.oldModel, r.old)}</td>
             <td class="to" aria-hidden="true">&rarr;</td>
             <td>${cell(r.newModel, r.new, r.endsAt ? `<span class="d">which was itself replaced; counted with <b>${esc(r.endsAt)}</b></span>` : "")}</td>
-            <td>${esc(r.note)}</td>
+            <td>${esc(r.note)}</td>${nsOn ? `
+            <td class="ns">${nsCell(r)}</td>` : ""}
             <td><span class="d" style="margin:0">${esc(String(r.updatedAt || "").slice(0, 10))}${r.updatedBy ? "<br>" + esc(r.updatedBy.replace(/@.*/, "")) : ""}</span></td>
             <td class="acts">${confirming === r.oldModel
               ? `<span class="mut">Remove?</span> <button type="button" class="link danger" data-act="yes">Yes, remove</button><button type="button" class="link" data-act="no">Keep</button>`
@@ -220,15 +250,36 @@
       const b = e.target.closest("button[data-act]"); if (!b) return;
       const old = b.closest("tr").dataset.old, r = rows.find((x) => x.oldModel === old); if (!r) return;
       const act = b.dataset.act;
+      if (act === "ns") {
+        const status = b.closest("td").querySelector("select").value;
+        sending = old; picked[old] = status; delete nsWrong[old]; renderList();
+        try {
+          const j = await api("/api/model-replacements/netsuite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ oldModel: old, status }) });
+          ns.rows[keyOf(old)] = j.row; delete picked[old]; setStatus(j.said, "ok");
+        } catch (err) {
+          if (err.body && err.body.row) ns.rows[keyOf(old)] = err.body.row;
+          nsWrong[old] = [err.message, err.body && err.body.detail].filter(Boolean).join(" ");
+        } finally { sending = ""; renderList(); }
+        return;
+      }
       if (act === "edit") { oldPick.set(r.oldModel); newPick.set(r.newModel); $("note").value = r.note || ""; setStatus(""); window.scrollTo({ top: 0, behavior: "smooth" }); newPick.focus(); return; }
       if (act === "ask") { confirming = old; renderList(); return; }
       if (act === "no") { confirming = ""; renderList(); return; }
       if (act === "yes") {
-        try { const j = await post({ op: "remove", oldModel: old }); rows = j.rows || []; confirming = ""; renderList(); setStatus(`Removed: ${j.removed.oldModel} no longer points at ${j.removed.newModel}.`, "ok"); if (cands) loadCandidates(); }
+        try { const j = await post({ op: "remove", oldModel: old }); rows = j.rows || []; confirming = ""; renderList(); setStatus(`Removed: ${j.removed.oldModel} no longer points at ${j.removed.newModel}.`, "ok"); if (cands) loadCandidates(); loadNetSuite(); }
         catch (err) { setStatus(err.message, "error"); }
       }
     });
+    $("listHost").addEventListener("change", (e) => { const tr = e.target.closest("tr[data-old]"); if (tr && e.target.matches(".ns-set select")) picked[tr.dataset.old] = e.target.value; }); // kept while the list is redrawn
     $("filter").addEventListener("input", renderList);
+
+    // ---- NetSuite: asked after the list is up, so the list never waits on it
+    async function loadNetSuite() {
+      try { ns = await api("/api/model-replacements/netsuite"); $("nsNote").hidden = true; }
+      catch (err) { ns = null; $("nsNote").hidden = false; $("nsNote").innerHTML = `${esc(err.message)} <button type="button" class="link" id="nsRetry">Try again</button>`; }
+      renderList();
+    }
+    $("nsNote").addEventListener("click", (e) => { if (e.target.id === "nsRetry") { $("nsNote").textContent = "Asking NetSuite…"; loadNetSuite(); } });
 
     // ---- save
     async function save() {
@@ -238,7 +289,7 @@
       $("saveBtn").disabled = true;
       try {
         const j = await post({ op: "set", oldModel, newModel, note: $("note").value });
-        rows = j.rows || []; confirming = ""; renderList();
+        rows = j.rows || []; confirming = ""; renderList(); loadNetSuite();
         const s = j.saved, notOnFile = [!s.oldOnFile && s.oldModel, !s.newOnFile && s.newModel].filter(Boolean);
         setStatus(`Saved: ${s.oldModel} is replaced by ${s.newModel}.${s.replaced ? ` (It pointed at ${s.replaced} before.)` : ""}${notOnFile.length ? ` ${notOnFile.join(" and ")} ${notOnFile.length > 1 ? "are" : "is"} not in the catalog yet, so check the spelling.` : ""}`, "ok");
         oldPick.clear(); newPick.clear(); $("note").value = "";
@@ -295,7 +346,7 @@
 
     // ---- open
     (async () => {
-      try { const j = await api("/api/model-replacements"); rows = j.rows || []; renderList(); }
+      try { const j = await api("/api/model-replacements"); rows = j.rows || []; renderList(); loadNetSuite(); }
       catch (err) { $("listHost").innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
       const want = new URLSearchParams(location.search).get("old");
       if (want) { oldPick.set(want.slice(0, 80)); const r = rows.find((x) => keyOf(x.oldModel) === keyOf(want)); if (r) { newPick.set(r.newModel); $("note").value = r.note || ""; } newPick.focus(); }

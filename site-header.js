@@ -81,7 +81,7 @@
       <div class="util">
         <div class="util-inner">
           <nav class="util-links" aria-label="Wilson sites">
-            ${SITE.utility.map((l) => `<a href="${esc(hrefOf(l))}"${l.strong ? ' class="strong"' : l.key && l.key === current ? ' class="current" aria-current="page"' : ""}${l.path ? ` data-site="${esc(l.path)}"` : ""}>${esc(l.label)}</a>`).join("")}
+            ${SITE.utility.map((l) => `<a href="${esc(hrefOf(l))}"${l.strong ? ' class="strong"' : l.key && l.key === current ? ' class="current" aria-current="page"' : ""}${l.path ? ` data-site="${esc(l.path)}"` : ""}>${esc(l.key === "express" && opts.shopLabel ? opts.shopLabel : l.label)}</a>`).join("")}
             <div class="util-more">
               <button type="button" id="utilMoreBtn" aria-haspopup="true" aria-expanded="false">More ${ICON.chev}</button>
               <div class="util-menu" id="utilMenu">${SITE.more.map((l) => `<a href="${esc(hrefOf(l))}"${l.path ? ` data-site="${esc(l.path)}"` : ""}>${esc(l.label)}</a>`).join("")}<div class="nav-dup">${SITE.nav.map((l) => `<a href="${esc(hrefOf(l))}">${esc(l.label)}</a>`).join("")}${SITE.utility.filter((l) => !l.strong && !(l.key && l.key === current)).map((l) => `<a class="plain" href="${esc(hrefOf(l))}">${esc(l.label)}</a>`).join("")}</div></div>
@@ -98,7 +98,7 @@
         <div class="band-inner">
           ${opts.leftHtml || ""}
           <a class="band-logo" href="${esc(SITE.base)}" title="Wilson AC &amp; Appliance"><img src="logo-white.png" alt="Wilson AC &amp; Appliance" width="921" height="304"></a>
-          ${opts.tag ? `<a class="band-tag" href="${esc(SITE.shop)}" title="Express Assortment — shop what's in stock">${opts.tag}</a>` : ""}
+          ${opts.tag ? `<a class="band-tag" href="${esc(SITE.shop)}" title="${esc(opts.tagTitle || "Express Assortment — shop what's in stock")}">${opts.tag}</a>` : ""}
           <div class="nav-wrap"><nav class="site-nav" aria-label="Wilson">${SITE.nav.map((l) => `<a href="${esc(hrefOf(l))}"${l.path ? ` data-site="${esc(l.path)}"` : ""}${l.key && l.key === current ? ' class="current" aria-current="page"' : ""}>${esc(l.label)}</a>`).join("")}</nav></div>
           ${opts.search ? `<form class="band-search" id="topSearchForm" role="search"><input type="search" id="topSearch" placeholder="${esc(opts.search.placeholder || "Search")}" aria-label="Search" autocomplete="off"><button type="submit" aria-label="Search">${ICON.search}</button></form>` : ""}
         </div>

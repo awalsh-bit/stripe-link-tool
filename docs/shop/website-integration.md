@@ -1,5 +1,7 @@
 # Website ↔ Express shop integration
 
+> **Since 12/27/2026 the shop's own pages are Outlet Deals only** ([outlet-only.md](outlet-only.md)). **Nothing in this file changed for it:** every call, the cart links, the handoff and the checkout answer as before, and new-in-box product is sold through them. Two things for the website: its header's "Express Shop" link now leads to the Outlet and can be renamed Outlet Deals, and a link to one of the shop's product pages (`/p/<model>`) for a model with no Outlet unit comes back to the website's home page.
+
 *Added 11/9 for the new wilsonappliance.com build. Two pieces on Agility's side; the website owns browsing and its own quote cart for orderable models, and hands in-stock purchases into the Express shop, which owns ZIP check, pricing, add-ons, scheduling, accounts and payment.*
 
 ## Start here (12/21)
@@ -19,6 +21,7 @@ Everything is on `https://shop.wilsonappliance.com`. No key, no cookies. Callabl
 | Send the cart, with its add-ons and ZIP, to the checkout | `POST /api/shop/handoff` with `view: "checkout"` | 2a |
 | A quote for anything not sold online | `POST /api/shop/quote-request` | 3 |
 | Wilson to be told when the website and NetSuite disagree about a model | A file the website publishes | 1e |
+| The website's in-stock products in Google (Merchant Center), with their own pages and photos (12/27) | The same file, with each model's page, photo and title | 1e |
 | Wilson's rules for each brand: what it shows, whether it gets a landing page, its brand page, what Wilson carries from it | `GET /api/shop/brand-rules` | 1f |
 | What each installation, connector and delivery choice includes and does not, for a "What's included" drawer in the cart (12/22) | `GET /api/shop/scope-of-work` | 2d |
 | The cart as the checkout left it, when the client comes back to the website (12/22) | `GET /api/shop/handoff/<token>/cart` | 2e |
@@ -278,9 +281,32 @@ Wilson compares the website's catalog with NetSuite every day: a model the websi
 ```
 
 - **Every model the site lists**, once each, up to 60,000. `model` as the site shows it. `category` and `type` in the site's own words, the same names as `catalog-conventions.md`.
-- Only these four fields are read. Anything else in the file is ignored.
+- Four more fields are read when they are there (below). Anything else in the file is ignored.
 - It must be served over `https` from `wilsonappliance.com`, `www.wilsonappliance.com` or the test site, as `application/json`, without a redirect and without a sign-in. It holds nothing private: it is the site's own catalog.
 - Agility reads it once a day. Rebuild it with the site.
+
+**For Google (added 12/27): each model's page, photo and title.** Andrew, 12/27: "we need to build the second one for all of the products that wilsonappliance.com has". Merchant Center found the website's products by reading its pages, and flags most of them for a missing price or availability. Agility now builds Google a product file for the website, `https://shop.wilsonappliance.com/merchant-feed-website.xml`, with the price and stock the checkout goes by. Agility does not know a model's address or photo on the website, so the list carries them:
+
+```json
+{ "models": [
+    { "model": "WM4000HWA", "brand": "LG", "category": "Washers", "type": "Front Load",
+      "url": "https://www.wilsonappliance.com/lg/27-inch-front-load-washer-wm4000hwa/",
+      "image": "https://www.wilsonappliance.com/images/lg/wm4000hwa-1200.jpg",
+      "title": "27\" Front Load Washer",
+      "gtin": "012345678905" } ] }
+```
+
+| Field | What to send |
+| --- | --- |
+| `url` | The model's own product page: `https`, on `www.wilsonappliance.com` or `wilsonappliance.com`. The canonical address, the one in the sitemap. A path (`/lg/…/`) is read as a page on the site the list is served from. |
+| `image` | The model's main photo: an `https` address, on the website or on an image service. The largest plain one the site has: the product alone, with no text, badge, border or watermark over it. Merchant Center is flagging photos today as too small and as carrying an overlay. |
+| `title` | The product's name as the page has it, 150 characters at most. Agility puts the brand in front and the model number behind when the title lacks them. |
+| `gtin` | Optional. The barcode (UPC or EAN), digits only, when the site has it. One with a wrong check digit is not sent to Google. |
+
+- **A model without `url` or `image` is still on the list** for the catalog check. It only stays out of Google's file.
+- **Which models reach Google is Agility's side**: a listed model with sealed stock, at a price that may be advertised. The website sends every model and decides nothing. See `docs/shop/website-merchant-feed.md`.
+- **The page must agree with the file.** The price and "In Stock" the page shows come from the stock lookup (section 1), which is where the file's come from, so they do. Google checks the page: a price that only appears after a click, or not at all, gets the product disapproved.
+- **Keep the list fresh.** Agility believes a list for three days after it last read it. After that Google's file answers "try again" until the list is back, and Google keeps what it had.
 
 **Until the file exists** Agility works from the model numbers the site's pages already ask the stock lookup about (section 1), so nothing has to be built for the first two checks. The brand and category checks need the file. From those lookups Agility keeps the model number only.
 

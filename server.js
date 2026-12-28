@@ -283,6 +283,11 @@ import {
 } from "./lib/revenue-performance-postgres.js";
 import { finishedTicketsFromFeed, salespersonNamesFromFeed, ticketsByMonth, openOrderTicketsFromFeed, compareTickets, modelDiscountsFromFeed } from "./lib/epass-feed-finished.js";
 import { listModelReplacements, createReplacementIndex, setModelReplacement, removeModelReplacement, replacementKey } from "./lib/model-replacements.js";
+import { addModelReplacementNetSuiteRoutes } from "./lib/model-replacements-netsuite.js";
+import { addNetsuiteItemsRoutes, netsuiteItemsUploadRefusal, netsuiteItemsLive } from "./lib/netsuite-items.js";
+import { shopProductDetails } from "./lib/shop-product-details.js";
+import { shopOutletOnly, shopListed, shopListedItems, outletHomeNumbers, MAIN_WEBSITE_URL } from "./lib/shop-outlet.js";
+import { buildWebsiteFeed, websiteFeedXml } from "./lib/website-merchant-feed.js";
 import { listSkillsets, listSkillsetItems, saveSkillset, orderSkillsets, removeSkillset, assignSkillset, codeSkillsetResolver, serviceLinkResolver, listServiceCodeLinks, setServiceCodeLink, clearServiceCodeLink, serviceKey, miscItemId, MISC_ITEM_PREFIX, NS_ITEM_PREFIX } from "./lib/skillsets.js";
 import {
   buildStops as buildCapacityStops, computeDay as computeCapacityDay, jobFit as capacityJobFit, personDay as personCapacityDay, crewDay as crewCapacityDay,
@@ -940,6 +945,7 @@ const SHOP_PUBLIC_PATHS = new Set([
   "/robots.txt",
   "/sitemap.xml", // the shop's pages for search engines (11/20)
   "/merchant-feed.xml", // the product feed Google Merchant Center fetches daily (11/20)
+  "/merchant-feed-website.xml", // Google's second product file: the models the website lists (12/27)
   "/favicon.ico"
 ]);
 
@@ -7049,10 +7055,12 @@ app.get("/sitemap.xml", async (req, res) => {
   try {
     const keys = await listProductPageKeys(SHOP_PRODUCT_PAGE_DIR).catch(() => []);
     const base = `https://${SHOP_PUBLIC_HOST}`;
-    let views = [];
-    try { views = shopSitemapPaths({ tree: (await shopPageFile("shop.html")).tree, items: await shopItemsSoon(4000) }); }
+    let views = [], listed = null; // listed: what the shop's pages list (Outlet units only since 12/27)
+    try { listed = shopListedItems(await shopItemsSoon(4000)); views = shopSitemapPaths({ tree: (await shopPageFile("shop.html")).tree, items: listed }); }
     catch (err) { console.error("Sitemap: shop views left out —", err.message); }
-    const urls = ["/", "/shop.html", ...views, "/about", "/terms", ...[...keys].sort().map((k) => `/p/${encodeURIComponent(k)}`)];
+    // Outlet Deals only: a product page is listed while its model has an Outlet unit.
+    const pageKeys = shopOutletOnly() ? [...keys].filter((k) => (listed || []).some((i) => normalizeModelKey(i.model) === k)) : [...keys];
+    const urls = ["/", "/shop.html", ...views, "/about", "/terms", ...pageKeys.sort().map((k) => `/p/${encodeURIComponent(k)}`)];
     const xmlText = (u) => u.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); // "&" joins a department to its category in an address
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${xmlText(base + u)}</loc></url>`).join("\n")}\n</urlset>\n`;
     res.setHeader("Cache-Control", "public, max-age=3600");
@@ -7067,7 +7075,7 @@ app.get("/sitemap.xml", async (req, res) => {
 // catalog. The page and the Merchant Center feed both read it, so they always show the same price.
 function shopPageUnit(catalog, key) {
   const u = catalog.items
-    .filter((i) => normalizeModelKey(i.model) === key && !i.gridHidden)
+    .filter((i) => normalizeModelKey(i.model) === key && shopListed(i)) // Outlet Deals only (12/27): an Outlet unit, or none
     .sort((a, b) => (a.condition === "open") - (b.condition === "open"))[0];
   return u
     ? { price: u.price, noPrice: !!u.noPrice, mapPublic: !!u.mapPublic, mapFloor: u.mapFloor ?? null, mapRegular: u.mapRegular ?? null, source: u.source || "clearance", stockLevel: u.stockLevel || "", condition: u.condition || "", serialType: u.serialType || "", hideStockBadge: !!u.hideStockBadge, closeout: !!u.closeout }
@@ -7087,16 +7095,41 @@ app.get("/merchant-feed.xml", async (req, res) => {
     const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS });
     if (catalog.paused) { res.setHeader("Retry-After", "3600"); return res.status(503).type("text/plain").send("The shop is refreshing its inventory. Try again shortly."); }
     const origin = `https://${SHOP_PUBLIC_HOST}`;
+    // A model in the website's file (12/27) is left out of this one, so Google is never sent the same product twice.
+    const onWebsite = await buildWebsiteFeed({ flags: shopFlagList(catalog, (await shopDescribeSources()).displayByItem) }).catch(() => null);
     const items = [];
     for (const k of await listProductPageKeys(SHOP_PRODUCT_PAGE_DIR)) {
       const rec = await loadProductPage(SHOP_PRODUCT_PAGE_DIR, k).catch(() => null);
-      if (!rec) continue;
+      if (!rec || onWebsite?.lists(rec.model)) continue;
       const item = productFeedItem(rec, { paused: false, unit: shopPageUnit(catalog, normalizeModelKey(rec.model)) }, { origin });
       if (item) items.push(item);
     }
     return res.type("application/xml").send(merchantFeedXml(items, { origin }));
   } catch (err) {
     console.error("Merchant feed failed:", err.message);
+    res.setHeader("Retry-After", "3600");
+    return res.status(503).type("text/plain").send("Unavailable. Try again shortly.");
+  }
+});
+
+// Google Merchant Center's second product file (Andrew 12/27: "we need to build the second one for all of the
+// products that wilsonappliance.com has"): the models the website lists, each with its own page and photo, in
+// stock at a price that may be advertised. lib/website-merchant-feed.js says what goes in and what stays out.
+// Built fresh on each fetch, from the flag list the stock lookup answers from. While the shop is paused, or
+// when the website's list has not been read in three days or carries no page addresses, it answers 503, so
+// Google keeps what it has rather than reading an empty list as every product gone.
+app.get("/merchant-feed-website.xml", async (req, res) => {
+  if (getRequestHost(req) !== SHOP_PUBLIC_HOST) return res.status(404).send("Not found.");
+  res.setHeader("X-Robots-Tag", "noindex"); // a file for Merchant Center, not a page for search results
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    const [catalog, sources] = await Promise.all([computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS }), shopDescribeSources()]);
+    if (catalog.paused) { res.setHeader("Retry-After", "3600"); return res.status(503).type("text/plain").send("The shop is refreshing its inventory. Try again shortly."); }
+    const feed = await buildWebsiteFeed({ flags: shopFlagList(catalog, sources.displayByItem) });
+    if (!feed.ready) { res.setHeader("Retry-After", "3600"); return res.status(503).type("text/plain").send("The website's product list is not ready. Try again shortly."); }
+    return res.type("application/xml").send(websiteFeedXml(feed.items));
+  } catch (err) {
+    console.error("Website merchant feed failed:", err.message);
     res.setHeader("Retry-After", "3600");
     return res.status(503).type("text/plain").send("Unavailable. Try again shortly.");
   }
@@ -7112,6 +7145,11 @@ app.get("/p/:model", async (req, res) => {
       const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS });
       live.paused = !!catalog.paused;
       live.unit = shopPageUnit(catalog, key);
+      // Outlet Deals only (Andrew 12/27/2026: "Keep them for the PDP pages to be exposed when we have open versions of
+      // these products"). With no Outlet unit the shopper goes to the main website, where new product is sold.
+      // docs/shop/outlet-only.md.
+      if (shopOutletOnly() && !live.paused && !live.unit) return res.redirect(302, MAIN_WEBSITE_URL);
+      live.outletOnly = shopOutletOnly();
       live.onDisplay = catalog.items.some((i) => i.onDisplay && normalizeModelKey(i.model) === key);
       live.sheets = (await loadShopData()).specSheets?.byModel?.[key] || [];
     } catch (err) {
@@ -7198,9 +7236,9 @@ app.get("/shop.html", async (req, res, next) => {
   try {
     const page = await shopPageFile("shop.html");
     const origin = `https://${SHOP_PUBLIC_HOST}`;
-    const view = resolveShopView(req.query, { tree: page.tree, items: await shopItemsSoon() });
+    const view = resolveShopView(req.query, { tree: page.tree, items: shopListedItems(await shopItemsSoon()) });
     res.setHeader("Cache-Control", "no-cache");
-    return res.type("html").send(renderShopHtml(page.html, shopViewMeta(view, { origin }), { image: `${origin}/showroom/live-kitchen.jpg` }));
+    return res.type("html").send(renderShopHtml(page.html, shopViewMeta(view, { origin, outletOnly: shopOutletOnly() }), { image: `${origin}/showroom/live-kitchen.jpg`, outletOnly: shopOutletOnly() }));
   } catch (err) {
     console.error("Shop page: sent as the file on disk —", err.message);
     return next();
@@ -7208,7 +7246,7 @@ app.get("/shop.html", async (req, res, next) => {
 });
 async function sendShopLanding(req, res, next) {
   try {
-    const page = await shopPageFile("shop-home.html");
+    const page = await shopPageFile(shopOutletOnly() ? "shop-outlet-home.html" : "shop-home.html"); // the Outlet's own landing page (12/27)
     const about = await loadAboutWilson(path.join(__dirname, "data")).catch(() => null);
     const ld = `<script type="application/ld+json">${ldJson(landingLd(about, { origin: `https://${SHOP_PUBLIC_HOST}` }))}</script>`;
     res.setHeader("Cache-Control", "no-cache");
@@ -8306,6 +8344,10 @@ async function loadShopDataFromDisk() {
   try {
     productDetails = JSON.parse(await fs.readFile(path.join(__dirname, "data", "shop-product-details.json"), "utf8")).models || {};
   } catch {}
+  // Since 12/27 they are made from NetSuite's own Long Description, for every model that has one
+  // (lib/shop-product-details.js; Andrew 12/27: "Yes, let's get everything off the old export"). The file above
+  // is used only when no long description is on file: no NetSuite link, or before the first read.
+  productDetails = await shopProductDetails(productDetails);
   // Sell sheets / spec sheets per model (Andrew 11/12) — optional. The PDFs
   // sit in the repo's "spec sheets" folder (never served as static files);
   // data/shop-spec-sheets.json names each one and the models printed on it.
@@ -9403,7 +9445,7 @@ async function shopOffersNow() {
   // "Excludes ...". If the catalog cannot be read the codes still show, without the line.
   let excludes = [];
   if (offers.length) {
-    try { const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS }); excludes = [...new Set((catalog.items || []).filter((i) => i.noPromo && !i.gridHidden).map((i) => String(i.brand || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
+    try { const catalog = await computeShopCatalog({ maxAgeMs: SHOP_CATALOG_CACHE_MS }); excludes = [...new Set((catalog.items || []).filter((i) => i.noPromo && shopListed(i)).map((i) => String(i.brand || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
     catch (err) { console.warn("Shop offers: brands left out of promo codes unreadable -", err.message); }
   }
   const value = { headline: display.headline || PROMO_DISPLAY_DEFAULT_HEADLINE, offers, ...(excludes.length ? { excludes } : {}) };
@@ -11110,13 +11152,16 @@ async function buildShopHomeStats(catalog) {
   }
   const byCategory = {};
   for (const m of models.values()) byCategory[m.category] = (byCategory[m.category] || 0) + 1;
+  // Outlet Deals only (12/27, lib/shop-outlet.js): the landing page's numbers and its four tiles are the Outlet's.
+  // inStockModels below is still every sealed model, for the website.
+  const outletSide = shopOutletOnly() ? outletHomeNumbers(catalog.items || [], rank, { paused: catalog.paused, key: normalizeModelKey }) : null;
   // The four best sellers are drawn on the landing page as the shop's own
   // tiles (Andrew 11/20: "copy the shop tiles here with the detail expansion
   // logic and link to the PDP"), so each carries what a shop tile shows: its
   // pictures, the badge, the product page, and the Details panel's features,
   // specs and sell sheets. Only a price that may be advertised is sent, as
   // before; `priceFrom` says some units of the model are priced higher.
-  const top = [...models.values()].filter((m) => m.image && m.price != null).sort((a, b) => b.sold - a.sold || b.units - a.units).slice(0, 4);
+  const top = outletSide ? outletSide.top : [...models.values()].filter((m) => m.image && m.price != null).sort((a, b) => b.sold - a.sold || b.units - a.units).slice(0, 4);
   const { productDetails = {}, specSheets = { byModel: {} }, onDisplay: onDisplayCfg } = top.length ? await loadShopData().catch(() => ({})) : {};
   const pageKeys = new Set(top.length ? await listProductPageKeys(SHOP_PRODUCT_PAGE_DIR).catch(() => []) : []);
   const catLabel = (key) => (catalog.categories || []).find((c) => c.key === key)?.label || key || "";
@@ -11128,7 +11173,7 @@ async function buildShopHomeStats(catalog) {
       ...(m.prices.size > 1 ? { priceFrom: true } : {}),
       ...(was ? { was } : {}),
       category: m.category, categoryLabel: catLabel(m.category),
-      condition: "new", serialType: u.serialType || "", source: u.source || "clearance", stockLevel: u.stockLevel || null, hideStockBadge: !!u.hideStockBadge,
+      condition: u.condition || "new", serialType: u.serialType || "", source: u.source || "clearance", stockLevel: u.stockLevel || null, hideStockBadge: !!u.hideStockBadge,
       ...(u.closeout ? { closeout: true } : {}),
       photoActual: !!u.photoActual,
       ...(Array.isArray(u.images) && u.images.length > 1 ? { images: u.images } : {}),
@@ -11144,7 +11189,7 @@ async function buildShopHomeStats(catalog) {
   // Every sealed-stock model number the website may sell (blocked brands
   // never reach the catalog, so this is already "sellable online").
   const inStockModels = [...new Set([...[...models.values()].map((m) => String(m.model || "").trim()), ...offGrid])].filter(Boolean).sort();
-  return { models: models.size, units, byCategory, featured, onDisplayLabel: onDisplayCfg?.label || SHOP_ON_DISPLAY_LABEL, inStockModels, paused: Boolean(catalog.paused), asOf: catalog.feedAt || null, computedAt: new Date().toISOString() };
+  return { models: outletSide ? outletSide.models : models.size, units: outletSide ? outletSide.units : units, byCategory: outletSide ? outletSide.byCategory : byCategory, featured, outletOnly: Boolean(outletSide), onDisplayLabel: onDisplayCfg?.label || SHOP_ON_DISPLAY_LABEL, inStockModels, paused: Boolean(catalog.paused), asOf: catalog.feedAt || null, computedAt: new Date().toISOString() };
 }
 function rememberShopHomeStats(catalog) {
   if (!catalog) return;
@@ -11152,13 +11197,15 @@ function rememberShopHomeStats(catalog) {
     .then((stats) => { shopHomeStatsMemo = stats; return saveShopHomeStats(stats); })
     .catch((err) => console.warn("Shop home stats build failed:", err.message));
 }
+// Numbers kept from the other mode (the whole shop, or the Outlet) are not the landing page's: they wait for the next build.
+const homeStatsFit = (stats) => Boolean(stats?.outletOnly) === shopOutletOnly();
 app.get("/api/shop/home-stats", async (req, res) => {
   try {
     res.setHeader("Cache-Control", "public, max-age=120");
     const slim = ({ inStockModels, ...rest }) => rest; // the model list has its own route
-    if (shopHomeStatsMemo) return res.json(slim(shopHomeStatsMemo));
+    if (shopHomeStatsMemo && homeStatsFit(shopHomeStatsMemo)) return res.json(slim(shopHomeStatsMemo));
     const saved = await getShopHomeStats().catch(() => null);
-    if (saved) { shopHomeStatsMemo = saved; return res.json(slim(saved)); }
+    if (saved && homeStatsFit(saved)) { shopHomeStatsMemo = saved; return res.json(slim(saved)); }
     // Nothing on file yet (first deploy): start a build for next time, answer now.
     if (!shopCatalogCache) refreshShopCatalogInBackground();
     return res.json({ models: null, units: null, byCategory: {}, featured: [], paused: false, asOf: null });
@@ -11185,6 +11232,7 @@ app.get("/api/shop/catalog", async (req, res) => {
         servicesKey: i.servicesKey || i.subclass || "",
         brandServicesKey: i.brandServicesKey || "",
         ...(i.gridHidden ? { gridHidden: true } : {}),
+        ...(!i.gridHidden && !shopListed(i) ? { notListed: true } : {}), // Outlet Deals only (12/27): a new unit is kept for carts the website builds, and is not drawn
         ...(i.onDisplay ? { onDisplay: true } : {}), // a display unit of this model is on the Dripping Springs showroom floor (11/17)
         panelReady: i.panelReady ?? null,
         category: i.category,
@@ -11261,6 +11309,7 @@ app.get("/api/shop/catalog", async (req, res) => {
       listDate: catalog.listDate,
       unlocked: Boolean(shopper),
       paused: catalog.paused,
+      outletOnly: shopOutletOnly(), mainSite: MAIN_WEBSITE_URL, // the shop lists Outlet units only; new appliances are on the main website
       shopperName: shopper?.firstName || "",
       shopperHasAddress: shopperHasDeliveryAddress(shopper),
       clientCode: shopper?.clientCode || "",
@@ -15661,7 +15710,8 @@ async function listPromoNetsuiteItems() {
     seen.add(name.toUpperCase());
     out.push({ name, item: item && item !== name ? item : "", type: String(type || ""), rate: String(rate ?? ""), description: String(description || "") });
   };
-  try {
+  // While the item list comes from NetSuite itself (12/27) the 11/19 file is not read: the table below is NetSuite's own.
+  if (!netsuiteItemsLive()) try {
     const file = JSON.parse(await fs.promises.readFile(path.join(__dirname, "data", "netsuite-promo-items.json"), "utf8"));
     for (const i of file.items || []) add(i.name, i.item, i.type, i.rate, i.description);
   } catch (err) { if (err.code !== "ENOENT") console.error("netsuite-promo-items.json unreadable:", err.message); }
@@ -18108,6 +18158,9 @@ app.post("/api/epass-uploads/model-catalog", requirePagePermission("/epass-uploa
       if (!req.file?.buffer?.length) {
         return res.status(400).json({ error: "Attach the NetSuite items export (.csv or .xlsx)." });
       }
+      // Since 12/27 the catalog is kept up to date from NetSuite itself (lib/netsuite-items.js): no upload while it is.
+      const liveNo = netsuiteItemsUploadRefusal(null);
+      if (liveNo) return res.status(400).json({ error: liveNo });
       const wb = readWorkbook(req.file.buffer, { type: "buffer" });
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const grid = xlsxUtils.sheet_to_json(sheet, { header: 1, raw: false, defval: "" });
@@ -19742,6 +19795,8 @@ app.get("/api/brand-sales/detail.csv", requirePagePermission("/brand-sales.html"
 //   POST /api/model-replacements { op: "set", oldModel, newModel, note } | { op: "remove", oldModel }
 //   GET  /api/model-replacements/search?q=       suggestions while typing a model (or a vendor name)
 //   GET  /api/model-replacements/candidates      sold in the year before last, nothing since, no pointer yet
+//   GET  /api/model-replacements/netsuite        what NetSuite holds for each retired model (lib/model-replacements-netsuite.js)
+//   POST /api/model-replacements/netsuite { oldModel, status }   sets that item's Lifecycle Status and Replacement Model
 // Nothing here is public. When the website's "no longer available" pages are
 // built, they read this table through the shop lookup, not these routes.
 const MODEL_REPLACEMENTS_PAGE = "/model-replacements.html";
@@ -19862,6 +19917,11 @@ app.get("/api/model-replacements/candidates", modelReplacementsGate, async (req,
     return res.json({ priorFrom, priorTo, recentFrom, recentTo: today, coverage: prior.coverage, total: list.length, rows: out });
   } catch (err) { console.error("Replacement candidates failed:", err.message); return res.status(500).json({ error: "Unable to build the list." }); }
 });
+// Marked in NetSuite (Andrew 12/27/2026: "Have we updated Lifecycle Status at all? I think we should do that via the
+// Model Replacements page in Agility. I've added a Replacement Model free form text field in NetSuite"). Send on a
+// row sets the retired model's Lifecycle Status and Replacement Model in NetSuite: one model, from a person's click,
+// behind the same gate as the routes above. docs/sales/model-replacements.md.
+addModelReplacementNetSuiteRoutes(app, { gate: modelReplacementsGate, audit: sjAudit });
 
 // Uniform ordering (HR): the active roster with sizes, for the order
 // builder on uniform-orders.html. Page-permission gated like any HR page.
@@ -24479,6 +24539,10 @@ app.post("/api/written-models/items", requireWrittenModels, (req, res) => {
     try {
       if (!req.file?.buffer?.length) return res.status(400).json({ error: "Attach the NetSuite items export (.csv)." });
       const items = parseNetsuiteItemsCsv(req.file.buffer);
+      // The item list comes from NetSuite itself now (12/27, lib/netsuite-items.js): while it does, a whole list is
+      // not taken here and minutes are NetSuite's. A Points file still is.
+      const liveNo = netsuiteItemsUploadRefusal(items);
+      if (liveNo) return res.status(400).json({ error: liveNo });
       // A short list of models with only their Points and/or minutes (12/2) updates those two facts for models
       // already on the item list. It is never taken for a new item list.
       if (items.factsOnly) {
@@ -24512,6 +24576,15 @@ app.post("/api/written-models/items", requireWrittenModels, (req, res) => {
     }
   });
 });
+// Items come from NetSuite itself (Andrew 12/27/2026: "We need to use the NetSuite to Agility connection as the
+// source of truth for items live now instead of the export. I know I had the import in the Ordering report but that
+// can be retired now that the connection is live"). lib/netsuite-items.js asks NetSuite for its items every few
+// minutes and brings in line the same two tables the upload above filled, so every page that read them reads them
+// still. Only SELECTs go to NetSuite. See docs/netsuite/items-live.md.
+//   GET  /api/written-models/items/live    where the item list stands
+//   POST /api/written-models/items/live    read NetSuite now (Update now on the Ordering Report)
+addNetsuiteItemsRoutes(app, { gate: requireWrittenModels, audit: wmAudit, by: wmBy,
+  onChanged: () => { invalidateCatalog(); invalidateInventoryIndex(); catalogCheckMemo = { at: 0, value: null, promise: null }; } });
 // Tick a line off (ordered / assigned from stock) or put it back.
 app.post("/api/written-models/lines/handled", requireWrittenModels, async (req, res) => {
   try {

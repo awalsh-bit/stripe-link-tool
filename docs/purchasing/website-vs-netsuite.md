@@ -27,12 +27,12 @@ A model number is matched with spacing, dashes and case ignored. A model the web
 
 Best first. The line under the buttons says which one is in use.
 
-1. **The website's own list.** A file the website publishes, with each model's brand and category. An executive sets its address on this view (**Website's list**). Agility reads it once a day and when **Read now** is pressed. It is believed for three days after the last good read. It is the only source for *Brand differs* and *Category differs*. The format is in `docs/shop/website-integration.md`, section 1e.
+1. **The website's own list.** A file the website publishes, with each model's brand and category. An executive sets its address on this view (**Website's list**). Agility reads it once a day and when **Read now** is pressed. It is believed for three days after the last good read. It is the only source for *Brand differs* and *Category differs*. The format is in `docs/shop/website-integration.md`, section 1e. Since 12/27 the list may also carry each model's page address, photo, title and barcode. Catalog Check does not use them: they are for Google's product file (`docs/shop/website-merchant-feed.md`).
 2. **Until there is a list: what the website asks about.** Every product and category page on the website asks Agility's stock lookup about the models on it. Since 12/21 Agility remembers those model numbers, with no work on the website's side. A model asked about in the last 30 days counts as on the website. *In stock, not on the website* is only judged after a week of this, because before then Agility has seen too little of the site to say a model is missing from it.
 
 Only requests from a browser on the website itself are remembered (wilsonappliance.com, www, and the test site). Only the model number is kept: nothing about the shopper, their address or what they did.
 
-**If NetSuite's items are not on file** (never uploaded, or the read failed), nothing is reported and the view says so. Otherwise every model on the website would look missing.
+**If NetSuite's items are not on file** (never read from NetSuite or uploaded, or the read failed), nothing is reported and the view says so. Otherwise every model on the website would look missing.
 
 ## The alert
 

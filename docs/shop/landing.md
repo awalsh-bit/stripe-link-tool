@@ -1,5 +1,7 @@
 # Express shop landing page (shop-home.html)
 
+> **Since 12/27/2026 the shop is Outlet Deals only** ([outlet-only.md](outlet-only.md)): its own pages list open-box units, floor models and closeouts, and new-in-box product is sold through wilsonappliance.com. The Outlet's landing page is `shop-outlet-home.html`. What follows describes `shop-home.html` and the whole shop, which is what `SHOP_OUTLET_ONLY=off` brings back.
+
 *Added 11/5. The front door of shop.wilsonappliance.com is now a fast, static landing page; the catalog itself is unchanged at /shop.html.*
 
 ## Why
@@ -100,7 +102,7 @@ A Top Deals tile and a department pick (the ribbon, the mega panel, the phone dr
 
 Tapping a product tile on `shop.html` opens it to double width (taller, in place, on a phone) with the model's three top features as bullets and its full description. The open panel does not repeat the brand, model or headline — the tile above it already shows them — and the full description starts after the headline it would otherwise repeat (11/12). One tile is open at a time; buttons and the model link inside a tile keep their own jobs. There are no separate product pages.
 
-- **Data:** `data/shop-product-details.json`, a one-time mapping (11/12) of the *Long Description* column in the NetSuite item export `items/Items413.csv`. Per model: `headline` (the first part of the long description — also shown on the closed tile in place of ePASS's 50-character description), `features` (three picked from the rest), `more` (the remaining parts) and `description` (the whole text, tidied). 161 of the 201 Express models had a long description; the rest simply have no Details control.
+- **Data:** since 12/27 NetSuite's own Long Description, read with the item list and made into the same four things by rule for every model that has one (`docs/netsuite/items-live.md`, *Everything else that was a copy of the export*). Before that, and still on a server with no NetSuite link: `data/shop-product-details.json`, a one-time mapping (11/12) of the *Long Description* column in the NetSuite item export `items/Items413.csv`. Per model: `headline` (the first part of the long description — also shown on the closed tile in place of ePASS's 50-character description), `features` (three picked from the rest), `more` (the remaining parts) and `description` (the whole text, tidied). 161 of the 201 Express models had a long description; the rest simply have no Details control.
 - **How the three were picked:** the long description is a comma-separated list. Named technologies, capacity, quietness, cleaning and cooking modes, warranty and the like rank above attributes every model has (control type, handle, counts of temperatures or options, ADA, Energy Star); ties go to whatever the item record lists first. Burner BTU lists and "2-Speed, 300 CFM" pairs are kept together as one feature. To change a model, edit its entry in the JSON.
 - **Wire:** `loadShopData()` reads the file (optional — no file, no details); `/api/shop/catalog` sends `details` keyed by normalized model for the models in the response.
 - **Not done yet:** benefit wording, an editor on the catalog page, and re-running the mapping when NetSuite changes.

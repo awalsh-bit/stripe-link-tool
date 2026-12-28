@@ -49,8 +49,48 @@ Nothing public reads this list yet. The table holds what those pages need: the o
 
 Export CSV on the page gives the list with brand, descriptions, vendor names and the final model, if the website team wants it sooner.
 
+## Marked in NetSuite (12/27)
+
+*Andrew, 12/27/2026, after asking for PDR108MB to be made obsolete and PDR108B made as a new item: "Have we updated Lifecycle Status at all? I think we should do that via the Model Replacements page in Agility. I've added a Replacement Model free form text field in NetSuite".*
+
+The answer to his question was no: on 12/27 one item in NetSuite had a Lifecycle Status (a Sub-Zero, Active) and none had a Replacement Model. PDR108MB was then marked by hand through the chat's NetSuite connection: Obsolete, replaced by PDR108B.
+
+**What the page does now.** When the NetSuite link is set up, *Replacements on file* has a **NetSuite** column. For each retired model it shows what NetSuite holds:
+
+| The cell | Means |
+| --- | --- |
+| A status in green, "Replaced by ..." under it | NetSuite already says it: the status is Obsolete, Discontinued or Limited Supply, and its Replacement Model is this pointer's. Nothing to press. |
+| "No status", or another status, with a status box and **Send** | Not marked, or marked with something else. Pick Obsolete (the first choice), Discontinued or Limited Supply and press Send. |
+| Not in NetSuite | No item goes by that model. |
+| More than one item in NetSuite | Two items go by it (PDR108-MB and PDR108MB, say). Neither is changed from here. |
+| Not an inventory item | A kit, a lot-numbered item, a service. Not changed from here. |
+
+**Send** sets two fields on the retired model's item and nothing else: **Lifecycle Status** (`custitem34`, list `customlist1280`) and **Replacement Model** (`custitemwaca_replacement_model`), which gets the pointer's *Replaced by* as it is written on the page. Then it reads the item back and the row shows what NetSuite now holds, with one sentence above the list ("NetSuite now shows OLD as Obsolete, replaced by NEW."). If NetSuite says no, its reason is on the row in red and Send can be pressed again.
+
+Choices made, any of which Andrew may want different:
+
+- **One model at a time, from a click.** Nothing is sent when a pointer is saved, and nothing runs by itself. A pointer made for Brand Sales' compare does not always mean the item should be marked in NetSuite.
+- **Anyone who can use the page can send**, the same people who can change a pointer. It is in the Activity Audit as `model_replacement_marked_in_netsuite`, with the status and replacement the item had before.
+- **The replacement sent is the pointer's own**, not the end of a chain: A to B sends B even when B points on to C.
+- **The new model's item is not touched.** Removing a pointer changes nothing in NetSuite.
+- **Lifecycle Effective Date is not set.**
+- **An item that is inactive in NetSuite can still be marked**; the cell says "inactive".
+- A model is matched to an item on its letters and digits, so PDR108MB finds "PDR108-MB"; a model NetSuite writes with another mark in it (a plus, say) is found by its own spelling.
+- The column is not shown when the NetSuite link is not set up, and the page is then exactly as it was. If NetSuite cannot answer, the list is shown without the column and one line says why, with *Try again*.
+- Nothing is stored in Agility: the column is read from NetSuite when the list is drawn, in one question for the whole list (400 models at a time).
+
+**Tested 12/27**, locally, against a stand-in for NetSuite and an empty local Postgres, with made-up models; nothing reached NetSuite from the tests.
+
+- 113 checks on the library and the routes: 26 things that are not this change refused before anything is sent; exactly the two fields sent, to the right kind of item; a refused, failed, busy and lost answer; the same model written with a dash, a space, a slash and a plus; two items by one model; a kit and a lot item; someone without the page refused before NetSuite is asked; a status the list no longer has; three requests at once still go one at a time; the replacement is taken from Agility's own list whatever else arrives with the request; the audit entries.
+- 155 checks in a browser as a salesperson who is not an executive, at 1280, 768 and 390 wide in green, red, purple and dark: each kind of cell, Send, Send again after NetSuite says no, the keyboard, a tap on a phone, text from NetSuite that looks like a tag shown as text, the page identical to the old one when NetSuite is not set up, and every new word passing the contrast check.
+- The checks kept from the work before still pass against the changed library: Brand Pricing Strategy 91 of 91, its send 94 of 95 and the link 99 of 100. The one in each that fails counted three places in `lib/netsuite.js` that can change a record; there are four now, and the new test counts four.
+- Against NetSuite itself, through the chat's connection: the question that finds items by their letters and digits answers, and returned PDR108MB as Obsolete, replaced by PDR108B.
+- **Not tested:** a Send from Agility against NetSuite (the Agility Link role needs Items at Edit, and it is not known whether it can read the Lifecycle Status list; if it cannot, the three statuses are sent by the numbers they had on 12/27: 5, 6, 7), and the real `server.js` start.
+
 ## Code
 
+- `lib/model-replacements-netsuite.js` (12/27): `GET` and `POST /api/model-replacements/netsuite`, `netsuiteStateOf`, `RETIRED_STATUSES`. Added to `server.js` with one line after the routes above, behind the same gate.
+- `lib/netsuite.js`: `netsuiteSetItemLifecycle()`. `lib/netsuite-reads.js`: `netsuiteModelItems()`, `netsuiteLifecycleStatuses()`.
 - `lib/model-replacements.js`: table `model_replacements` (created on first use), `listModelReplacements`, `setModelReplacement`, `removeModelReplacement`, `createReplacementIndex` (`finalOf`, `directOf`, `predecessorsOf`).
 - `server.js`: `GET/POST /api/model-replacements`, `/search`, `/candidates`; `compareBrandSales(cur, old, basis, repl)`; `replacement` on `/api/brand-sales/model`.
 - `lib/epass-sold-serials-postgres.js`: `findModelMasterByKeys`, `findModelMasterBySku`, `searchModelMaster`.

@@ -148,7 +148,7 @@
         {
           key: "catalog", title: "NetSuite Item Catalog (brand, supplier, merch hierarchy)", cadence: "AS NEEDED",
           src: "NetSuite → Items export (.csv or .xlsx) — the full saved search with Brand, Supplier, Base Price and Merch Category / Class / Subclass; extra columns are fine",
-          desc: "Brand, supplier, merch category / class / subclass and discontinued flag for every catalog model — the shop buckets, Inventory Lookup filters, Catalog Check and Brand Sales attribution. When the file also has item type, base price or supplier it refreshes the Ordering Report's NetSuite items too, so this and Ordering Report → NetSuite items & suppliers are the same upload: use whichever page you're on. Columns are matched by header name, so NetSuite can gain fields without breaking this.",
+          desc: "Brand, supplier, merch category / class / subclass and discontinued flag for every catalog model — the shop buckets, Inventory Lookup filters, Catalog Check and Brand Sales attribution. Since 12/27 Agility keeps this up to date from NetSuite by itself, so there is nothing to upload here; where it stands is on the Ordering Report. The upload is only taken on a server with no NetSuite link.",
           endpoint: "/api/epass-uploads/model-catalog", field: "report", accept: ".csv,.xlsx,.xls"
         }
       ];

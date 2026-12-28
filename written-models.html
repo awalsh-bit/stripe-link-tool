@@ -38,6 +38,8 @@
     .upload .src { font-size: 12.5px; color: var(--muted); }
     .upload .src b { color: var(--text); }
     .upload .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .upload .src.bad { color: var(--error-text); } .upload [hidden] { display: none; }
+    html[data-theme="dark"] .upload .src.bad { color: #fca5a5; }
     .file { position: relative; display: inline-block; }
     .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
     .fname { font-size: 12.5px; color: var(--muted); }
@@ -324,7 +326,7 @@
     <section class="surface">
       <h2>Ordering Report</h2>
       <p class="section-note">
-        Upload the ePASS <strong>Written Models Report (OE-04)</strong> export and the <strong>NetSuite items</strong> CSV. Every written, undelivered unit is grouped by
+        Upload the ePASS <strong>Written Models Report (OE-04)</strong> export. Every written, undelivered unit is grouped by
         <strong>supplier</strong> (NetSuite's Primary Supplier for the item; brand → supplier map as the fallback), filtered by <strong>delivery month</strong>, with the sell price, ePASS standard cost and the
         surface margin rate (sell − STD) ÷ sell. <strong>Proposed</strong> per model = written − on hand − on order. Only the latest report is kept; upload a fresh one whenever you pull it.
       </p>
@@ -340,11 +342,13 @@
           </div>
         </div>
         <div class="upload">
-          <span class="lbl">2 · NetSuite items &amp; suppliers (.csv)</span>
+          <span class="lbl" id="lblItems">2 · NetSuite items &amp; suppliers (.csv)</span>
           <div class="src" id="srcItems">No items uploaded yet.</div>
-          <div class="src" style="margin-top:4px;">The full NetSuite items export (brand, type, base price, supplier, merch category / class / subclass). One upload here feeds everything: this report, Brand Sales, the shop buckets, Inventory Lookup, Catalog Check and Capacity, which reads each item's Time (in minutes) and, once the export has the column, its Points. A file with only model numbers and Points (or minutes) updates those models and leaves the list as it is.</div>
+          <div class="src bad" id="itemsLiveBad" hidden></div>
+          <div class="row" id="itemsLiveRow" hidden><button type="button" id="btnItemsLive">Update now</button></div>
+          <div class="src" id="noteItems" style="margin-top:4px;">The full NetSuite items export (brand, type, base price, supplier, merch category / class / subclass). One upload here feeds everything: this report, Brand Sales, the shop buckets, Inventory Lookup, Catalog Check and Capacity, which reads each item's Time (in minutes) and, once the export has the column, its Points. A file with only model numbers and Points (or minutes) updates those models and leaves the list as it is.</div>
           <div class="row">
-            <span class="file"><button type="button" class="secondary">Choose CSV…</button><input type="file" id="fileItems" accept=".csv,.txt" /></span>
+            <span class="file"><button type="button" class="secondary" id="chooseItems">Choose CSV…</button><input type="file" id="fileItems" accept=".csv,.txt" /></span>
             <span class="fname" id="nameItems"></span>
             <button type="button" id="btnItems" disabled>Upload items</button>
           </div>
@@ -666,11 +670,34 @@
             $(fileId).value = ""; $(nameId).textContent = "";
             await load();
           } catch (err) { setStatus(err.message, "error"); }
-          finally { btn.textContent = label === "report" ? "Upload report" : "Upload items"; btn.disabled = !$(fileId).files[0]; }
+          finally { btn.textContent = label === "report" ? "Upload report" : btn.dataset.label || "Upload items"; btn.disabled = !$(fileId).files[0]; }
         });
       }
       wireUpload("fileReport", "nameReport", "btnReport", "/api/written-models/upload", "report");
       wireUpload("fileItems", "nameItems", "btnItems", "/api/written-models/items", "items");
+
+      // ---- Items come from NetSuite itself (12/27: "use the NetSuite to Agility connection as the source of truth
+      // for items live now instead of the export"). When they do, the card says where the list stands and has
+      // Update now; the upload stays for a Points file. With no NetSuite link the card is as it always was.
+      // See docs/netsuite/items-live.md.
+      function drawItemsLive() {
+        const s = state.itemsLive; if (!s?.live) return;
+        $("lblItems").textContent = "2 · NetSuite items";
+        $("srcItems").innerHTML = s.readAt ? `From NetSuite · <b>${Number(s.items || 0).toLocaleString("en-US")}</b> items · checked ${esc(when(s.checkedAt || s.readAt))}` : "From NetSuite. Not read yet.";
+        $("itemsLiveBad").hidden = !s.error;
+        $("itemsLiveBad").textContent = s.error ? `NetSuite could not be read ${when(s.error.at)}. ${s.error.message}${s.error.detail ? " " + s.error.detail : ""}${s.readAt ? ` The items here are from ${when(s.readAt)}.` : ""}` : "";
+        $("noteItems").textContent = "Kept up to date from NetSuite every few minutes. Points are not in NetSuite yet: a file of model numbers and Points still goes here.";
+        $("itemsLiveRow").hidden = false; $("chooseItems").textContent = "Choose Points file…";
+        $("btnItems").dataset.label = "Upload Points"; if ($("btnItems").textContent === "Upload items") $("btnItems").textContent = "Upload Points";
+      }
+      async function loadItemsLive() { try { state.itemsLive = await api("/api/written-models/items/live"); drawItemsLive(); } catch {} }
+      $("btnItemsLive").addEventListener("click", async () => {
+        const btn = $("btnItemsLive"); btn.disabled = true; btn.textContent = "Asking NetSuite…";
+        try { const r = await api("/api/written-models/items/live", { method: "POST" }); state.itemsLive = r; setStatus(r.said, "ok"); await load(); }
+        catch (err) { setStatus(err.message, "error"); await loadItemsLive(); }
+        finally { btn.disabled = false; btn.textContent = "Update now"; drawItemsLive(); }
+      });
+      loadItemsLive();
 
       // ---- Sub-Zero delivery check (12/10): dates to move with Sub-Zero and lines stock could cover. ----
       // Shown once, at the top of the Sub-Zero block, in the board's own row format. Not kept: a reload clears it.
@@ -774,6 +801,7 @@
         const b = state.board; const src = b.sources || {};
         $("srcReport").innerHTML = src.report ? `Latest: <b>${esc(src.report.sourceFile || "report")}</b> · report date <b>${day(src.report.reportDate)}</b> · uploaded ${esc(when(src.report.uploadedAt))}${src.report.uploadedBy ? " by " + esc(src.report.uploadedBy) : ""}` : "No report uploaded yet.";
         $("srcItems").innerHTML = src.items ? `Latest: <b>${esc(src.items.sourceFile || "items")}</b> · <b>${src.items.count}</b> models · uploaded ${esc(when(src.items.uploadedAt))}${src.items.uploadedBy ? " by " + esc(src.items.uploadedBy) : ""}` : "No items uploaded yet — models will show as Unassigned until the brand list is loaded.";
+        drawItemsLive();
 
         // chips: the default horizon (through the end of the second month out,
         // as the OE-04 was always run), every date, one month, no date.
@@ -916,7 +944,7 @@
           m.stockClass && m.stockClass !== "Non-Stock" ? `<span class="badge stock">${esc(m.stockClass)}</span>` : "",
           isReturn(l) ? `<span class="badge ret">Return</span>` : "",
           isUnpaidCod(l) ? `<span class="badge cod" title="0% paid on COD terms">0% COD</span>` : "",
-          !m.item ? `<span class="badge unmatched" title="Not in the NetSuite items export">Not in NetSuite</span>` : "",
+          !m.item ? `<span class="badge unmatched" title="Not an item in NetSuite">Not in NetSuite</span>` : "",
           m.supplierSource === "override" ? `<span class="badge override" title="Supplier set by hand for this model">Override</span>` : "",
           m.supplierSource === "brand" ? `<span class="badge unmatched" title="NetSuite has no Primary Supplier for this item — supplier comes from the brand's usual NetSuite vendor">By brand</span>` : "",
           m.supplierSource === "epass-map" ? `<span class="badge stock" title="Not in NetSuite — ePASS supplier ${esc(m.epass?.supplierCode || "")} mapped to this NetSuite vendor (see the mapping panel)">ePASS ${esc(m.epass?.supplierCode || "")}</span>` : "",

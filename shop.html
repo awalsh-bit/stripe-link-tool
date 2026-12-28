@@ -992,6 +992,7 @@
       <span class="cb-count" id="crumbCount"></span>
       <button type="button" class="cb-clear" id="crumbClear" aria-label="Clear category">✕</button>
     </div>
+    <p id="outletNote" hidden style="margin:10px 2px 0;font-size:13.5px;line-height:1.45;">The Outlet: open-box and floor-model units and new-in-box closeouts, one of each. New appliances are at <a href="https://www.wilsonappliance.com/" style="font-weight:700;">wilsonappliance.com</a>.</p>
     <div class="deal-row" id="typeRow" style="margin: -6px 0 14px;"></div>
 
     <div class="grid" id="itemGrid"></div>
@@ -1185,7 +1186,7 @@
   <footer>
     <div class="foot-inner">
       Wilson AC &amp; Appliance · 4205 E Hwy 290, Dripping Springs, TX 78620 · <a href="tel:512-894-0907">512-894-0907</a> · wilsonappliance.com<br>
-      Express Assortment — in-stock models for quick delivery. Open Box and Display units are sold as-is where noted, one of each — first come, first served. Closeouts are new in the box. <a href="/terms">Terms &amp; returns</a>
+      <span id="footKind">Express Assortment — in-stock models for quick delivery.</span> Open Box and Display units are sold as-is where noted, one of each — first come, first served. Closeouts are new in the box. <a href="/terms">Terms &amp; returns</a>
     </div>
   </footer>
 
@@ -1380,6 +1381,12 @@
     // works per unit (cart lines are units), so expand them back here.
     data.items = (data.items || []).flatMap((g) => (Array.isArray(g.ids) ? g.ids : [g.id]).map((id) => { const { ids, ...rest } = g; return { ...rest, id }; }));
     state.catalog = data;
+    // Outlet Deals only (12/27): say where new appliances are, and drop the Outlet button, which is now the whole shop.
+    if (data.outletOnly) {
+      const note = $("outletNote"); if (note) { note.hidden = false; const a = note.querySelector("a"); if (a && data.mainSite) a.href = data.mainSite; }
+      if ($("deptOutlet")) $("deptOutlet").style.display = "none";
+      if ($("footKind")) $("footKind").textContent = "Wilson Outlet.";
+    }
     state.unlocked = data.unlocked;
     state.paused = Boolean(data.paused);
     state.shopperName = data.shopperName || "";
@@ -1667,7 +1674,9 @@
   // Everything the storefront grid, menus and filters work from. Accessory
   // products a brand adds to the setup prompt are in the catalog (so a cart
   // can hold and price them) but never on the grid.
-  function gridItems() { return (state.catalog?.items || []).filter((i) => !i.gridHidden); }
+  // notListed (12/27): the shop lists Outlet units only; a new unit stays in the catalog so a cart the website
+  // built still fills, and is never drawn on the grid. See docs/shop/outlet-only.md.
+  function gridItems() { return (state.catalog?.items || []).filter((i) => !i.gridHidden && !i.notListed); }
 
   function visibleItems() {
     const q = state.filter.search.trim().toUpperCase();
@@ -2344,7 +2353,7 @@
     // A website cart link the tab has already taken up (11/18: the cart now
     // survives a reload, so the same link must not fill it a second time).
     if (p.get("cart")) { if (state.handoffToken === p.get("cart") && !cartIsEmpty()) openCart(); else addFromHandoff(p.get("cart")); return; }
-    if (p.get("add")) { addFromLink(p.get("add")); return; }
+    if (p.get("add")) { addFromLink(p.get("add"), [], { outlet: !!p.get("outlet") }); return; } // &outlet=1: an Outlet product page asks for the Outlet unit it showed
     // ?show=cart (11/18): the cart icon on a product page — open the cart this tab is carrying.
     if (p.get("show") === "cart") { if (!state.paused) showCart(); return; }
     let sel = null;
@@ -2426,7 +2435,7 @@
   // `known`: per-model details from the handoff token (brand, description,
   // product code, inquireOnly) so a line that isn't in stock can still be a
   // proper special-order line; a plain ?add= link looks them up instead.
-  async function addFromLink(spec, known = [], { quiet = false } = {}) {
+  async function addFromLink(spec, known = [], { quiet = false, outlet = false } = {}) {
     const norm = (m) => String(m || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
     const wanted = String(spec).split(",").map((t) => t.trim()).filter(Boolean).map((t) => {
       const m = t.match(/^(.*?)(?:\*(\d{1,2}))?$/); return { model: m[1].trim(), qty: Math.max(1, Math.min(10, Number(m[2] || 1))) };
@@ -2438,6 +2447,7 @@
     for (const w of wanted) {
       const key = norm(w.model);
       const units = items.filter((i) => norm(i.model) === key && !state.cart.itemIds.includes(i.id))
+        .filter((i, n, all) => !outlet || !all.some(isOutlet) || isOutlet(i))
         .sort((a, b) => (a.condition === "open") - (b.condition === "open"));
       // A plain link (a product page's Add to cart, a text, an ad) asks for
       // the model to be IN the cart: what the tab already carries of it

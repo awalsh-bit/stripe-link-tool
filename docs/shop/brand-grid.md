@@ -1,5 +1,7 @@
 # Brands on the website: the grid
 
+> **Since 12/27/2026 the shop is Outlet Deals only** ([outlet-only.md](outlet-only.md)): its own pages list open-box units, floor models and closeouts, and new-in-box product is sold through wilsonappliance.com. The grid still decides what the website may show and sell for each brand. On the shop's own pages, a brand on the third or fourth step now shows its Outlet units only.
+
 *Added 12/9. Andrew: "We need a multi-step don't show these on the website grid by brand." The steps and the checkbox are his: "Show nothing", "Show only open box", "Show any price in cart; MAP on landing", "Show any price on landing", and "a checkbox for brand is excluded from promo codes". The reason: "Gaggenau and SZWC are approved for clearly labeled open box sales online."*
 
 **Sales → Website Brand Rules** (`website-brand-rules.html`). The grid was a section of Online Shop Orders, *Brands on the website*, until 12/21: see *Moved to its own page* at the end. It took the place of *Brands not sold online*, which could only say yes or no. Anyone who can open Online Shop Orders can open it and change it.

@@ -41,7 +41,7 @@ Every promo code names the **ePASS misc code** the office keys on the ticket for
 - **Required for new codes.** **Add code** waits until one is picked.
 - **Codes made before 11/19** show **No ePASS misc code** and a **Set ePASS code** button. They keep working (they can still be paused or re-limited) until one is set.
 - **Checked against ePASS.** The code has to be in ePASS's misc list as it came through the feed. Typos and codes marked obsolete are refused. The description comes from ePASS, not from what was typed. If a code was just added in ePASS, it can be picked after the next feed (every 15 minutes). If the misc list hasn't come through the feed at all, the code is taken as typed.
-- **NetSuite item (optional).** The NetSuite item the discount will be once NetSuite takes over, such as *Builder Discount* or *Scratch and Save $50*. The box suggests NetSuite's 26 discount items from `data/netsuite-promo-items.json`, built from the 11/17 NetSuite items export (`items/Items10.csv`). If a newer export is uploaded on Written Models, its discount items are added. Any name can be typed.
+- **NetSuite item (optional).** The NetSuite item the discount will be once NetSuite takes over, such as *Builder Discount* or *Scratch and Save $50*. Since 12/27 the box suggests the discount items on the item list Agility keeps from NetSuite itself (`docs/netsuite/items-live.md`); a discount's rate is no longer shown beside its name. Before that, and still on a server with no NetSuite link, it suggested NetSuite's 26 discount items from `data/netsuite-promo-items.json`, built from the 11/17 NetSuite items export (`items/Items10.csv`), with those of any newer export uploaded on Written Models. Any name can be typed.
 - **Never shown to shoppers.** Neither the misc code nor the NetSuite item is in anything the shop page receives.
 
 ## What the picker suggests
@@ -55,7 +55,7 @@ Typing searches **every** current misc code. Codes that weren't suggested appear
 
 NetSuite suggestions are every item of type *Discount*, plus service, other-charge and non-inventory items whose name reads like a discount. Vendor and volume rebates and test items are left out. In NetSuite these are *Discount* items, not *Service* items for sale.
 
-To rebuild `data/netsuite-promo-items.json` from a newer export, filter the export the same way: type *Discount*, plus the other three types when the name reads like a discount, skipping rebates and test items. Keep `name` (Display Name), `item` (the item name), `type`, `rate` (Base Price) and `description`. Or upload the export on Written Models, and the picker adds its discount items without a new file.
+There is nothing to rebuild while the item list comes from NetSuite. On a server with no NetSuite link, to rebuild `data/netsuite-promo-items.json` from a newer export, filter the export the same way: type *Discount*, plus the other three types when the name reads like a discount, skipping rebates and test items. Keep `name` (Display Name), `item` (the item name), `type`, `rate` (Base Price) and `description`. Or upload the export on Written Models, and the picker adds its discount items without a new file.
 
 ## On the order
 

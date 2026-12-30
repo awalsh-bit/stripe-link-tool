@@ -468,7 +468,7 @@
               Gate code: ${escapeHtml(row.gateCode || "-")}<br>
               Contact method: ${escapeHtml(row.contactMethod || "-")}<br>
               Purchase date: ${escapeHtml(row.purchaseDate || "-")}<br>
-              Purchased within 12 months: ${escapeHtml(row.purchasedWithin12Months || "-")}${formatOnBehalf(row)}
+              Purchased within 12 months: ${escapeHtml(row.purchasedWithin12Months || "-")}${row.warrantyMonths > 12 && row.purchasedWithinWarranty ? ` · within ${Number(row.warrantyMonths)} months: ${escapeHtml(row.purchasedWithinWarranty)}` : ""}${formatOnBehalf(row)}
             </div>
           </td>
 

@@ -911,6 +911,8 @@
       border: 1px solid transparent !important;
       margin-right: 6px;
     }
+    a.oflag-claim.oflag-open { color: #fff !important; }
+    a.oflag-open { display: inline-block; text-decoration: none; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; line-height: 1.2; }
     .oflag-claim.unclaim { background: #fff; color: #92400e; border-color: #f4d38a !important; }
     .oflag-mine { display: inline-block; margin-left: 6px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: 0.05em; padding: 2px 8px; background: #dcfce7; color: #166534; }
     .oflag-note { font-size: 12px; color: #6b7280; }
@@ -3693,13 +3695,17 @@
             : item.kind === "pushed" && item.actionKey === "party_survey"
               ? `<button type="button" class="oflag-claim" data-action="party_survey" data-index="${index}">Pick my menu</button>`
               : "";
+          // A commission exception request goes straight to that request on Sales Commissions (12/29).
+          const openLink = item.kind === "pushed" && /^cex:./.test(item.refId || "")
+            ? `<a class="oflag-claim oflag-open" href="commissions.html?exception=${encodeURIComponent(item.refId.slice(4))}">Open on Sales Commissions</a>`
+            : "";
           return `
           <tr class="oflag-${item.severity}">
             <td>${badges}</td>
             <td>${main}</td>
             <td style="white-space: nowrap;">${esc(itemDate(item) === "9999" ? "" : itemDate(item))}</td>
             <td>${details}</td>
-            <td style="white-space: nowrap;">${actionButton}${claimButton}<button type="button" class="oflag-close" data-index="${index}">Close</button></td>
+            <td style="white-space: nowrap;">${actionButton}${openLink}${claimButton}<button type="button" class="oflag-close" data-index="${index}">Close</button></td>
           </tr>`;
         }).join("");
 

@@ -201,6 +201,16 @@
     .editor-grid .ef.credit { flex-direction: row; align-items: center; gap: 7px; padding-bottom: 8px; }
     .editor-grid .ef.credit label { text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--text); }
     .editor-hint { font-size: 11.5px; color: var(--muted); margin-top: 6px; width: 100%; }
+    /* An exception request's lines, each with its correction boxes (12/29) */
+    .exc-card { border: 1.5px solid var(--border, #dbe1ea); border-radius: 12px; padding: 12px 14px; margin-top: 10px; scroll-margin-top: 12px; }
+    .exc-card.exc-focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.18); }
+    .exc-line { font-size: 12.5px; margin: 8px 0; }
+    .exc-line .exc-facts { color: var(--muted); margin-left: 4px; }
+    .exc-line .exc-editor { margin-top: 6px; }
+    .exc-line .exc-editor .editor-hint { margin: 0; }   /* empty: where a refused save is said */
+    .exc-note { font-size: 12.5px; background: var(--soft-2, #f8fafc); border-radius: 8px; padding: 8px 10px; }
+    .exc-reply { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+    .exc-reply input { flex: 1 1 220px; min-width: 0; border: 1.5px solid var(--border, #dbe1ea); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; font-family: inherit; background: var(--surface, #fff); color: var(--text); }
 
     /* The tile strip under each name (Andrew 11/16: "straighten out the
        boxes"). Every figure has its own slot (k1-k8), so the same figure sits
@@ -627,6 +637,73 @@
         ${post ? `<button type="button" class="ghost-btn no-print" data-unpost-statement="${escapeHtml(st.code)}">Retract</button>` : ""}`;
     }
 
+    // ---- Exception requests: each requested line with its own correction boxes (Andrew 12/29) ----
+    let focusException = null; // the request a notice's link asked for: listed first and outlined
+
+    // The request the link asked for, then the open ones, then the rest; otherwise as the server lists them.
+    function excOrder(reqs) {
+      const rank = (r) => (r.id === focusException ? 0 : r.status === "open" ? 1 : 2);
+      return reqs.map((r, i) => [r, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((p) => p[0]);
+    }
+
+    // A requested line as this month's statements have it now, and the kind of editor its pencil opens.
+    // The requester's own statement is looked at first (a split line is on both partners'). kind is null for a
+    // line held from an earlier month: that one has no pencil here either.
+    function excLineFind(r, x) {
+      const all = data?.statements || [];
+      const sts = [...all.filter((s) => s.code === r.code), ...all.filter((s) => s.code !== r.code)];
+      const sets = [["newLines", "new"], ["closeoutLines", "closeout"], ["protectLines", "protect"], ["excludedLines", "excluded"], ["jobs", "jobs"], ["excludedJobs", "jobs"],
+        ["releasedLines", null], ["stillHeldLines", null], ["releasedJobs", null], ["stillHeldJobs", null]];
+      for (const [set, kind] of sets) for (const st of sts) {
+        const line = (st[set] || []).find((l) => l.lineKey && l.lineKey === x.lineKey);
+        if (line) return { line, kind };
+      }
+      return null;
+    }
+
+    function excLineHtml(r, x) {
+      const name = `<strong>${escapeHtml(x.product || x.invoice || "line")}</strong>${x.invoice ? ` <span class="asof">(${escapeHtml(x.invoice)})</span>` : ""}`;
+      const hit = excLineFind(r, x);
+      if (!hit) return `<div class="exc-line">${name}<span class="exc-facts">${x.customer ? escapeHtml(x.customer) + " · " : ""}not on ${escapeHtml(monthLabel(review.month))}'s statements now</span></div>`;
+      const l = hit.line, kind = hit.kind, ov = l.override || {};
+      const amount = l.revenue ?? l.gross;
+      const facts = [
+        escapeHtml(l.customer || x.customer || ""),
+        amount == null ? "" : `${kind === "jobs" || l.gross != null ? "Gross" : kind === "protect" ? "Sell" : "List"} ${money(amount)}`,
+        l.gmPercent == null ? "" : `GM ${l.gmPercent.toFixed(1)}%`,
+        kind === "protect" ? "" : l.notSelect ? "spiff brand" : l.belowFloor ? "below 18%" : l.rate == null ? "" : `pays ${pctText(l.rate, 0)}`,
+        kind === "protect" || l.commission == null ? "" : `Commission ${money(l.commission)}`,
+        l.omitted ? "omitted" : "",
+        kind == null && l.heldFrom ? `held from ${escapeHtml(monthLabel(l.heldFrom))}: correct it on that month` : ""
+      ].filter(Boolean).join(" · ");
+      const head = `${name}<span class="exc-facts">${facts}</span>${adjBadge(l)}`;
+      if (r.status !== "open" || !kind || !l.original) return `<div class="exc-line">${head}</div>`;
+      // The same boxes, names and Save as the line's pencil, without the two ePASS discounts, Omit and the split
+      // credit. What the line already has for those rides along unseen, so saving here never clears them.
+      return `
+        <div class="exc-line">${head}
+          <div class="editor-grid exc-editor" data-exc-editor="${escapeHtml(l.lineKey)}">
+            <div class="ef"><label>${kind === "jobs" ? "Gross $ override" : "List $ override"}</label>
+              <input type="number" step="0.01" class="ov-list" value="${ov.listPrice ?? ""}" placeholder="${l.original.revenue}"></div>
+            ${kind === "protect" ? "" : `
+            <div class="ef"><label>Cost $ override</label>
+              <input type="number" step="0.01" class="ov-cost" value="${ov.serialCost ?? ""}" placeholder="${l.original.serialCost ?? "n/a"}"></div>
+            <div class="ef"><label>Vendor credit $ (trailing / damage)</label>
+              <input type="number" step="0.01" class="ov-vcredit" value="${ov.credit ?? ""}" placeholder="0.00" title="Jenn-Air trailing credit, damage allowance… — comes off the cost before margin"></div>
+            <div class="ef"><label>Payout % override</label>
+              <input type="number" step="0.1" min="0" max="100" class="ov-rate" value="${ov.rate != null ? Math.round(ov.rate * 10000) / 100 : ""}" placeholder="tier"></div>
+            <input type="hidden" class="ov-d1" value="${ov.discount1 ?? ""}"><input type="hidden" class="ov-d1l" value="${escapeHtml(ov.discount1Label || "")}">
+            <input type="hidden" class="ov-d2" value="${ov.discount2 ?? ""}"><input type="hidden" class="ov-d2l" value="${escapeHtml(ov.discount2Label || "")}">`}
+            ${ov.fullCreditTo ? `<input type="checkbox" class="ov-credit-on" checked hidden><input type="hidden" class="ov-credit-to" value="${escapeHtml(ov.fullCreditTo)}">` : ""}
+            ${ov.omit ? `<input type="checkbox" class="ov-omit" checked hidden>` : ""}
+            <div class="ef"><label>Note</label>
+              <input type="text" class="ov-note" maxlength="300" value="${escapeHtml(ov.note || "")}" placeholder="why (shows on the statement)"></div>
+            <button type="button" class="save-ov" data-save-ov="${escapeHtml(l.lineKey)}">Save</button>
+            <div class="editor-hint"></div>
+          </div>
+        </div>`;
+    }
+
     function excPanelHtml() {
       const reqs = review?.exceptions || [];
       if (!review) return "";
@@ -642,19 +719,19 @@
           ${openCount ? `<span class="badge ineligible">${openCount} open</span>` : '<span class="badge eligible">none open</span>'}
           <span class="asof">${windowText} · ${(review.posts || []).length} statement(s) posted</span>
         </div>
-        ${reqs.map((r) => `
-          <div style="border:1.5px solid #dbe1ea; border-radius:12px; padding:12px 14px; margin-top:10px;">
+        ${excOrder(reqs).map((r) => `
+          <div class="exc-card${r.id === focusException ? " exc-focus" : ""}" data-exc-card="${escapeHtml(r.id)}">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <strong>${escapeHtml(r.repName || r.code)}</strong>
               <span class="badge ${r.status === "open" ? "ineligible" : "eligible"}">${r.status.toUpperCase()}</span>
               <span class="asof">filed ${new Date(r.createdAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
             </div>
-            <div style="font-size:12.5px; margin:6px 0;">${r.lines.map((l) => `<strong>${escapeHtml(l.product || l.invoice || "line")}</strong>${l.invoice ? ` <span class="asof">(${escapeHtml(l.invoice)})</span>` : ""}`).join(", ")}</div>
-            <div style="font-size:12.5px; background:#f8fafc; border-radius:8px; padding:8px 10px;">${escapeHtml(r.note)}</div>
+            <div class="exc-note">${escapeHtml(r.note)}</div>
+            ${r.lines.map((x) => excLineHtml(r, x)).join("")}
             ${r.status === "resolved"
               ? `<div style="font-size:12.5px; margin-top:6px; color:var(--good-ink, #166534);"><strong>${escapeHtml(r.resolvedByName || "Resolved")}:</strong> ${escapeHtml(r.response || "Resolved.")}</div>`
-              : `<div style="display:flex; gap:8px; margin-top:8px; align-items:center;">
-                  <input type="text" data-exc-response="${escapeHtml(r.id)}" placeholder="Response the rep will see (e.g. 'Corrected — $42.10 added to next month')" style="flex:1; border:1.5px solid #dbe1ea; border-radius:8px; padding:8px 10px; font-size:12.5px;">
+              : `<div class="exc-reply">
+                  <input type="text" data-exc-response="${escapeHtml(r.id)}" placeholder="Response the rep will see (e.g. 'Corrected — $42.10 added to next month')">
                   <button type="button" class="ghost-btn" data-exc-resolve="${escapeHtml(r.id)}">Resolve</button>
                 </div>`}
           </div>`).join("")}
@@ -1204,7 +1281,7 @@
       if (!saveBtn && !clearBtn) return;
       const key = (saveBtn || clearBtn).dataset.saveOv || (saveBtn || clearBtn).dataset.clearOv;
       // read the editor the button is IN, never "the first one on the page"
-      const row = (saveBtn || clearBtn).closest("[data-editor]");
+      const row = (saveBtn || clearBtn).closest("[data-editor], [data-exc-editor]");
       if (!row) return;
 
       const val = (sel) => row.querySelector(sel)?.value?.trim() ?? "";
@@ -1448,7 +1525,24 @@
       URL.revokeObjectURL(a.href);
     });
 
-    loadMonths();
+    // A commission exception notice links here as commissions.html?exception=<id> (12/29): run that request's
+    // month and bring the request up, so the line can be corrected without looking for it.
+    async function openExceptionFromLink() {
+      const id = new URLSearchParams(location.search).get("exception");
+      if (!id) return;
+      try {
+        const res = await fetch(`/api/field-commissions/exceptions/${encodeURIComponent(id)}`, { credentials: "same-origin" });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || "Unable to find that exception request.");
+        focusException = body.id;
+        await load(body.month);
+        document.querySelector(`[data-exc-card="${CSS.escape(body.id)}"]`)?.scrollIntoView({ block: "start" });
+      } catch (err) {
+        el("errorBanner").textContent = err.message;
+        el("errorBanner").className = "banner error show";
+      }
+    }
+    loadMonths().then(openExceptionFromLink);
   </script>
 </body>
 </html>

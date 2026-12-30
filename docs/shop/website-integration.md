@@ -342,6 +342,46 @@ Wilson's rules for every brand, as they stand on Agility's Website Brand Rules p
 - **A price still comes only from the stock lookup.** Nothing here is a price, and nothing here makes a model buyable: `inquireOnly`, `paused` and `offer` decide that.
 - The answer never holds Wilson's distributor, asset links, notes or sales rep contacts. Do not ask for them here.
 
+### 1g. Product descriptions — `GET /api/shop/descriptions` (added 12/29)
+
+Wilson's own description of a model, split into pieces a page can use. They come from NetSuite, where Wilson keeps them, so a correction made there shows up here within minutes. **Words only: no price, no stock.** Use the stock lookup for those.
+
+```
+GET https://shop.wilsonappliance.com/api/shop/descriptions?models=WM4000HWA,KDTM404KPS     (up to 200 model numbers)
+GET https://shop.wilsonappliance.com/api/shop/descriptions/all                              (every model on your list that has one)
+```
+
+```json
+{ "asOf": "2026-12-29T15:40:00.000Z", "count": 1, "missing": ["KDTM404KPS"],
+  "models": [
+    { "model": "WM4000HWA", "brand": "LG",
+      "headline": "27\" Front Load Washer",
+      "features": ["4.5 Cu. Ft.", "TurboWash 360", "Steam"],
+      "more": ["12 Wash Cycles", "5 Temperatures", "ENERGY STAR"],
+      "text": "27\" Front Load Washer, 4.5 Cu. Ft., 12 Wash Cycles, 5 Temperatures, TurboWash 360, Steam, ENERGY STAR",
+      "summary": "LG WM4000HWA 27\" Front Load Washer: 4.5 Cu. Ft., TurboWash 360, Steam, 12 Wash Cycles, 5 Temperatures, ENERGY STAR." } ] }
+```
+
+| Field | What it is | Where it belongs |
+| --- | --- | --- |
+| `model` | The model number exactly as you asked for it (or as your list has it) | Your key |
+| `headline` | What the product is | Under the model number on the product page, and on each card of a listing page |
+| `features` | Up to three points that say the most about this model | Bullets above the specification table |
+| `more` | The remaining points, in order | A "More about this model" list |
+| `text` | The whole description | `description` in the page's Product markup (schema.org), with `sku`/`mpn` = the model, `brand`, and the UPC you already have |
+| `summary` | One line, 155 characters or fewer, always ending on a whole point | `<meta name="description">` and the Open Graph description. It can be empty when the headline alone is too long: fall back to your own |
+
+**The one rule that makes this worth doing: put the words in the HTML the server sends.** A search engine that fetches `/laundry/washers/` today gets the heading and the sort controls and no products; a product page gets its specification table and nothing else. Text that the browser fetches after the page loads may never be read. So fetch descriptions when the site is built (or on the server, cached), not from the visitor's browser.
+
+- **For a build:** call `/all` once. It answers with every model on the list you already give Agility (section 1e) that has a description: `listed` is how many models your list has, `count` how many of them are answered. It is `503` with `Retry-After` when your list has not been read in three days; ask by model number then.
+- **By number:** `missing` lists the models asked for that have no description. A model with none is simply absent from `models`: show the page as it is today.
+- **A model shown under another number** (the Miele swap) is found either way, and comes back under the number you asked for.
+- Answers may be cached for five minutes (`Cache-Control: public, max-age=300`). 120 calls per 10 minutes per address, counted apart from the stock lookup.
+- Browser calls from wilsonappliance.com are allowed (CORS), for a preview or an admin tool. Not for the pages themselves, for the reason above.
+- The descriptions are Wilson's wording. Show them as they are: no rewriting into claims the list does not make, and no manufacturer copy pasted beside them as if it were Wilson's.
+
+**On listing pages**, the first page of products should be in the HTML as real links (`<a href>` to each product page), each with its `headline`. That alone gives Washers words about washers and gives a search engine a path to every product that is not the sitemap.
+
 ## 2. Hand a cart to the shop — `POST https://shop.wilsonappliance.com/api/shop/handoff`
 
 This is the way to do it from the website's own cart. POST the shopping list, get a token and a URL, send the shopper there:

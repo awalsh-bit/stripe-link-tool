@@ -32,7 +32,7 @@ import {
 } from "./lib/data.js";
 import { getPostgresPool } from "./lib/data-postgres.js";
 import { buildServiceDashboard, serviceDashboardTickets } from "./lib/service-dashboard.js";
-import { findLikelyDuplicate, receivedOnText } from "./lib/service-duplicate-check.js";
+import { findLikelyDuplicate, receivedOnText, withTrueDuplicateMarks, duplicateCheckAnswer, newCardMarks } from "./lib/service-duplicate-check.js";
 import { buildSzwcDeliveryCheck, orderNeedDates as szwcOrderNeedDates, readSzwcFile, addOrderingReportFacts as addSzwcOrderingFacts, listHolidayTrucks as listSzwcHolidayTrucks, saveHolidayTruck as saveSzwcHolidayTruck, removeHolidayTruck as removeSzwcHolidayTruck } from "./lib/szwc-delivery-check.js";
 import { achVerifyDetails, claimAchVerifyNotice, releaseAchVerifyNotice, buildAchVerifyEmail } from "./lib/ach-verify-notice.js";
 import {
@@ -286,6 +286,8 @@ import { listModelReplacements, createReplacementIndex, setModelReplacement, rem
 import { addModelReplacementNetSuiteRoutes } from "./lib/model-replacements-netsuite.js";
 import { addNetsuiteItemsRoutes, netsuiteItemsUploadRefusal, netsuiteItemsLive } from "./lib/netsuite-items.js";
 import { shopProductDetails } from "./lib/shop-product-details.js";
+import { addShopDescriptionRoutes } from "./lib/shop-descriptions.js";
+import { serviceCardRequired, serviceWarrantyAnswer, serviceWarrantyMap, addServiceWarrantyRoutes } from "./lib/service-warranty.js";
 import { shopOutletOnly, shopListed, shopListedItems, outletHomeNumbers, MAIN_WEBSITE_URL } from "./lib/shop-outlet.js";
 import { buildWebsiteFeed, websiteFeedXml } from "./lib/website-merchant-feed.js";
 import { listWebsitePrices } from "./lib/website-prices.js";
@@ -809,7 +811,7 @@ const FIRST_PARTY_HOSTS = new Set([DASHBOARD_HOST, ...DASHBOARD_HOST_ALIASES, SE
 // things cross-origin: the stock lookup and the cart handoff. Nothing else.
 const SHOP_PARTNER_ORIGINS = new Set(String(process.env.SHOP_PARTNER_ORIGINS || "wilsonappliance.com,www.wilsonappliance.com,wilsonappliancetestsite.netlify.app")
   .split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
-const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability|delivery-area|partner|brand-rules|scope-of-work)(\/|$)/;
+const SHOP_PARTNER_PATH = /^\/api\/shop\/(stock|handoff|quote-request|services|availability|delivery-area|partner|brand-rules|scope-of-work|descriptions)(\/|$)/;
 // True when a browser on the website itself made the request: its Origin is one of the website's hosts.
 function shopPartnerOriginOf(req) {
   try { return SHOP_PARTNER_ORIGINS.has(new URL(String(req.headers.origin || "")).hostname.toLowerCase()); } catch { return false; }
@@ -911,6 +913,7 @@ const SERVICE_PUBLIC_API_PREFIXES = [
   "/api/service/setup-intent",
   "/api/service/submit-request",
   "/api/service/duplicate-check", // "we already have this request" before a client sends it again (12/11)
+  "/api/service/warranty-brands", // the brands with a longer warranty and their months, for the request form's drop-down (12/29)
   "/api/service/request-photo",
   "/api/service/setup-intent-result/",
   "/api/service/prefill/",
@@ -961,6 +964,7 @@ const SHOP_PUBLIC_API_PREFIXES = [
   "/api/shop/availability", // what a ZIP can do: area, delivery fee, the days on offer (the website's delivery and pickup flags, 12/1)
   "/api/shop/delivery-area", // the website's delivery ZIP call (12/21): does Wilson deliver to a ZIP and for what fee, or the whole fee table
   "/api/shop/partner/", // the client's sign-in on wilsonappliance.com (12/21): identify, sign-in, register. Each answers with a one-time pass.
+  "/api/shop/descriptions", // Wilson's own product descriptions for the website's pages (12/29): words only, no price or stock
   "/api/shop/brand-rules", // the brand rules the website follows (12/21): what each brand shows, and the brand sheet's website columns
   "/api/shop/scope-of-work", // what each service includes and does not (12/22): approved lists only, for the checkout's drawer and the website's cart
   "/api/shop/handoff", // website -> shop cart handoff (POST makes a token, GET reads it; GET .../cart is the cart as the checkout last had it, 12/22)
@@ -9975,6 +9979,9 @@ async function shopDescribeModels(models, catalog) {
   });
 }
 const shopStockLimiter = rateLimit("shop-stock", 120, 10 * 60 * 1000);
+// Product descriptions for wilsonappliance.com (12/29): GET /api/shop/descriptions?models=A,B,C and /api/shop/descriptions/all.
+// Words only, from NetSuite's Long Description. See lib/shop-descriptions.js and docs/shop/website-descriptions.md.
+addShopDescriptionRoutes(app, { limiter: rateLimit("shop-descriptions", 120, 10 * 60 * 1000) });
 // ---------------------------------------------------------------------------
 // One rule for "what happens to this model", shared by the stock lookup and the checkout (12/1), so what the
 // website flags and what the checkout does can never disagree.
@@ -19429,6 +19436,18 @@ app.get("/api/field-commissions/review-status", requireCommissionsPage, async (r
   }
 });
 
+// Exec: one exception request's month and status, so the link in its notice can run the right month (12/29).
+app.get("/api/field-commissions/exceptions/:id", requireCommissionsPage, async (req, res) => {
+  try {
+    const found = await getCommissionException(req.params.id);
+    if (!found) return res.status(404).json({ error: "That exception request was not found." });
+    return res.json({ id: found.id, month: found.month, code: found.code, status: found.status });
+  } catch (err) {
+    console.error("Commission exception lookup failed:", err.message);
+    return res.status(500).json({ error: "Unable to find that exception request." });
+  }
+});
+
 // Exec: resolve an exception request with a response the rep can read.
 app.post("/api/field-commissions/exceptions/:id/resolve", requireCommissionsPage, async (req, res) => {
   try {
@@ -26170,15 +26189,18 @@ app.post("/api/service/request-photo", rateLimit("service-photo", 60, 60 * 60 * 
 // so, with the day it arrived and how to add to it. Nothing else about the
 // earlier request is sent. Any failure answers "no", so the check can never
 // stand between a client and a request.
+// Brands with a warranty longer than the first year (12/29): the request form's list, and the queue's Warranty brands drawer.
+// See lib/service-warranty.js and docs/service/longer-warranty-no-card.md.
+addServiceWarrantyRoutes(app, { requireQueue: requirePagePermission("/appliance-service-calls.html"), recordAudit, limiter: rateLimit("service-warranty-brands", 240, 10 * 60 * 1000) });
 app.post("/api/service/duplicate-check", rateLimit("service-duplicate-check", 30, 60 * 60 * 1000), async (req, res) => {
   try {
-    const match = findLikelyDuplicate(await readServiceCards(), req.body?.serviceRequest || {});
-    if (!match) return res.json({ likelyDuplicate: false });
-    recordAudit({
-      ip: req.ip, actorUserId: null, action: "service_request_duplicate_warned", targetUserId: null,
-      detail: { serviceCardId: match.id || "" }
-    }).catch(() => {});
-    return res.json({ likelyDuplicate: true, receivedOn: receivedOnText(match.createdAt) });
+    // 12/29: also says when the serial matches an appliance we scheduled a call for in the last 90 days (a recall),
+    // which needs the archive as well as the queue. The duplicate answer itself is as before.
+    const answer = duplicateCheckAnswer(await readServiceCards(), await readArchivedServiceCards().catch(() => []), req.body?.serviceRequest || {});
+    for (const a of answer.audit) {
+      recordAudit({ ip: req.ip, actorUserId: null, action: a.action, targetUserId: null, detail: { serviceCardId: a.serviceCardId } }).catch(() => {});
+    }
+    return res.json(answer.body);
   } catch (err) {
     console.error("Service duplicate check failed:", err.message);
     return res.json({ likelyDuplicate: false });
@@ -26213,6 +26235,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
       ? sanitizeOnBehalfContact(serviceRequest.managerContact, ["name", "jobTitle", "phone", "email"])
       : null;
 
+    const warrantyMap = await serviceWarrantyMap(); // the office's brands with a longer warranty, as the list stands now (12/29)
     const serviceCards = await readServiceCards();
     const explicitExistingId =
       existingServiceCardId || serviceRequest.existingServiceCardId || "";
@@ -26310,7 +26333,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
           requestType,
           extendedWarranty,
           termsVersion: String(serviceRequest.termsVersion || ""),
-          cardRequired: requestType === "hvac" ? false : serviceRequest.purchasedWithin12Months !== "Yes",
+          cardRequired: requestType === "hvac" ? false : serviceCardRequired(serviceRequest, warrantyMap), ...(requestType === "hvac" ? {} : serviceWarrantyAnswer(serviceRequest, warrantyMap)), // a longer warranty on every brand counts too (12/29, lib/service-warranty.js)
           gateCode: serviceRequest.gateCode || "",
           contactMethod: serviceRequest.contactMethod || "",
           purchaseDate: serviceRequest.purchaseDate || "",
@@ -26368,7 +26391,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
           requestType,
           extendedWarranty,
           termsVersion: String(serviceRequest.termsVersion || ""),
-          cardRequired: requestType === "hvac" ? false : serviceRequest.purchasedWithin12Months !== "Yes",
+          cardRequired: requestType === "hvac" ? false : serviceCardRequired(serviceRequest, warrantyMap), ...(requestType === "hvac" ? {} : serviceWarrantyAnswer(serviceRequest, warrantyMap)), // a longer warranty on every brand counts too (12/29, lib/service-warranty.js)
           gateCode: serviceRequest.gateCode || "",
           contactMethod: serviceRequest.contactMethod || "",
           purchaseDate: serviceRequest.purchaseDate || "",
@@ -26401,10 +26424,11 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
 
     // A request about the same appliance still in process (12/11): the queue
     // card says "Possible duplicate". Never stands in the way of the request.
-    let possibleDuplicateOf = null;
+    // 12/29: the marks also say a recall (same serial as a call scheduled in the last 90 days, and what the client
+    // answered) and whether the client sent despite the duplicate notice. See newCardMarks.
+    let dispatchMarks = {};
     try {
-      const earlier = findLikelyDuplicate(serviceCards, { ...serviceRequest, requestType });
-      if (earlier) possibleDuplicateOf = { id: earlier.id, createdAt: earlier.createdAt || "" };
+      dispatchMarks = newCardMarks(serviceCards, await readArchivedServiceCards().catch(() => []), { ...serviceRequest, requestType });
     } catch (dupErr) {
       console.error("Duplicate mark failed:", dupErr.message);
     }
@@ -26416,7 +26440,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
       queueStatus: "Call Status Pending",
       queueStatusNotes: "",
       erpOrderNumber: "",
-      ...(possibleDuplicateOf ? { possibleDuplicateOf } : {}),
+      ...dispatchMarks,
       setupIntentId: setupIntentId || "",
       setupIntentStatus: setupIntentId ? "submitted_not_completed" : "not_required",
       customerId: "",
@@ -26436,7 +26460,7 @@ app.post("/api/service/submit-request", rateLimit("service-request", 20, 60 * 60
       requestType,
       extendedWarranty,
       termsVersion: String(serviceRequest.termsVersion || ""),
-      cardRequired: requestType === "hvac" ? false : serviceRequest.purchasedWithin12Months !== "Yes",
+      cardRequired: requestType === "hvac" ? false : serviceCardRequired(serviceRequest, warrantyMap), ...(requestType === "hvac" ? {} : serviceWarrantyAnswer(serviceRequest, warrantyMap)), // a longer warranty on every brand counts too (12/29, lib/service-warranty.js)
       gateCode: serviceRequest.gateCode || "",
       contactMethod: serviceRequest.contactMethod || "",
       purchaseDate: serviceRequest.purchaseDate || "",
@@ -27453,7 +27477,8 @@ app.get("/api/service-cards", requirePagePermission("/appliance-service-calls.ht
   try {
     const serviceCards = await readServiceCards();
     // scheduleUrlBase: where a client's step-2 link (schedule.html?r=token) lives.
-    res.json({ rows: serviceCards, scheduleUrlBase: `${getServiceBaseUrl(req)}/schedule.html?r=` });
+    // withTrueDuplicateMarks (12/29): a "Possible duplicate" mark is shown only while it still holds by today's rule. Nothing is saved.
+    res.json({ rows: withTrueDuplicateMarks(serviceCards), scheduleUrlBase: `${getServiceBaseUrl(req)}/schedule.html?r=` });
   } catch (err) {
     res.status(400).json({
       error: err.message || "Unable to load service cards."

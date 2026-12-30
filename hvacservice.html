@@ -709,6 +709,8 @@
       const notADuplicate = await passesDuplicateCheck(payload, () => $("submitBtn").click());
       $("submitBtn").disabled = false;
       if (!notADuplicate) return;
+      // For the office (12/29): the client was shown "We already have this request" and sent it anyway.
+      if (duplicateCleared && duplicateCleared === duplicateKey(payload)) payload.sentDespiteDuplicateNotice = true;
       const btn = $("submitBtn"); btn.disabled = true; btn.textContent = "Submitting…";
       try {
         // The signature travels like a photo: uploaded, then claimed onto the request.

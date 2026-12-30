@@ -352,6 +352,19 @@
             </div>
           </div>
 
+          <div class="field full hidden" id="warrantyBrandField">
+            <label for="warrantyBrand">Are you submitting for one of these brands?</label>
+            <select id="warrantyBrand"><option value="">None of these</option></select>
+          </div>
+
+          <div class="field full hidden" id="warrantyField">
+            <label id="warrantyLabel">Was this appliance purchased in the last 24 months?</label>
+            <div class="choice-row">
+              <label class="choice"><input type="radio" name="purchasedWithinWarranty" value="Yes"> Yes</label>
+              <label class="choice"><input type="radio" name="purchasedWithinWarranty" value="No"> No</label>
+            </div>
+          </div>
+
           <div class="field full">
             <label class="choice" style="align-items: flex-start; gap: 10px;">
               <input type="checkbox" id="onBehalfOfTenant" style="margin-top: 3px;" />
@@ -982,6 +995,7 @@ fillBillingStates();
     // server compares; this only shows its answer. No answer within 6 seconds,
     // or any error, lets the request go ahead as before.
     let duplicateCleared = "";
+    let recallAnswer = { key: "", answer: "" };   // what the client said when asked about a return visit (12/29)
     function duplicateKey(p) {
       return JSON.stringify([p.requestType || "", p.customerPhone || "", p.customerEmail || "", p.serviceAddress || {},
         (p.units || []).map((u) => [u.applianceType || "", u.model || "", u.serial || ""])]);
@@ -1004,11 +1018,26 @@ fillBillingStates();
       box.classList.add("show");
       try { box.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older browser */ }
     }
+    // Asked when the serial number matches an appliance we scheduled a call for in the last 90 days (Andrew
+    // 12/29). Either answer sends the request; Yes tells the office it is a return visit.
+    function showRecallQuestion(receivedOn, answer) {
+      const box = document.getElementById("dupNotice");
+      box.innerHTML = '<h3>Have we been out for this appliance recently?</h3>' +
+        '<p>We have a service request for an appliance with this serial number<span data-dup-date></span>. If a Wilson technician has already been out for it, we will treat this as a return visit.</p>' +
+        '<div class="dup-actions"><button type="button" data-recall-yes>Yes, this is a return visit</button>' +
+        '<button type="button" class="secondary" data-recall-no>No, not yet</button></div>';
+      if (receivedOn) box.querySelector("[data-dup-date]").textContent = " from " + receivedOn;
+      box.querySelector("[data-recall-yes]").addEventListener("click", () => { hideDuplicateNotice(); answer("yes"); });
+      box.querySelector("[data-recall-no]").addEventListener("click", () => { hideDuplicateNotice(); answer("no"); });
+      box.classList.add("show");
+      try { box.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older browser */ }
+    }
     async function passesDuplicateCheck(payload, sendAnyway) {
       hideDuplicateNotice();
       if (payload.existingServiceCardId) return true;          // a link we sent for a request already on file
       const key = duplicateKey(payload);
       if (key === duplicateCleared) return true;                // the client said this one is different
+      if (recallAnswer.key === key && recallAnswer.answer === "yes") return true;   // a return visit the client has confirmed
       const ask = {
         requestType: payload.requestType || "appliance",
         customerPhone: payload.customerPhone || "",
@@ -1016,7 +1045,7 @@ fillBillingStates();
         serviceAddress: payload.serviceAddress || {},
         units: (payload.units || []).map((u) => ({ applianceType: u.applianceType || "", model: u.model || "", serial: u.serial || "" }))
       };
-      let found = null;
+      let found = null, recall = null;
       const stop = typeof AbortController === "function" ? new AbortController() : null;
       const timer = stop ? setTimeout(() => stop.abort(), 6000) : null;
       try {
@@ -1026,10 +1055,16 @@ fillBillingStates();
         });
         const data = await res.json();
         if (res.ok && data && data.likelyDuplicate) found = data;
+        if (res.ok && data && data.recall) recall = data;
       } catch (e) {
         /* no answer: carry on */
       } finally {
         if (timer) clearTimeout(timer);
+      }
+      // The same serial as an appliance we scheduled a call for in the last 90 days (12/29): ask once, then carry on.
+      if (recall && recallAnswer.key !== key) {
+        showRecallQuestion(recall.recallOn || "", (answer) => { recallAnswer = { key, answer }; sendAnyway(); });
+        return false;
       }
       if (!found) return true;
       showDuplicateNotice(found.receivedOn || "", () => { duplicateCleared = key; sendAnyway(); });
@@ -1061,7 +1096,7 @@ fillBillingStates();
       // card for later billing" footer would contradict the confirmation.
       const footerNote = document.querySelector(".footer-note");
       if (footerNote) {
-        footerNote.style.display = payload?.purchasedWithin12Months === "Yes" ? "none" : "";
+        footerNote.style.display = payload?.purchasedWithin12Months === "Yes" || payload?.purchasedWithinWarranty === "Yes" ? "none" : "";
       }
       const meta = document.getElementById("resultMeta");
       if (meta) {
@@ -1149,8 +1184,62 @@ fillBillingStates();
       syncOtherApplianceField("applianceType2", applianceTypeOther2Field, applianceTypeOther2);
     }
 
+// Brands with a warranty longer than the first year (Andrew 12/29/2026). The office keeps the list, in months, on
+// the Service Request Queue, and the form asks for it when it opens. Inside a brand's months no card is asked for.
+// With no list (it is empty, or could not be read) the form is as it always was.
+let warrantyBrands = [];   // [{ brand, months }]
+const warrantyKey = (b) => String(b || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const warrantyMonthsOf = (b) => (warrantyBrands.find((w) => warrantyKey(w.brand) === warrantyKey(b)) || {}).months || 0;
+function warrantyUnitBrands() {
+  const units = [document.getElementById("brand1").value];
+  if (getRadioValue("unitCount") === "Multiple") units.push(document.getElementById("brand2").value);
+  return units;
+}
+// The drop-down is offered when there is a list, the first answer was not Yes, and this is not a link the office
+// sent to add a card. Picking a brand asks about that brand's months. Every brand on the request has to be on
+// the list: the months asked are the shortest of them, and a brand that is not on it takes the question away.
+// An answer is dropped when the question's words change. Returns the months asked about, or 0.
+function syncWarrantyQuestion() {
+  const select = document.getElementById("warrantyBrand"), field = document.getElementById("warrantyField");
+  const offer = warrantyBrands.length > 0 && !existingServiceCardId && getRadioValue("purchasedWithin12Months") !== "Yes";
+  if (!offer && select.value) select.value = "";
+  document.getElementById("warrantyBrandField").classList.toggle("hidden", !offer);
+  const chosen = offer ? select.value : "", picked = warrantyUnitBrands().filter(Boolean);
+  const months = chosen ? Math.min(warrantyMonthsOf(chosen), ...picked.map(warrantyMonthsOf)) : 0;
+  const words = !months ? "" : getRadioValue("unitCount") === "Multiple" ? `Were both appliances purchased in the last ${months} months?` : `Was this ${picked[0] || chosen} appliance purchased in the last ${months} months?`;
+  if ((field.dataset.asked || "") !== words) {
+    document.querySelectorAll('input[name="purchasedWithinWarranty"]').forEach((el) => { el.checked = false; });
+    field.dataset.asked = words;
+  }
+  if (words) document.getElementById("warrantyLabel").textContent = words;
+  field.classList.toggle("hidden", !words);
+  return months;
+}
+// Picking a brand in the drop-down also picks it for the appliance below, when that is still empty (or was put
+// there the same way), so it is not asked for twice.
+function warrantyBrandPicked() {
+  const chosen = document.getElementById("warrantyBrand").value, brand1 = document.getElementById("brand1");
+  if (chosen && (!brand1.value || brand1.dataset.fromWarranty === "1")) {
+    const match = [...brand1.options].find((o) => o.value && warrantyKey(o.value) === warrantyKey(chosen));
+    if (match) { brand1.value = match.value; brand1.dispatchEvent(new Event("change", { bubbles: true })); brand1.dataset.fromWarranty = "1"; }
+  }
+  syncPaymentRequirement();
+}
+async function loadWarrantyBrands() {
+  try {
+    const res = await fetch("/api/service/warranty-brands");
+    const data = res.ok ? await res.json() : null;
+    warrantyBrands = (data && Array.isArray(data.brands) ? data.brands : []).filter((w) => w && w.brand && Number(w.months) > 12).map((w) => ({ brand: String(w.brand), months: Math.round(Number(w.months)) }));
+  } catch (e) { warrantyBrands = []; }
+  const select = document.getElementById("warrantyBrand");
+  select.innerHTML = "";
+  for (const [value, text] of [["", "None of these"], ...warrantyBrands.map((w) => [w.brand, w.brand])]) { const o = document.createElement("option"); o.value = value; o.textContent = text; select.appendChild(o); }
+  syncPaymentRequirement();
+}
+
 function syncPaymentRequirement() {
-  const purchasedRecently = getRadioValue("purchasedWithin12Months") === "Yes";
+  const warrantyMonths = syncWarrantyQuestion();   // always: it also takes the question away when it no longer applies
+  const purchasedRecently = getRadioValue("purchasedWithin12Months") === "Yes" || (warrantyMonths > 0 && getRadioValue("purchasedWithinWarranty") === "Yes");
 
   const consentField = document.getElementById("consent")?.closest(".field.full");
   if (consentField) {
@@ -1179,6 +1268,10 @@ function syncPaymentRequirement() {
     document.querySelectorAll('input[name="unitCount"]').forEach((el) => el.addEventListener("change", syncSecondUnit));
     document.querySelectorAll('input[name="billingSameAsService"]').forEach((el) => el.addEventListener("change", syncBillingAddress));
     document.querySelectorAll('input[name="purchasedWithin12Months"]').forEach((el) => el.addEventListener("change", syncPaymentRequirement));
+    document.querySelectorAll('input[name="purchasedWithinWarranty"], input[name="unitCount"]').forEach((el) => el.addEventListener("change", syncPaymentRequirement));
+    document.getElementById("warrantyBrand").addEventListener("change", warrantyBrandPicked);
+    document.getElementById("brand1").addEventListener("change", () => { delete document.getElementById("brand1").dataset.fromWarranty; syncPaymentRequirement(); });
+    document.getElementById("brand2").addEventListener("change", syncPaymentRequirement);
 
     // ---- Optional photos ---------------------------------------------------
     // Compressed in the browser (resized to ~1600px JPEG, orientation fixed)
@@ -1391,6 +1484,16 @@ function syncPaymentRequirement() {
           applianceTypeOther: document.getElementById("applianceTypeOther2").value.trim()
         });
       }
+
+      // Sent only when the months question was asked (see syncWarrantyQuestion); otherwise the request goes as before.
+      const warrantyMonths = syncWarrantyQuestion();
+      if (warrantyMonths) { payload.warrantyBrand = document.getElementById("warrantyBrand").value; payload.warrantyMonths = warrantyMonths; payload.purchasedWithinWarranty = getRadioValue("purchasedWithinWarranty"); }
+
+      // For the office (12/29): what the client answered about a return visit, and whether they were shown
+      // "We already have this request" and sent it anyway.
+      const askedKey = duplicateKey(payload);
+      if (recallAnswer.key === askedKey) payload.recallAnswer = recallAnswer.answer;
+      if (duplicateCleared === askedKey) payload.sentDespiteDuplicateNotice = true;
 
       return payload;
     }
@@ -1781,6 +1884,18 @@ beginBtn.addEventListener("click", async () => {
     return;
   }
 
+  if (payload.warrantyMonths && !payload.purchasedWithinWarranty) {
+    showStatus("error", `Please tell us whether it was purchased in the last ${payload.warrantyMonths} months.`);
+    document.getElementById("warrantyField").scrollIntoView({ block: "center" });
+    return;
+  }
+  // No card is asked for only when every appliance on the request is one of those brands, so each needs its brand.
+  if (payload.purchasedWithinWarranty === "Yes" && payload.units.some((u) => !u.brand)) {
+    showStatus("error", "Please select the brand of the second appliance.");
+    document.getElementById("brand2").scrollIntoView({ block: "center" });
+    return;
+  }
+
   if (document.getElementById("applianceType1").value === "Other" && !document.getElementById("applianceTypeOther1").value.trim()) {
     showStatus("error", "Please describe the appliance type when selecting Other.");
     return;
@@ -1797,7 +1912,7 @@ beginBtn.addEventListener("click", async () => {
   beginBtn.disabled = false;
   if (!notADuplicate) return;
 
-  const purchasedRecently = payload.purchasedWithin12Months === "Yes";
+  const purchasedRecently = payload.purchasedWithin12Months === "Yes" || payload.purchasedWithinWarranty === "Yes";
 
 
   // RECENT PURCHASE = DIRECT SUBMIT, NO CARD FLOW
@@ -1983,6 +2098,7 @@ form.addEventListener("submit", async (event) => {
     });
 
     loadPrefill();
+    loadWarrantyBrands();
 
   </script>
   <script src="public-shell.js"></script>

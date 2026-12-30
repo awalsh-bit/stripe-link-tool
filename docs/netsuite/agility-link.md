@@ -95,6 +95,8 @@ From NetSuite's help, read 12/27/2026: [Working with the Pricing Sublist on Item
 | Too many requests | "NetSuite is busy. Try again in a minute." |
 | No answer in 30 seconds | "NetSuite did not answer. Try again in a minute." |
 
+**Where the cost row's permission is (found 12/28, on the first real send, Monogram).** NetSuite refused the first cost row with "You need a higher permission for custom record type Purchase Rate Mapping", while the role's **Custom Record** tab showed Purchase Rate Mapping at Edit. That tab does not apply to this record type. Purchase Rate Mapping (`customrecord_ns_prm`, record type 1388) has the access type *Require Custom Record Entries Permission* (read from NetSuite 12/28: `usepermissions` F, `nopermissionrequired` F), so NetSuite goes only by the role's **Lists** tab: **Custom Record Entries**, which was below Edit (reads worked, so it had at least View). It needs **Edit**. Edit there covers every custom record type with that access type. The narrower way is to change Purchase Rate Mapping's own access type to *Use Permission List*, which makes the Custom Record tab count, and then every other role that uses the record has to be listed on it. Prices need **Lists, Items** at Edit on the same tab.
+
 ## Tested
 
 Locally, against a stand-in for NetSuite that checks the signed request with the public certificate, as NetSuite's help describes. Throwaway keys made with the command above, made-up levels and brands. Nothing reached NetSuite and nothing was sent anywhere.

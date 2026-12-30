@@ -405,9 +405,49 @@
       input[type="search"] { min-width: 0; flex: 1 1 100%; }
       .filter-select { width: 100%; flex: 1 1 45%; }
     }
+
+    /* Warranty brands (12/29): the brands the request form asks no card for, inside their months */
+    .wb-shade { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.42); z-index: 60; }
+    .wb-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); background: #fff; color: var(--text); z-index: 61; box-shadow: -12px 0 32px rgba(15, 23, 42, 0.18); padding: 18px 18px 24px; overflow-y: auto; box-sizing: border-box; }
+    .wb-shade[hidden], .wb-drawer[hidden] { display: none; }
+    .wb-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+    .wb-head h2 { margin: 0; font-size: 18px; }
+    .wb-x { appearance: none; border: 1px solid var(--border); background: transparent; color: inherit; border-radius: 10px; padding: 6px 12px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .wb-note { font-size: 13px; color: var(--muted); margin: 0 0 14px; }
+    .wb-list { list-style: none; margin: 0 0 16px; padding: 0; }
+    .wb-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+    .wb-list .wb-brand { font-weight: 700; flex: 1 1 auto; min-width: 0; }
+    .wb-list .wb-long { font-size: 13px; color: var(--muted); white-space: nowrap; }
+    .wb-remove { appearance: none; border: 1px solid var(--border); background: transparent; color: var(--bad-ink, #991b1b); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+    .wb-add { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .wb-add label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+    .wb-add .wb-wide { grid-column: 1 / -1; }
+    .wb-save { appearance: none; border: none; background: var(--primary); color: #fff; border-radius: 10px; padding: 11px 16px; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .wb-save:disabled, .wb-remove:disabled { opacity: 0.55; cursor: default; }
+    .wb-msg { font-size: 13px; font-weight: 700; min-height: 18px; margin-top: 10px; color: var(--bad-ink, #991b1b); }
+    .wb-msg.ok { color: var(--good-ink, #166534); }
+    @media (max-width: 640px) { .wb-save { width: 100%; min-height: 44px; } .wb-remove, .wb-x { min-height: 38px; } }
+    html[data-theme="dark"] .wb-drawer { background: #131c2e; color: #e5e7eb; }
+    html[data-theme="dark"] .wb-drawer input, html[data-theme="dark"] .wb-drawer select { background: #0b1220; color: #e5e7eb; border-color: #273246; }
+    html[data-theme="dark"] .wb-note, html[data-theme="dark"] .wb-list .wb-long, html[data-theme="dark"] .wb-add label { color: #cbd5e1; }
+    html[data-theme="dark"] .wb-remove, html[data-theme="dark"] .wb-msg { color: #fca5a5; }
+    html[data-theme="dark"] .wb-msg.ok { color: #86efac; }
   </style>
 </head>
 <body data-shell-label="Service Requests" data-shell-icon="service">
+  <div class="wb-shade" id="wbShade" hidden></div>
+  <aside class="wb-drawer" id="wbDrawer" role="dialog" aria-modal="true" aria-labelledby="wbTitle" hidden>
+    <div class="wb-head"><h2 id="wbTitle">Warranty brands</h2><button type="button" class="wb-x" id="wbClose">Close</button></div>
+    <p class="wb-note">Inside these months the request form asks for no card. Every other brand has 12 months.</p>
+    <ul class="wb-list" id="wbList"></ul>
+    <div class="wb-add">
+      <div class="wb-wide"><label for="wbBrand">Brand</label><select id="wbBrand"></select><input id="wbBrandText" type="text" maxlength="60" placeholder="Brand" hidden></div>
+      <div><label for="wbAmount">Warranty</label><input id="wbAmount" type="number" min="0" step="any" inputmode="decimal" placeholder="2"></div>
+      <div><label for="wbUnit">In</label><select id="wbUnit"><option value="years" selected>Years</option><option value="months">Months</option></select></div>
+      <div class="wb-wide"><button type="button" class="wb-save" id="wbSave">Add</button></div>
+    </div>
+    <div class="wb-msg" id="wbMsg" role="status"></div>
+  </aside>
   <div class="wrap">
     <div id="internal-shell-header"></div>
     <style>.pagenav{display:flex;gap:.35rem;flex-wrap:wrap;margin:.5rem 0 .6rem}.pagenav a{font-size:.74rem;padding:.2rem .55rem;border:1px solid #d7dfd8;border-radius:999px;background:#fff;color:#1b241f;text-decoration:none}.pagenav a.cur{background:#1f6b35;color:#fff;border-color:#1f6b35}</style><div class="pagenav"><a href="service-board.html">Dispatch Board</a><a href="service-office.html">Service Office Queues</a><a href="appliance-service-calls.html" class="cur">Service Request Queue</a><a href="service-estimates.html">Service Estimates</a><a href="service-field.html">Field Tool</a></div>
@@ -435,6 +475,7 @@
         </select>
 
         <button id="archiveToggle" class="archive-toggle" type="button">Show Recently Worked</button>
+        <button id="warrantyBtn" class="archive-toggle" type="button">Warranty brands</button>
         <a
           class="archive-link"
           href="archive-service-calls.html"
@@ -680,9 +721,23 @@
     // in process on the queue (12/11; lib/service-duplicate-check.js). The
     // client was told and sent it anyway, or sent it from a page that did not ask.
     function renderPossibleDuplicate(row) {
-      const d = row.possibleDuplicateOf;
-      if (!d || !d.id) return "";
-      return `<div><span class="badge badge-dup">Possible duplicate</span><div class="dup-note">Same appliance as the request received ${escapeHtml(formatDate(d.createdAt))}.</div></div>`;
+      const d = row.possibleDuplicateOf && row.possibleDuplicateOf.id ? row.possibleDuplicateOf : null;
+      const r = row.recall && row.recall.id ? row.recall : null;
+      if (!d && !r) return "";
+      // A recall (12/29): the same serial as an appliance we scheduled a call for in the last 90 days. The client
+      // is asked whether we have been out; Yes is a Recall. A confirmed recall is not also shown as a duplicate.
+      const same = Boolean(d && r && d.id === r.id);
+      const earlier = r ? `the request received ${escapeHtml(formatDate(r.createdAt))}${r.erpOrderNumber ? `, ticket ${escapeHtml(r.erpOrderNumber)}` : ""}` : "";
+      let html = "";
+      if (r && r.confirmed === true) {
+        html += `<div><span class="badge badge-dup" style="background:#fee2e2;color:#991b1b;border-color:#fecaca;">Recall</span><div class="dup-note">The client confirmed we have been out for this appliance. Same serial as ${earlier}.</div></div>`;
+      } else if (r && !(same && r.confirmed === false)) {
+        html += `<div><span class="badge badge-dup">Possible recall</span><div class="dup-note">Same serial as ${earlier}. ${r.confirmed === false ? "The client says we have not been out for it." : "The client was not asked."}</div></div>`;
+      }
+      if (d && !(same && r.confirmed !== false)) {
+        html += `<div><span class="badge badge-dup">Possible duplicate</span><div class="dup-note">Same appliance as the request received ${escapeHtml(formatDate(d.createdAt))}.${same ? " The client says we have not been out for it." : ""}${row.duplicateNoticeOverridden ? " The client saw the duplicate notice and sent it anyway." : ""}</div></div>`;
+      }
+      return html;
     }
 
     function isNewRow(row) {
@@ -1064,7 +1119,7 @@ function attachPrefillActions() {
                 Gate code: ${escapeHtml(row.gateCode || "-")}<br>
                 Contact method: ${escapeHtml(row.contactMethod || "-")}<br>
                 Purchase date: ${escapeHtml(row.purchaseDate || "-")}<br>
-                ${row.requestType === "hvac" ? `Wilson extended warranty: ${escapeHtml(row.extendedWarranty || "-")}` : row.requestType === "hvac-quote" ? `Promo code: ${escapeHtml(row.promoCode || "-")}` : `Purchased within 12 months: ${escapeHtml(row.purchasedWithin12Months || "-")}`}${formatOnBehalf(row)}
+                ${row.requestType === "hvac" ? `Wilson extended warranty: ${escapeHtml(row.extendedWarranty || "-")}` : row.requestType === "hvac-quote" ? `Promo code: ${escapeHtml(row.promoCode || "-")}` : `Purchased within 12 months: ${escapeHtml(row.purchasedWithin12Months || "-")}${row.warrantyMonths > 12 && row.purchasedWithinWarranty ? ` · within ${Number(row.warrantyMonths)} months: ${escapeHtml(row.purchasedWithinWarranty)}` : ""}`}${formatOnBehalf(row)}
               </div>
             </div>
           </td>
@@ -1181,6 +1236,63 @@ function attachPrefillActions() {
     });
 
     loadRows();
+  
+    // ---- Warranty brands (Andrew 12/29/2026): the brands the request form asks no card for, and for how long.
+    // Kept in months; typed in years unless Months is picked. The client is always asked in months.
+    (function warrantyBrandsDrawer() {
+      const $ = (id) => document.getElementById(id);
+      let brands = [], formBrands = [];
+      const wbKey = (b) => String(b || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const long = (m) => (m % 12 === 0 ? `${m / 12} ${m === 12 ? "year" : "years"} · ${m} months` : `${m} months`);
+      const say = (text, ok) => { $("wbMsg").textContent = text || ""; $("wbMsg").className = ok ? "wb-msg ok" : "wb-msg"; };
+      const chosenBrand = () => (formBrands.length ? $("wbBrand").value : $("wbBrandText").value.trim());
+      function draw() {
+        $("wbList").innerHTML = brands.length
+          ? brands.map((w) => `<li><span class="wb-brand">${escapeHtml(w.brand)}</span><span class="wb-long">${escapeHtml(long(w.months))}</span><button type="button" class="wb-remove" data-wb-remove="${escapeHtml(w.brand)}">Remove</button></li>`).join("")
+          : '<li><span class="wb-long">No brands yet. Every request is asked about 12 months only.</span></li>';
+        const keep = $("wbBrand").value;
+        $("wbBrand").hidden = !formBrands.length; $("wbBrandText").hidden = formBrands.length > 0;
+        $("wbBrand").innerHTML = '<option value="">Select brand</option>' + formBrands.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}${brands.some((w) => wbKey(w.brand) === wbKey(b)) ? " (listed)" : ""}</option>`).join("");
+        $("wbBrand").value = keep;
+        label();
+      }
+      const label = () => { $("wbSave").textContent = brands.some((w) => wbKey(w.brand) === wbKey(chosenBrand())) ? "Change" : "Add"; };
+      async function ask(path, body) {
+        const res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) } : { credentials: "same-origin" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "That did not save. Please try again.");
+        return data;
+      }
+      async function open() {
+        $("wbShade").hidden = false; $("wbDrawer").hidden = false; say("");
+        try { const data = await ask("/api/service-warranty/brands"); brands = data.brands || []; formBrands = data.formBrands || []; draw(); }
+        catch (err) { say(err.message); }
+        $("wbClose").focus();
+      }
+      const close = () => { $("wbShade").hidden = true; $("wbDrawer").hidden = true; $("warrantyBtn").focus(); };
+      $("warrantyBtn").addEventListener("click", open);
+      $("wbClose").addEventListener("click", close); $("wbShade").addEventListener("click", close);
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("wbDrawer").hidden) close(); });
+      $("wbBrand").addEventListener("change", label); $("wbBrandText").addEventListener("input", label);
+      $("wbSave").addEventListener("click", async () => {
+        const brand = chosenBrand(), amount = $("wbAmount").value.trim(), unit = $("wbUnit").value;
+        if (!brand) return say("Pick a brand.");
+        if (!amount) return say("Enter how long the warranty is.");
+        $("wbSave").disabled = true; say("");
+        try {
+          const data = await ask("/api/service-warranty/brands", { brand, amount, unit }); brands = data.brands || [];
+          const now = brands.find((w) => wbKey(w.brand) === wbKey(brand));
+          $("wbAmount").value = ""; $("wbBrand").value = ""; $("wbBrandText").value = ""; draw(); say(now ? `${now.brand}: ${long(now.months)}.` : "Saved.", true);
+        } catch (err) { say(err.message); }
+        $("wbSave").disabled = false;
+      });
+      $("wbList").addEventListener("click", async (e) => {
+        const btn = e.target.closest("[data-wb-remove]"); if (!btn) return;
+        btn.disabled = true; say("");
+        try { const data = await ask("/api/service-warranty/brands/remove", { brand: btn.dataset.wbRemove }); brands = data.brands || []; draw(); say(`${btn.dataset.wbRemove} removed. It is asked about 12 months only now.`, true); }
+        catch (err) { say(err.message); btn.disabled = false; }
+      });
+    })();
   </script>
 
 <div class="internal-nav">

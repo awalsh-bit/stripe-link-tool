@@ -267,6 +267,26 @@
     html[data-theme="dark"] #expOverlay .rej-box { background: #131c2e; color: #e2e8f0; border: 1px solid #334155; }
     html[data-theme="dark"] #expOverlay h3, html[data-theme="dark"] .tpl-opt b { color: #f1f5f9; }
     html[data-theme="dark"] #expOverlay .sub, html[data-theme="dark"] .tpl-opt .cols { color: #94a3b8; }
+    /* Sales agreement, for a template whose file has a column for one (Andrew 12/30) */
+    .exp-agree { margin: -4px 0 14px; } .exp-agree[hidden], .exp-agree-edit[hidden] { display: none; }
+    .exp-agree > label { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 4px; }
+    .exp-agree-row { display: flex; gap: 8px; } .exp-agree-row select { flex: 1 1 auto; }
+    .exp-agree select, .exp-agree input[type=text] { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text); min-width: 0; width: 100%; }
+    .exp-agree-row button, .exp-agree-add button { flex: 0 0 auto; white-space: nowrap; }
+    .exp-agree-edit { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+    .exp-agree-edit ul { list-style: none; margin: 0 0 10px; padding: 0; max-height: 210px; overflow: auto; }
+    .exp-agree-edit li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: 13.5px; border-bottom: 1px solid var(--border); }
+    .exp-agree-edit li > span { min-width: 0; overflow-wrap: anywhere; } .exp-agree-edit li.none { color: var(--muted); border-bottom: 0; }
+    .exp-agree-edit li .mine { display: inline-block; margin-left: 6px; font-size: 11px; font-weight: 800; color: #1d4ed8; background: #eff6ff; border-radius: 999px; padding: 1px 8px; }
+    .exp-agree-edit li button { padding: 4px 10px; font-size: 12.5px; }
+    .exp-agree-add { display: grid; grid-template-columns: 1fr 130px auto; gap: 8px; align-items: center; }
+    .exp-agree-add .chk { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
+    .exp-agree-msg { min-height: 16px; margin-top: 6px; font-size: 12.5px; font-weight: 700; color: #b91c1c; } .exp-agree-msg.ok { color: #166534; }
+    html[data-theme="dark"] .exp-agree select, html[data-theme="dark"] .exp-agree input[type=text] { background: #0b1220; color: #e2e8f0; border-color: #334155; }
+    html[data-theme="dark"] .exp-agree-edit, html[data-theme="dark"] .exp-agree-edit li { border-color: #334155; }
+    html[data-theme="dark"] .exp-agree-edit li.none { color: #94a3b8; } html[data-theme="dark"] .exp-agree-edit li .mine { background: #172554; color: #93c5fd; }
+    html[data-theme="dark"] .exp-agree-msg { color: #fca5a5; } html[data-theme="dark"] .exp-agree-msg.ok { color: #86efac; }
+    @media (max-width: 560px) { .exp-agree-add { grid-template-columns: 1fr; } .exp-agree-row button, .exp-agree-add button { min-height: 40px; } }
     html[data-theme="dark"] .tpl-opt { border-color: #334155; }
     html[data-theme="dark"] .tpl-opt:has(input:checked) { border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
     table.wm tr.line.done.ordered td { opacity: 0.45; text-decoration: line-through; }
@@ -420,6 +440,20 @@
       <h3 id="expTitle">Export this order</h3>
       <div class="sub" id="expSub"></div>
       <div class="tpl-opts" id="expOpts"></div>
+      <div class="exp-agree" id="expAgree" hidden>
+        <label for="expAgreeSel">Sales agreement</label>
+        <div class="exp-agree-row"><select id="expAgreeSel"><option value="">Leave blank</option></select><button type="button" class="quiet" id="expAgreeEdit">Edit list</button></div>
+        <div class="exp-agree-edit" id="expAgreeBox" hidden>
+          <ul id="expAgreeList"></ul>
+          <div class="exp-agree-add">
+            <input type="text" id="expAgreeName" maxlength="80" placeholder="Name" aria-label="Sales agreement name" autocomplete="off">
+            <input type="text" id="expAgreeNum" maxlength="20" placeholder="Number" aria-label="Sales agreement number" autocomplete="off">
+            <button type="button" id="expAgreeAdd">Add</button>
+            <label class="chk"><input type="checkbox" id="expAgreeUsual"> Start on this one</label>
+          </div>
+        </div>
+        <div class="exp-agree-msg" id="expAgreeMsg" role="status"></div>
+      </div>
       <div class="btns"><button type="button" class="quiet" id="expCancel">Cancel</button><button type="button" id="expGo">Download</button></div>
     </div>
   </div>
@@ -569,7 +603,19 @@
           suppliers: /composition brands/i,
           // Their Order_Entry_Template.xlsx: Sheet1, one heading row. The date is a real Excel date; Promo is left blank.
           build: (plan) => ({ blob: xlsxBlob("Sheet1", ["Model Number", "Quantity", "Requested Ship Date", "Promo"],
-            plan.rows.map((r) => [r.sku, r.qty, r.date ? { date: r.date } : "", ""])), ext: "xlsx" }) }
+            plan.rows.map((r) => [r.sku, r.qty, r.date ? { date: r.date } : "", ""])), ext: "xlsx" }) },
+        { id: "ge", name: "GE CustomerNet", kind: "Excel", cols: "Item, Quantity, Sales Agreement Number, Customer Reference / PO",
+          suppliers: /ge appliances/i, agreement: true,
+          // CustomerNet's order import (Andrew 12/30, with its layout): no heading row. Item, Quantity, then two
+          // optional columns: Sales Agreement Number, which is the one picked in the box (or blank), and
+          // Customer Reference / PO, which is our sales order number. It has no date column, so a model wanted
+          // on two dates is one row. A number that is all digits is written as a number, like the quantity.
+          build: (plan, o, { agreement = "" } = {}) => {
+            const byItem = new Map();
+            for (const r of plan.rows) { const k = r.sku.toUpperCase(); if (byItem.has(k)) byItem.get(k).qty += r.qty; else byItem.set(k, { sku: r.sku, qty: r.qty }); }
+            const rows = [...byItem.values()], ref = plainWords(o.invoice).slice(0, 30), agree = /^[1-9]\d{0,14}$/.test(agreement) ? Number(agreement) : agreement;
+            return { blob: xlsxBlob("Sheet1", null, rows.map((r) => [r.sku, r.qty, agree, ref])), ext: "xlsx", rows: rows.length };
+          } }
       ];
       const templateFor = (supplier) => EXPORT_TEMPLATES.find((t) => t.suppliers.test(String(supplier || ""))) || EXPORT_TEMPLATES[0];
 
@@ -597,7 +643,7 @@
         const serial = (mdy) => { const [m, d, y] = mdy.split("/").map(Number); return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000); };
         const cell = (v, ref) => v === "" || v == null ? "" : typeof v === "number" ? `<c r="${ref}"><v>${v}</v></c>`
           : v.date ? `<c r="${ref}" s="1"><v>${serial(v.date)}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
-        const sheetRows = [head, ...rows].map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cell(v, col(ci) + (ri + 1))).join("")}</row>`).join("");
+        const sheetRows = (head ? [head, ...rows] : rows).map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cell(v, col(ci) + (ri + 1))).join("")}</row>`).join("");
         return zipStored([
           { name: "[Content_Types].xml", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>' },
           { name: "_rels/.rels", text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
@@ -620,6 +666,58 @@
           : `Nothing left to order here${plan.left ? `: ${plan.left}` : ""}.`;
         return `<button type="button" class="exp-btn${plan.rows.length ? "" : " off"}" data-export="${key}" title="${esc(title)}" aria-label="${esc(`Export ${o.invoice}. ${title}`)}">${EXPORT_ICON}<span>Export</span></button>`;
       }
+      // Sales agreements (Andrew 12/30: "build a drop down for me to choose the sales agreement number"). A template
+      // with `agreement: true` has a column for one, and the box then shows this drop-down. The list is typed in here
+      // by whoever places orders and kept by the server. It starts on the one ticked "Start on this one", or on
+      // Leave blank. If the list cannot be read the column is left blank and the box says so.
+      let AGREEMENTS = [];
+      const agreementPicked = () => AGREEMENTS.find((a) => String(a.id) === $("expAgreeSel").value) || null;
+      const agreeSay = (text, good) => { const m = $("expAgreeMsg"); m.textContent = text || ""; m.className = good ? "exp-agree-msg ok" : "exp-agree-msg"; };
+      function drawAgreements(keep) {
+        const sel = $("expAgreeSel"), want = keep != null ? String(keep) : String((AGREEMENTS.find((a) => a.usual) || {}).id || "");
+        sel.innerHTML = `<option value="">Leave blank</option>` + AGREEMENTS.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} ${esc(a.number)}</option>`).join("");
+        sel.value = AGREEMENTS.some((a) => String(a.id) === want) ? want : "";
+        $("expAgreeList").innerHTML = AGREEMENTS.map((a) => `<li><span><b>${esc(a.name)}</b> ${esc(a.number)}${a.usual ? `<span class="mine">starts here</span>` : ""}</span><button type="button" class="quiet" data-agree-remove="${esc(a.id)}" aria-label="${esc(`Remove ${a.name}`)}">Remove</button></li>`).join("")
+          || `<li class="none">No sales agreements yet.</li>`;
+      }
+      async function loadAgreements() {
+        try { AGREEMENTS = (await api("/api/written-models/sales-agreements")).agreements || []; agreeSay(""); }
+        catch (err) { AGREEMENTS = []; agreeSay("The sales agreements could not be read. The column will be left blank."); }
+        drawAgreements();
+      }
+      function syncAgreement() {
+        const t = EXPORT_TEMPLATES.find((x) => x.id === $("expOverlay").querySelector("input[name=expTpl]:checked")?.value);
+        $("expAgree").hidden = !(t && t.agreement);
+      }
+      $("expOpts").addEventListener("change", syncAgreement);
+      $("expAgreeEdit").addEventListener("click", () => {
+        const box = $("expAgreeBox"); box.hidden = !box.hidden;
+        $("expAgreeEdit").textContent = box.hidden ? "Edit list" : "Done";
+        if (!box.hidden) $("expAgreeName").focus();
+      });
+      async function addAgreement() {
+        const name = $("expAgreeName").value.trim(), number = $("expAgreeNum").value.trim(), btn = $("expAgreeAdd");
+        if (!name || !number) { agreeSay("Type a name and a number."); return; }
+        btn.disabled = true;
+        try {
+          const data = await api("/api/written-models/sales-agreements", { method: "POST", body: JSON.stringify({ name, number, usual: $("expAgreeUsual").checked }) });
+          AGREEMENTS = data.agreements || []; drawAgreements(data.saved ? data.saved.id : null);
+          $("expAgreeName").value = ""; $("expAgreeNum").value = ""; $("expAgreeUsual").checked = false;
+          agreeSay(`${data.saved ? data.saved.name : name} saved.`, true); $("expAgreeName").focus();
+        } catch (err) { agreeSay(err.message); }
+        finally { btn.disabled = false; }
+      }
+      $("expAgreeAdd").addEventListener("click", addAgreement);
+      for (const id of ["expAgreeName", "expAgreeNum"]) $(id).addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); addAgreement(); } });
+      $("expAgreeList").addEventListener("click", async (ev) => {
+        const btn = ev.target.closest("[data-agree-remove]"); if (!btn) return;
+        btn.disabled = true; const keep = $("expAgreeSel").value;
+        try {
+          const data = await api("/api/written-models/sales-agreements/remove", { method: "POST", body: JSON.stringify({ id: Number(btn.dataset.agreeRemove) }) });
+          AGREEMENTS = data.agreements || []; drawAgreements(keep);
+          agreeSay(`${data.removed ? data.removed.name : "It"} removed.`, true);
+        } catch (err) { agreeSay(err.message); btn.disabled = false; }
+      });
       function downloadOrder(btn) {
         const o = ORDER_EXPORTS.get(btn.dataset.export); if (!o) return;
         const plan = orderExportPlan(o);
@@ -633,19 +731,22 @@
         $("expSub").textContent = `${o.supplier && o.supplier !== "Unassigned" ? o.supplier.replace(/^\d{3,}\s+/, "") + " · " : ""}${plan.count}. Which template?`;
         $("expOpts").innerHTML = EXPORT_TEMPLATES.map((t) => `<label class="tpl-opt"><input type="radio" name="expTpl" value="${esc(t.id)}"${t === mine ? " checked" : ""}><span><b>${esc(t.name)}</b>${t.suppliers.test(String(o.supplier || "")) ? `<span class="mine">this supplier's</span>` : ""}</span><span class="cols">${esc(t.cols)} · ${esc(t.kind)}</span></label>`).join("");
         const ov = $("expOverlay"); ov.classList.add("show");
+        $("expAgreeBox").hidden = true; $("expAgreeEdit").textContent = "Edit list"; syncAgreement(); loadAgreements();
         $("expGo").focus();
         $("expCancel").onclick = () => ov.classList.remove("show");
         ov.onclick = (ev) => { if (ev.target === ov) ov.classList.remove("show"); };
         $("expGo").onclick = () => {
           const t = EXPORT_TEMPLATES.find((x) => x.id === ov.querySelector("input[name=expTpl]:checked")?.value) || mine;
           ov.classList.remove("show");
-          const { blob, ext } = t.build(plan);
+          const agreed = t.agreement ? agreementPicked() : null;
+          const { blob, ext, rows: inFile } = t.build(plan, o, { agreement: agreed ? agreed.number : "" });
+          const n = inFile || plan.rows.length, count = n === plan.rows.length ? plan.count : `${n} row${n === 1 ? "" : "s"}, ${plan.units} unit${plan.units === 1 ? "" : "s"}`;
           const name = `${exportFileName(o)}.${ext}`;
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a"); a.href = url; a.download = name; a.style.display = "none";
           document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
-          flash("did", `${plan.rows.length} row${plan.rows.length === 1 ? "" : "s"}`);
-          setStatus(`${o.invoice}${forWhom}: ${plan.count} downloaded as "${name}" (${t.name} template).${plan.joined ? " The same model twice on the order is one row." : ""}${plan.left ? ` Left out: ${plan.left}.` : ""} Nothing was marked ordered.`, "ok");
+          flash("did", `${n} row${n === 1 ? "" : "s"}`);
+          setStatus(`${o.invoice}${forWhom}: ${count} downloaded as "${name}" (${t.name} template${t.agreement ? (agreed ? `, sales agreement ${agreed.name}` : ", no sales agreement") : ""}).${plan.joined || n !== plan.rows.length ? " The same model twice on the order is one row." : ""}${plan.left ? ` Left out: ${plan.left}.` : ""} Nothing was marked ordered.`, "ok");
         };
       }
 

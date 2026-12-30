@@ -285,6 +285,7 @@ import { finishedTicketsFromFeed, salespersonNamesFromFeed, ticketsByMonth, open
 import { listModelReplacements, createReplacementIndex, setModelReplacement, removeModelReplacement, replacementKey } from "./lib/model-replacements.js";
 import { addModelReplacementNetSuiteRoutes } from "./lib/model-replacements-netsuite.js";
 import { addNetsuiteItemsRoutes, netsuiteItemsUploadRefusal, netsuiteItemsLive } from "./lib/netsuite-items.js";
+import { addSalesAgreementRoutes } from "./lib/order-sales-agreements.js";
 import { shopProductDetails } from "./lib/shop-product-details.js";
 import { addShopDescriptionRoutes } from "./lib/shop-descriptions.js";
 import { serviceCardRequired, serviceWarrantyAnswer, serviceWarrantyMap, addServiceWarrantyRoutes } from "./lib/service-warranty.js";
@@ -24639,6 +24640,13 @@ app.post("/api/written-models/items", requireWrittenModels, (req, res) => {
 //   POST /api/written-models/items/live    read NetSuite now (Update now on the Ordering Report)
 addNetsuiteItemsRoutes(app, { gate: requireWrittenModels, audit: wmAudit, by: wmBy,
   onChanged: () => { invalidateCatalog(); invalidateInventoryIndex(); catalogCheckMemo = { at: 0, value: null, promise: null }; } });
+// Sales agreements for a supplier's order file (Andrew 12/30/2026: "build a drop down for me to choose the sales
+// agreement number"). The list is typed in on the Ordering Report's Export box and kept in the database; no number
+// is in the code. See docs/purchasing/ordering-report-order-export.md.
+//   GET  /api/written-models/sales-agreements          the list
+//   POST /api/written-models/sales-agreements          add, or change the one with that number
+//   POST /api/written-models/sales-agreements/remove
+addSalesAgreementRoutes(app, { gate: requireWrittenModels, audit: wmAudit, by: wmBy });
 // Tick a line off (ordered / assigned from stock) or put it back.
 app.post("/api/written-models/lines/handled", requireWrittenModels, async (req, res) => {
   try {

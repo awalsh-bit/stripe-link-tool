@@ -764,7 +764,7 @@ I have read and agree to the <a href="terms.html" target="_blank" rel="noopener 
     ];
 
 const rawBrands = [
-  "AGA (only if we sold the unit)",
+  "AGA",
   "Alfresco",
   "Amana",
   "American Standard",
@@ -840,7 +840,7 @@ const otherBrands = rawBrands
   .sort((a, b) => a.localeCompare(b));
 
 // Final ordered list
-const brands = [...luxuryBrands, ...otherBrands];
+let brands = [...luxuryBrands, ...otherBrands];
 
 const usStates = [
   "Alabama",
@@ -1225,10 +1225,43 @@ function warrantyBrandPicked() {
   }
   syncPaymentRequirement();
 }
+// The brand list (Andrew 12/30/2026): the office keeps it on the Service Request Queue, from NetSuite's brands less the
+// ones we do not service, and the form asks for it when it opens. Until it answers, or with no list, the brands
+// written into this page stand.
+let brandRenames = {};   // a name this form used to use -> what the brand is called now
+// Picks a brand in one of the two brand boxes. A brand that a request on file has and the list no longer offers
+// stays as it is, so the request can still be sent.
+function setBrand(id, value) {
+  const select = document.getElementById(id);
+  if (!value) return;
+  const want = brandRenames[value] || value;
+  const match = [...select.options].find((o) => o.value === want) || [...select.options].find((o) => o.value && warrantyKey(o.value) === warrantyKey(want));
+  if (match) { select.value = match.value; return; }
+  const o = document.createElement("option"); o.value = value; o.textContent = value; select.appendChild(o);
+  select.value = value;
+}
+function applyServiceBrands(list, renamed) {
+  try {
+    const names = [...new Set((Array.isArray(list) ? list : []).map((b) => String(b == null ? "" : b).trim()).filter(Boolean))];
+    if (!names.length) return;
+    brandRenames = renamed && typeof renamed === "object" ? renamed : {};
+    // the order the form always had: the brands named first above, then the rest, each A to Z
+    const first = luxuryPriority.map((b) => warrantyKey(brandRenames[b] || b));
+    const lead = names.filter((b) => first.includes(warrantyKey(b))).sort((a, b) => a.localeCompare(b));
+    const rest = names.filter((b) => !first.includes(warrantyKey(b))).sort((a, b) => a.localeCompare(b));
+    brands = [...lead, ...rest];
+    for (const [id, required] of [["brand1", true], ["brand2", false]]) {
+      const select = document.getElementById(id), was = select.value, fromWarranty = select.dataset.fromWarranty;
+      fillSelect(id, brands, "Select brand", required);
+      if (was) { setBrand(id, was); if (fromWarranty) select.dataset.fromWarranty = fromWarranty; }
+    }
+  } catch (e) { /* the list written into the page stands */ }
+}
 async function loadWarrantyBrands() {
   try {
     const res = await fetch("/api/service/warranty-brands");
     const data = res.ok ? await res.json() : null;
+    applyServiceBrands(data && data.serviceBrands, data && data.renamed);
     warrantyBrands = (data && Array.isArray(data.brands) ? data.brands : []).filter((w) => w && w.brand && Number(w.months) > 12).map((w) => ({ brand: String(w.brand), months: Math.round(Number(w.months)) }));
   } catch (e) { warrantyBrands = []; }
   const select = document.getElementById("warrantyBrand");
@@ -1821,7 +1854,7 @@ async function finishSavedCard(payload) {
       }
 
       if (data.units?.[0]?.brand) {
-        document.getElementById("brand1").value = data.units[0].brand;
+        setBrand("brand1", data.units[0].brand);
       }
 
       if (data.units?.[1]?.applianceType) {
@@ -1834,7 +1867,7 @@ async function finishSavedCard(payload) {
       }
 
       if (data.units?.[1]?.brand) {
-        document.getElementById("brand2").value = data.units[1].brand;
+        setBrand("brand2", data.units[1].brand);
       }
 
       syncOtherApplianceFields();

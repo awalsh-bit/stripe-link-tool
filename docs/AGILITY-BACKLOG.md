@@ -95,3 +95,12 @@ replicate its full format:
   whenever the promo strip changes — the two must always say the same thing.
 - Register the short path + page + every photo in SERVICE_PUBLIC_PATHS, and
   point the promo + inquiry APIs at the same DIBS fan-out used by Sub-Zero.
+
+## Web orders: tell the install supervisor when something is scheduled (note only, do not build yet)
+
+Andrew, 12/30/2026, 3:09 PM: "make a note for me to add the install supervisor job code to a notification list for web orders - it should be a different dibs though, it is just to alert them that something has been scheduled - i'd rather builder later when I have more time to think".
+
+- Who: everyone with the install supervisor job code.
+- What: a notice on a web order, separate from the sales consultants' DIBS. It is an alert only: nothing to claim.
+- When: "something has been scheduled". Which moment that is on a web order is Andrew's to say.
+- Nothing is built. Ask Andrew before starting: he wants time to think it through.

@@ -26,9 +26,39 @@ Clicking **Export** now opens a small box: the order, the supplier it is listed 
 | **Sub-Zero / Wolf / Cove** | Sub-Zero, Wolf, Cove suppliers, and any supplier without a template of its own | `.csv`: `SKU,Quantity,RequestedDate(MM/dd/yyyy),Comments`, byte for byte as before |
 | **Composition Brands** | 0028 Composition Brands | `.xlsx` laid out like their Order_Entry_Template: Sheet1, headings **Model Number, Quantity, Requested Ship Date, Promo**. The date is a real Excel date shown MM/DD/YYYY; **Promo** is left blank. Their template has no comments column, so the order number and customer aren't in this file. |
 
+| **GE CustomerNet** (12/30) | 0024 GE Appliances | `.xlsx` laid out for CustomerNet's order import: Sheet1, **no heading row**, four columns: Item, Quantity, Sales Agreement Number, Customer Reference / PO. See below. |
+
 The rows are the same whichever template is chosen (below). The file is named for the order and the supplier with the template's ending, for example `S00065135-1 Composition Brands.xlsx`.
 
 **Adding a supplier's template** is one entry in `EXPORT_TEMPLATES` in `written-models.html`: its name, the supplier names it is the default for, and how it lays out the rows.
+
+## GE CustomerNet, and the sales agreement (added 12/30)
+
+Andrew, 12/30/2026, 3:10 PM, with CustomerNet's import layout: "ge import format for customernet - add to the composition brands and SZWC one". 3:13 PM, with CustomerNet's own Sales Agreement drop-down: "Can you build a drop down for me to choose the sales agreement number?"
+
+The file, one row an item, no heading row:
+
+| Column | What goes in it |
+|---|---|
+| 1 Item | the model number |
+| 2 Quantity | what is still to be bought |
+| 3 Sales Agreement Number | the agreement picked in the box, or empty |
+| 4 Customer Reference / PO | our sales order number |
+
+- CustomerNet's layout has no date column, so the requested date is not in the file, and a model wanted on two dates is **one row** with the quantities added. The line at the top of the page gives the file's own row count.
+- The customer's name is not in the file.
+
+**The Sales agreement drop-down** shows in the Export box whenever the GE CustomerNet template is picked, for any supplier's order.
+
+- It lists the agreements as name then number, A to Z, under **Leave blank**.
+- It starts on the agreement ticked **Start on this one**, or on Leave blank when none is. Every box starts there again: the last pick is not remembered, so a builder's agreement picked for one order is not carried to the next.
+- **Edit list** opens the list in the same box: Name, Number, *Start on this one*, **Add**; **Remove** beside each. Adding a number that is already listed changes that one. Only one can be the starting one.
+- A number that is all digits is written to the file as a number, like the quantity. One with a letter or dash is written as typed.
+- The line at the top of the page says which agreement the file was made under, by name.
+
+**Where the numbers live.** The list is typed in on the page by the people who place orders and is kept in Agility's database (`order_sales_agreements`). Anyone with the Ordering Report can see and change it; nobody else can. No agreement number is in this repo, in these docs or in the tests, and the audit records a name, never a number.
+
+If the list cannot be read, the box says so and the column is left empty. The file still downloads.
 
 ## What goes in the file
 
@@ -64,6 +94,8 @@ All of it is in `written-models.html`; the server is not involved.
 - `exportButtonHtml(o)` draws the button in the last cell of the order header and keeps the order in `ORDER_EXPORTS`, which is cleared on every `render()`.
 - `downloadOrder(btn)` opens the template box (`#expOverlay`); **Download** builds the file with the chosen template's `build(plan)` and clicks a temporary link.
 - `templateFor(supplier)` picks the default. `xlsxBlob()` writes a one-sheet .xlsx in the browser (inline text, numbers, dates with format `mm/dd/yyyy`, an uncompressed zip), with no library.
+- 12/30: a template's `build(plan, order, { agreement })` may return `rows` when its file has a different row count from the page's. `xlsxBlob(name, null, rows)` writes no heading row. A template with `agreement: true` shows the Sales agreement drop-down. The list is `lib/order-sales-agreements.js`, wired in `server.js` beside the Ordering Report's other routes (`/api/written-models/sales-agreements`, behind the same page permission).
+- Checked 12/30, local, made-up orders and made-up agreements, in a real browser: 90 checks. Old page beside new: the Sub-Zero and Composition files byte for byte the same and the line at the top the same. The GE file read back by openpyxl and opened in LibreOffice; each agreement, Leave blank, an agreement with a letter in it; keeping the list (add, change, start on, remove, refusals); someone signed out and someone without the page refused; the new page on a server without the list; all four schemes on desktop and phone. **Not tested:** CustomerNet reading the file, and the real server.
 - Checked 12/15 with made-up orders in all four schemes: the Composition default, the Excel file read back by openpyxl and opened in LibreOffice, choosing the CSV instead, Cancel and Escape, the Sub-Zero file byte for byte the same as before, and another supplier defaulting to the Sub-Zero layout.
 - Quantity is `line.needed` when the report came from the ePASS feed. A report from an uploaded OE-04 file has no `needed`, so it falls back to `line.qty`. Since 12/18 the page's lines are unit rows: each has `needed` 1 (or `qty` 1), a unit already in the building is skipped (`onHandForOrder`), and "the same model twice" is counted by line (`lineId`), not by row. Checked 12/18: the file for each of three made-up orders is byte for byte the same from the old page and the new.
 - The heading line, the line ends and the missing byte-order mark match the supplier's template byte for byte. A model number is written exactly as it is, quoted only if it contains a comma or a quote.

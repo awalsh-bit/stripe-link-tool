@@ -21,6 +21,8 @@ A card link the office sends for a request already on file never shows the drop-
 
 ## What the office sees: Warranty brands
 
+*12/30/2026: the drawer is now **Service brands**. This list is its first part, "Longer warranty", unchanged. The Brand box offers the brands we service (NetSuite's brands, ticked in the same drawer), not the form's own list. See `service-brands-from-netsuite.md`.*
+
 On the Service Request Queue, the **Warranty brands** button opens a drawer:
 
 - each brand with its warranty in years and months ("3 years · 36 months"), and Remove;

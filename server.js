@@ -225,6 +225,7 @@ import {
   saveShopExpressSettings
 } from "./lib/shop-postgres.js";
 import { createBrandResolver, EPASS_BRAND_NAMES as EPASS_BRAND_NAMES_TABLE, loadNetsuiteBrandSuppliers, canonBrandKey } from "./lib/brand-names.js";
+import { brandSalesLists, sameBrand } from "./lib/brand-sales-lists.js"; // Brand Sales: the Brand and Supplier boxes are NetSuite's lists (12/31)
 import { buildLiveClearanceList } from "./lib/clearance-live.js";
 import { listPromoCards, getPromoCard, savePromoCard, deletePromoCard, setPromoCardStatus, reorderPromoCards, reactivatePromoCard, listSecretMenuItemDates, secretMenuItemExpiration, reactivateSecretMenuItem, savePromoPhoto, getPromoPhoto, deletePromoPhoto, listPromoPhotoModels, resolvePromoCards, normModelKey as promoModelKey } from "./lib/promo-cards-postgres.js";
 import {
@@ -19576,8 +19577,11 @@ app.get("/api/brand-sales/options", requirePagePermission("/brand-sales.html"), 
     const brands = new Map();
     for (const s of opts.brandSamples) { const raw = resolver.brandOf(s); if (!raw) continue; const name = resolver.displayOf(raw); brands.set(name, (brands.get(name) || 0) + (s.models || 0)); }
     const brandList = [...brands.keys()].sort((a, b) => a.localeCompare(b));
-    const suppliers = new Set(brandList.map((b) => supplierOf(b) || BRAND_SALES_OTHER_SUPPLIER));
-    return res.json({ defaultFrom: from, defaultTo: to, departments: opts.departments, brands: brandList, suppliers: [...suppliers].sort((a, b) => a.localeCompare(b)), coverage: { ...opts.coverage }, feed: meta?.last || null });
+    // The two boxes are NetSuite's lists (Andrew 12/31: "change the brand and supplier drop downs to pull from Netsuite
+    // lists"): its Brand list and the suppliers its items name. What has been sold and is not on them follows, under
+    // its own heading on the page (brandsOther, suppliersOther). lib/brand-sales-lists.js; docs/sales/brand-sales.md.
+    const lists = await brandSalesLists({ soldBrands: brandList, supplierOf, other: BRAND_SALES_OTHER_SUPPLIER });
+    return res.json({ defaultFrom: from, defaultTo: to, departments: opts.departments, brands: lists.brands, brandsOther: lists.brandsOther, suppliers: lists.suppliers, suppliersOther: lists.suppliersOther, coverage: { ...opts.coverage }, feed: meta?.last || null });
   } catch (err) { console.error("Brand sales options failed:", err.message); return res.status(500).json({ error: "Unable to load the report filters." }); }
 });
 
@@ -19643,7 +19647,7 @@ function aggregateBrandSales(models, { resolver, brandMap, supplierOf, vendorNam
   // know a replacement belongs to another brand even when that brand is filtered out)
   const brandOfModel = new Map(); for (const b of brands.values()) for (const m of b.models) brandOfModel.set(m.model, b.brand);
   const brandList = [...brands.values()]
-    .filter((b) => !brandFilter || b.brand === brandFilter)
+    .filter((b) => !brandFilter || sameBrand(b.brand, brandFilter)) // NetSuite's spelling finds the row however it is spelled (12/31)
     .filter((b) => !supplierFilter || b.supplier === supplierFilter)
     .sort((a, b) => b.revenue - a.revenue || b.written - a.written);
   brandList.forEach((b) => b.models.sort((x, y) => y.revenue - x.revenue || y.written - x.written));
@@ -19816,7 +19820,7 @@ app.get("/api/brand-sales/detail.csv", requirePagePermission("/brand-sales.html"
     const resolver = await brandSalesResolver(brandMap, samples);
     const brandFor = (model) => { const m = detail.master[model]; const raw = resolver.brandOf({ model, brandCode: m?.brandCode || "", brand: m?.brand || "" }); return raw ? resolver.displayOf(raw) : BRAND_SALES_UNMATCHED; };
     const supplierFor = (brand) => brand === BRAND_SALES_UNMATCHED ? "" : (supplierOf(brand) || BRAND_SALES_OTHER_SUPPLIER);
-    const keep = (brand, supplier) => (!brandFilter || brand === brandFilter) && (!supplierFilter || supplier === supplierFilter);
+    const keep = (brand, supplier) => (!brandFilter || sameBrand(brand, brandFilter)) && (!supplierFilter || supplier === supplierFilter);
     const q = csvSafeCell;
     const money = (n) => n == null || !Number.isFinite(Number(n)) ? "" : Number(n).toFixed(2);
     const head = ["Record", "Brand", "Supplier", "Model", "Vendor name", "Description", "Product code", "Invoice", "Invoice type", "Department", "Serial", "Written", "Finished", "Scheduled", "Status", "Job status", "Rep", "Customer", "Qty", "Price", "Discount", "Net revenue", "Unit cost", "Margin", "GM %", "Returned", "Price code", "New/Used", "Serial type", "Priced from line"];

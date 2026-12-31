@@ -39,7 +39,11 @@
   const NOTICE = 'Preferred Builder rules are not met, so Thermador is priced at full UMRP. Gifts are shown at their full UMRP value.';
   const his = { quote: E.quote, programCheck: E.programCheck, checkQuote: R ? R.checkQuote : null };
   const isThermador = (m) => !!m && m.b === 'T';
-  const groupOf = (m) => (isThermador(m) && NAME[m.grp] ? m.grp : '');
+  // The group comes with the model from Agility's server. A row that carries none at all (a list sent some other way)
+  // takes the group of his own category, as the server does for a model NetSuite does not have.
+  const GROUP_BY_HIS_CATEGORY = { fridge_bf: 'refrigeration', column_ff: 'refrigeration', column_fz: 'refrigeration', column_wine: 'refrigeration', hood: 'ventilation', dishwasher: 'dishwasher',
+    range: 'cooking', cooktop: 'cooking', rangetop: 'cooking', walloven: 'cooking', microwave: 'cooking', speedoven: 'cooking', microdrawer: 'cooking' };
+  const groupOf = (m) => { if (!isThermador(m)) return ''; const g = m.grp != null ? m.grp : GROUP_BY_HIS_CATEGORY[m.c]; return NAME[g] ? g : ''; };
 
   /* The Preferred Builder check (Andrew 12/31). The part each model plays comes from NetSuite's class and subclass,
      sent by Agility's server as "prt"; his own category stands in when a row does not carry one.
@@ -92,8 +96,33 @@
       if (revert) line.builder = null;   // his page then writes "none" under Builder: no builder price applies
     }
     if (revert) q.warnings = [NOTICE].concat(q.warnings || []);
+    q.blocked = giftTrouble(items, promo, q, options);
     if (onQuote && !checking) onQuote(items, q, models);
     return q;
+  }
+
+  /* Gifts placed by hand that the package has not earned (Andrew 12/31, 11:54 AM: "when the promo is broken, there
+     is an error that must be resolved before it shows pricing again, because right now it's showing an error, but
+     it still is also showing an excessive discount for free gifts that isn't real"). His engine prices whatever is
+     marked and adds a warning. Here the package is marked as blocked, with what is wrong, and the screen shows no
+     price until it is put right. Gifts his engine chooses itself are always within what is earned.
+       over:      more gifts placed than the package earns (a free Sapphire dishwasher takes two or three)
+       notListed: a gift of a kind the gift list does not give that model */
+  function giftTrouble(items, promo, q, options) {
+    const manual = options && options.manual;
+    if (!manual || !q.gifts) return null;
+    const placed = [], notListed = [];
+    for (const it of items) {
+      const kind = manual[it.sku];
+      if (!kind || kind === 'regular') continue;
+      if (kind === 'upgrade' && (!promo || !promo.upgrade || promo.upgrade[it.sku] == null)) continue;   // his engine leaves this one regular
+      const listed = q.gifts.choices.find((o) => o.sku === it.sku && o.kind === kind && o.units[0] === it.sku + '#0');
+      placed.push({ sku: it.sku, kind, gifts: listed ? listed.gifts : 1 });
+      if (!listed) notListed.push(it.sku);
+    }
+    const over = q.gifts.used > q.gifts.earned;
+    if (!over && !notListed.length) return null;
+    return { over, used: q.gifts.used, earned: q.gifts.earned, notListed, placed };
   }
   /* The screen (below) is told of each package his page prices. The check of a quote file prices packages of its
      own on the way, and those are not the page's. */
@@ -134,14 +163,37 @@
   E.quote = quote;
   E.programCheck = programCheck;
   if (R) R.checkQuote = checkQuote;
-  E.agility = { his, GROUPS, NAME, NOTICE, groupOf, partOf, atUmrp };
+  E.agility = { his, GROUPS, NAME, NOTICE, groupOf, partOf, atUmrp, giftTrouble };
   if (typeof module !== 'undefined' && module.exports) module.exports = E.agility;
 
   /* Two headings on his page say "builder price" whatever was priced. When the package is at UMRP they are
      corrected after he draws them. The page says which state it is in by showing the sentence above. */
   if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
   const WAS = 'Package at builder price', NOW = 'Package, Thermador at full UMRP';
+  /* His page says "gifts" where the team says gift credits (Andrew 12/31, 12:18 PM: "talking about them in terms of
+     "gift credits earned" will work the best"). Its own sentences are kept and only those words are changed, in the
+     Gifts panel and the quote lines, after he draws them. */
+  const CREDIT_WORDS = [
+    [/\b(\d+) gifts? earned\b/, (m, n) => n + (n === '1' ? ' gift credit' : ' gift credits') + ' earned'],
+    [/\bFree using (\d+) gifts\b/, 'Free using $1 gift credits'],
+    [/\b(\d+) gifts are marked but the package earns (\d+)\./, '$1 gift credits are used but the package has earned $2.'],
+    [/\b(\d+) gift is unused\b/, '$1 gift credit is unused'], [/\b(\d+) gifts are unused\b/, '$1 gift credits are unused'],
+    [/This list earns no gift yet\./, 'This list earns no gift credit yet.'], [/for the third gift\b/, 'for a third gift credit']
+  ];
+  function creditWords() {
+    for (const id of ['gifts', 'lines']) {
+      const box = document.getElementById(id);
+      if (!box) continue;
+      const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        let text = node.nodeValue;
+        for (const [find, put] of CREDIT_WORDS) text = text.replace(find, put);
+        if (text !== node.nodeValue) node.nodeValue = text;
+      }
+    }
+  }
   function relabel() {
+    creditWords();
     const gifts = document.getElementById('gifts');
     const on = !!gifts && gifts.textContent.indexOf(NOTICE) !== -1;
     document.documentElement.classList.toggle('tq-umrp', on);
@@ -194,7 +246,7 @@
     const bar = document.createElement('div');
     bar.id = 'pm-bar'; bar.className = 'pm-bar';
     bar.innerHTML = '<label for="pm-brand">Brand</label><select id="pm-brand"><option value="T">Thermador</option></select>' +
-      '<span class="pm-say" id="pm-say" role="status"></span>' +
+      '<span class="pm-credits" id="pm-credits"></span><span class="pm-say" id="pm-say" role="status"></span>' +
       '<button type="button" id="pm-gift" class="pm-gift" draggable="true" aria-pressed="false">Gift</button>';
     const cards = document.createElement('div');
     cards.id = 'pm-cards'; cards.className = 'pm-cards';
@@ -204,7 +256,10 @@
     const also = document.createElement('section');
     also.id = 'pm-also'; also.className = 'pm-also'; also.hidden = true;
     also.innerHTML = '<h2>Also in the package</h2><ul class="pm-tiles"></ul>';
-    wrap.insertBefore(bar, bench); wrap.insertBefore(cards, bench); wrap.insertBefore(also, bench);
+    const stop = document.createElement('section');
+    stop.id = 'pm-blocked'; stop.className = 'pm-blocked-box'; stop.hidden = true; stop.setAttribute('role', 'alert');
+    wrap.insertBefore(bar, bench); wrap.insertBefore(stop, bench); wrap.insertBefore(cards, bench); wrap.insertBefore(also, bench);
+    stop.addEventListener('click', (ev) => { if (ev.target.closest('#pm-best')) { const auto = $('mode-auto'); if (auto) auto.click(); } });
 
     // his notes at the foot of the page, folded away
     const foot = wrap.querySelector('footer');
@@ -220,6 +275,8 @@
     for (const area of [cards, also]) wireTiles(area);
     wireGift($('pm-gift'));
     onQuote = (items, q, models) => {
+      // at once, before his page draws the figures: no price is on the screen while the gifts are wrong
+      document.documentElement.classList.toggle('pm-blocked', !!q.blocked);
       seen.items = items; seen.q = q;
       if (seen.models !== models) { seen.models = models; seen.index = E.buildIndex(models); }
       if (!drawQueued) { drawQueued = true; setTimeout(draw, 0); }
@@ -234,6 +291,14 @@
     if (text) sayTimer = setTimeout(() => { el.textContent = ''; }, 5000);
   }
 
+  /* A model's picture, in a frame of one size (Andrew 12/31: "the main photo from wilsonappliance.com or Retail Deck
+     thumbnail to the left of each item"). The address comes with the model from Agility's server. A model with no
+     picture, or one whose picture does not load, keeps the empty frame so the rows still line up. */
+  function picHtml(m) {
+    return '<span class="pm-pic">' + (m && m.img ? '<img src="' + esc(m.img) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '') + '</span>';
+  }
+  if (typeof document !== 'undefined') document.addEventListener('error', (ev) => { const el = ev.target; if (el && el.tagName === 'IMG' && el.parentNode && el.parentNode.className === 'pm-pic') el.remove(); }, true);
+
   /* ---- search and select ---- */
   function found(group, text) {
     const words = String(text || '').toUpperCase().split(/\s+/).filter(Boolean), first = words[0] || '';
@@ -246,7 +311,7 @@
     const close = () => { list.hidden = true; list.innerHTML = ''; };
     const open = () => {
       const all = found(group, input.value);
-      list.innerHTML = all.slice(0, HITS).map((m) => '<li><button type="button" class="pm-hit" data-sku="' + esc(m.s) + '"><span class="mono">' + esc(m.s) + '</span><span>' + esc(m.d || '') + '</span></button></li>').join('') +
+      list.innerHTML = all.slice(0, HITS).map((m) => '<li><button type="button" class="pm-hit" data-sku="' + esc(m.s) + '">' + picHtml(m) + '<span class="mono">' + esc(m.s) + '</span><span class="pm-hd">' + esc(m.d || '') + '</span></button></li>').join('') +
         (all.length > HITS ? '<li class="pm-more">' + (all.length - HITS) + ' more. Keep typing.</li>' : '') + (all.length ? '' : '<li class="pm-more">No match.</li>');
       list.hidden = false;
     };
@@ -298,12 +363,40 @@
 
   /* ---- the gift ---- */
   const lineOf = (sku) => (seen.q ? seen.q.lines.find((l) => l.sku === sku) : null);
+  const optionsFor = (sku) => seen.q.gifts.choices.filter((o) => o.sku === sku && o.units[0] === sku + '#0');   // best saving first
+  /* One drop of Gift is one gift (Andrew 12/31, 12:03 PM: "sapphire is counting as free not upgrade"). The first
+     gift on a model puts on what one gift gives it: free for most, the $500 upgrade for a Sapphire dishwasher, the
+     $1,000 upgrade for a Star Sapphire. Gift dropped again on the same model steps it up to what more gifts give: a
+     Sapphire free with two, a Star Sapphire free with three. A gift goes on only if the package has earned it. */
   function give(sku) {
-    const line = lineOf(sku);
-    const option = line && line.canGift ? seen.q.gifts.choices.find((o) => o.sku === sku && o.units[0] === sku + '#0') : null;   // best saving first
-    if (!option) { say(sku + ' cannot take a gift.'); return; }
+    const line = lineOf(sku), options = line && line.canGift ? optionsFor(sku) : [];
+    if (!options.length) { say(sku + ' cannot take a gift.'); return; }
     const want = handGifts() || Object.fromEntries(seen.q.gifts.picks.map((o) => [o.sku, o.kind]));
-    want[sku] = option.kind;
+    const giftsOn = (k) => { if (!want[k]) return 0; const o = optionsFor(k).find((x) => x.kind === want[k]); return o ? o.gifts : 1; };
+    const here = giftsOn(sku), earned = seen.q.gifts.earned;
+    const left = earned - Object.keys(want).filter((k) => k !== sku).reduce((n, k) => n + giftsOn(k), 0);   // what this model may use in all
+    const next = options.slice().sort((a, b) => a.gifts - b.gifts || b.save - a.save).find((o) => o.gifts > here);
+    if (!next) { say(sku + ' already has its gift.'); return; }
+    if (left <= here) { say(earned ? 'No gift credit is left. Take a gift off first.' : 'This package has not earned a gift credit.'); return; }
+    if (next.gifts > left) { say(tooFew(sku, next, left)); return; }
+    want[sku] = next.kind;
+    setTreatments(want);
+    say('');
+  }
+  const credits = (n) => n + (n === 1 ? ' gift credit' : ' gift credits');
+  const tooFew = (sku, option, left) => E.TREATMENTS[option.kind].label + ' on ' + sku + ' uses ' + credits(option.gifts) + ', and ' + left + (left === 1 ? ' is' : ' are') + ' left for it.';
+  /* The offers a model can take are all on its tile, each with the gift credits it uses, and a tap changes between
+     them (Andrew 12/31, 12:18 PM: "make it clear that free sapphire and free star sapphire are consuming "2 gift
+     credits" and "3 gift credits" and ability to easily cycle through gift credits"). */
+  function choose(sku, kind) {
+    const option = optionsFor(sku).find((o) => o.kind === kind);
+    if (!option) return;
+    const want = handGifts() || Object.fromEntries(seen.q.gifts.picks.map((o) => [o.sku, o.kind]));
+    if (want[sku] === kind) return;
+    const giftsOn = (k) => { if (!want[k]) return 0; const o = optionsFor(k).find((x) => x.kind === want[k]); return o ? o.gifts : 1; };
+    const left = seen.q.gifts.earned - Object.keys(want).filter((k) => k !== sku).reduce((n, k) => n + giftsOn(k), 0);
+    if (option.gifts > left) { say(tooFew(sku, option, left)); return; }
+    want[sku] = kind;
     setTreatments(want);
     say('');
   }
@@ -340,6 +433,7 @@
         if (act.dataset.act === 'more') setQty(sku, qtyOf(sku) + 1);
         if (act.dataset.act === 'less') setQty(sku, qtyOf(sku) - 1);
         if (act.dataset.act === 'ungift') ungive(sku);
+        if (act.dataset.act === 'offer') choose(sku, act.dataset.kind);
         return;
       }
       if (armed) { arm(false); give(sku); }
@@ -363,12 +457,26 @@
   }
 
   /* ---- drawing the models that are in the package, each under its group ---- */
+  /* What an offer is called: the upgrade with its price, the others by his own names. */
+  function offerWords(line, kind, each) {
+    if (kind === 'upgrade') return 'Upgrade at $' + Number(line.upgradePrice != null ? line.upgradePrice : each).toLocaleString('en-US');
+    return E.TREATMENTS[kind] ? E.TREATMENTS[kind].label : kind;
+  }
+  /* The gift on a tile: every offer that model can take, fewest gift credits first, each saying what it uses; the
+     one that is on is marked. A trim kit that is free with its microwave just says so. */
+  function giftHtml(sku, line, part) {
+    if (/^Free with /.test(part.label || '')) return '<span class="pm-g"><span class="pill">' + esc(part.label) + '</span></span>';
+    const offers = [];
+    for (const o of optionsFor(sku).slice().sort((a, b) => a.gifts - b.gifts || b.save - a.save)) if (!offers.some((x) => x.kind === o.kind)) offers.push(o);
+    if (!offers.some((o) => o.kind === part.kind)) offers.push({ kind: part.kind, gifts: 1 });   // marked, and not an offer the list gives it
+    return '<span class="pm-g"><span class="pm-offers" role="group" aria-label="Gift on ' + esc(sku) + '">' + offers.map((o) => '<button type="button" class="pm-offer' + (o.kind === part.kind ? ' on' : '') + '" data-act="offer" data-kind="' + esc(o.kind) + '" aria-pressed="' + (o.kind === part.kind ? 'true' : 'false') + '">' +
+      '<span class="pm-ol">' + esc(offerWords(line, o.kind, part.each)) + '</span><span class="pm-oc">' + credits(o.gifts) + '</span></button>').join('') + '</span>' +
+      '<button type="button" class="pm-x" data-act="ungift" aria-label="Take the gift off ' + esc(sku) + '">\u00d7</button></span>';
+  }
   function tileHtml(it, line) {
     const gift = line ? line.parts.find((p) => p.kind !== 'regular') : null;
-    const withOther = gift && /^Free with /.test(gift.label || '');
-    return '<li class="pm-tile' + (line && line.canGift ? ' can' : '') + (gift ? ' gifted' : '') + '" data-sku="' + esc(it.sku) + '">' +
-      '<span class="pm-m mono">' + esc(it.sku) + '</span><span class="pm-d">' + esc(it.model.d || '') + '</span>' +
-      (gift ? '<span class="pm-g"><span class="pill">' + esc(gift.label) + '</span>' + (withOther ? '' : '<button type="button" class="pm-x" data-act="ungift" aria-label="Take the gift off ' + esc(it.sku) + '">\u00d7</button>') + '</span>' : '') +
+    return '<li class="pm-tile' + (line && line.canGift ? ' can' : '') + (gift ? ' gifted' : '') + '" data-sku="' + esc(it.sku) + '">' + picHtml(it.model) +
+      '<span class="pm-m mono">' + esc(it.sku) + '</span><span class="pm-d">' + esc(it.model.d || '') + '</span>' + (gift ? giftHtml(it.sku, line, gift) : '') +
       '<span class="pm-q"><button type="button" data-act="less" aria-label="One fewer ' + esc(it.sku) + '">\u2212</button><span class="pm-n" aria-label="Quantity">' + it.qty + '</span>' +
       '<button type="button" data-act="more" aria-label="One more ' + esc(it.sku) + '">+</button></span></li>';
   }
@@ -376,22 +484,46 @@
     drawQueued = false;
     const cards = $('pm-cards'), also = $('pm-also'), q = seen.q;
     if (!cards || !also || !q) return;
-    const active = document.activeElement, held = active && active.closest && active.closest('.pm-tile') ? { sku: active.closest('.pm-tile').dataset.sku, act: active.dataset ? active.dataset.act : '', card: active.closest('.pm-card') } : null;
+    const active = document.activeElement, held = active && active.closest && active.closest('.pm-tile') ? { sku: active.closest('.pm-tile').dataset.sku, act: active.dataset ? active.dataset.act : '' } : null;
     const lines = new Map(q.lines.map((l) => [l.sku, l])), by = { '': [] };
     for (const g of CARDS) by[g] = [];
     for (const it of seen.items) by[groupOf(it.model)].push(it);
     for (const card of cards.querySelectorAll('.pm-card')) card.querySelector('.pm-tiles').innerHTML = by[card.dataset.group].map((it) => tileHtml(it, lines.get(it.sku))).join('');
     also.querySelector('.pm-tiles').innerHTML = by[''].map((it) => tileHtml(it, lines.get(it.sku))).join('');
     also.hidden = by[''].length === 0;
+    const stop = $('pm-blocked'), was = stop ? stop.hidden : true;
+    if (stop) {
+      const b = q.blocked;
+      stop.hidden = !b;
+      if (b) {
+        const count = (n) => (n === 0 ? 'none' : String(n));
+        const why = [];
+        if (b.over) why.push(credits(b.used) + (b.used === 1 ? ' is' : ' are') + ' used and this package has earned ' + count(b.earned) + '.');
+        for (const sku of b.notListed) why.push(sku + ' cannot take the gift that is on it.');
+        stop.innerHTML = '<h2>Fix the gifts to see pricing</h2><p>' + why.map(esc).join(' ') + '</p>' +
+          '<p class="pm-placed">' + b.placed.map((g) => '<span><span class="mono">' + esc(g.sku) + '</span> ' + esc(E.TREATMENTS[g.kind] ? E.TREATMENTS[g.kind].label.toLowerCase() : g.kind) + ', ' + credits(g.gifts) + '</span>').join('') + '</p>' +
+          '<div class="row"><button type="button" id="pm-best" class="primary">Use the best gifts</button></div>';
+        if (was) stop.scrollIntoView({ block: 'nearest' });
+      } else stop.innerHTML = '';
+    }
     const button = $('pm-gift'), left = q.gifts ? q.gifts.unused : 0;
     if (button) {
       button.innerHTML = '<span>' + (armed ? 'Pick a model' : 'Gift') + '</span>' + (left > 0 ? '<span class="pm-left">' + left + '</span>' : '');
-      button.setAttribute('aria-label', 'Gift' + (left > 0 ? ', ' + left + ' not placed yet' : ''));
+      button.setAttribute('aria-label', 'Gift' + (left > 0 ? ', ' + credits(left) + ' left' : ''));
+    }
+    // "Gift credits earned", beside the button: how many this package has earned, and how many are left to place
+    const tally = $('pm-credits');
+    if (tally && q.gifts) {
+      const g = q.gifts, over = g.used > g.earned;
+      tally.className = 'pm-credits' + (over ? ' over' : '');
+      tally.innerHTML = '<strong>' + credits(g.earned) + ' earned</strong>' + (q.kitchens > 1 ? ' per kitchen' : '') + (g.earned || g.used ? ' \u00b7 ' + (over ? g.used + ' used' : g.unused + ' left') : '');
     }
     if (armed) arm(true);
     if (held) {
       const again = [...document.querySelectorAll('.pm-tile')].find((x) => x.dataset.sku === held.sku);
-      const to = again ? again.querySelector('button[data-act="' + (held.act === 'ungift' ? 'more' : held.act) + '"]') : (held.card ? held.card.querySelector('input') : null);
+      // the same button on the same model, if the model is still there. When - took the last one out, the cursor goes
+      // nowhere: putting it in the search opened the search (Andrew 12/31, 12:09 PM: "a bit annoying").
+      const to = again ? again.querySelector('button[data-act="' + (held.act === 'ungift' ? 'more' : held.act) + '"]') : null;
       if (to) to.focus({ preventScroll: true });
     }
   }

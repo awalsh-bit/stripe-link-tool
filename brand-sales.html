@@ -368,8 +368,13 @@
           if (!$("fromDate").value) $("fromDate").value = body.defaultFrom || "";
           if (!$("toDate").value) $("toDate").value = body.defaultTo || "";
           $("deptFilter").innerHTML = '<option value="">All departments</option>' + (body.departments || []).map((d) => `<option>${esc(d)}</option>`).join("");
-          $("brandFilter").innerHTML = '<option value="">All brands</option>' + (body.brands || []).map((b) => `<option>${esc(b)}</option>`).join("");
-          $("supplierFilter").innerHTML = '<option value="">All suppliers</option>' + (body.suppliers || []).map((b) => `<option>${esc(b)}</option>`).join("");
+          // The two boxes are NetSuite's lists (Andrew 12/31: "change the brand and supplier drop downs to pull from
+          // Netsuite lists"). A brand that has been sold and is not on NetSuite's list, and a supplier NetSuite's items
+          // do not name, come after them under a heading of their own, so the report can still be filtered by them.
+          const names = (list) => (list || []).map((b) => `<option>${esc(b)}</option>`).join("");
+          const box = (all, main, other) => `<option value="">${all}</option>` + names(main) + ((other || []).length ? ((main || []).length ? `<optgroup label="Not in NetSuite">${names(other)}</optgroup>` : names(other)) : "");
+          $("brandFilter").innerHTML = box("All brands", body.brands, body.brandsOther);
+          $("supplierFilter").innerHTML = box("All suppliers", body.suppliers, body.suppliersOther);
           const fed = body.feed?.pulled_at ? ` · feed last pulled ${String(body.feed.pulled_at).replace("T", " ").slice(0, 16)}` : "";
           $("coverageLine").textContent = body.coverage?.from
             ? `Delivered units on file: ${body.coverage.from} → ${body.coverage.to}${body.coverage.startFrom ? `; written from ${body.coverage.startFrom}` : ""} (ePASS finished-orders feed, hourly${fed}). Run the pull with -FinishedSince to backfill earlier history.`

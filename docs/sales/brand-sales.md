@@ -1,6 +1,26 @@
-# Brand Sales: vendor names, brand naming, replaced models
+# Brand Sales: the filter lists, vendor names, brand naming, replaced models
 
-Notes on three things the Brand Sales report (`brand-sales.html`, `/api/brand-sales*`) does that are not obvious from the screen.
+Notes on four things the Brand Sales report (`brand-sales.html`, `/api/brand-sales*`) does that are not obvious from the screen.
+
+## The Brand and Supplier boxes are NetSuite's lists (12/31)
+
+Andrew, 12/31/2026, 1:26 PM, with a picture of the filters: "can you change the brand and supplier drop downs to pull from Netsuite lists?"
+
+Until then both boxes were built from what had been sold: every name the ePASS brand codes resolve to, and the supplier each of those is grouped under. Now:
+
+- **Brand** is NetSuite's Brand list (the list behind an item's Brand), in NetSuite's spelling, A to Z. It is the copy Agility already keeps for the service form (`lib/service-brands.js`), read again at most every half hour. A brand made inactive in NetSuite comes off.
+- **Supplier** is every supplier NetSuite's items name as their primary supplier, written as NetSuite writes it ("0024 GE Appliances"). These are the same two tables the report already takes a brand's supplier from, so every supplier NetSuite gives a brand is in the box.
+- **Not in NetSuite.** A brand that has been sold and is not on NetSuite's list, and a supplier a brand is grouped under that NetSuite's items do not name (Agility's own default table, or "Other / not mapped"), come after NetSuite's under that heading, so nothing that has been sold drops out of reach. The fix for anything under that heading is in NetSuite: add the brand to the Brand list, or give the brand's items a primary supplier.
+
+What did not change: the report's rows, their names and the supplier each brand is grouped under. A brand still takes the primary supplier most of its NetSuite items carry, then Agility's default table.
+
+Choosing a brand now finds the rows of that brand however the row spells it (`sameBrand`: case, accents, spaces and punctuation are ignored), so NetSuite's "JennAir" finds a row named "Jenn-Air". The detail CSV filters the same way.
+
+Choices made here: a NetSuite brand that has never been sold is in the box (it is NetSuite's list) and gives an empty report; so does a supplier that is not the main supplier of any brand.
+
+Checked 12/31, local, made-up brands and suppliers: 20 checks on the lists (NetSuite's list first; each name once; sold and not in NetSuite kept; NetSuite not connected, refusing, and connected; a new database) and 17 in a browser (the two boxes, the heading, Run asking for NetSuite's name, the changed page on a server not yet changed, the old page on the changed server, desktop and phone in the four schemes). Not tested: the real server and the real lists, which are only in the live database.
+
+Code: `lib/brand-sales-lists.js`; the options route and the two brand filters in `server.js`; the two boxes in `brand-sales.html`.
 
 ## Equivalent / vendor name beside the model (12/1)
 

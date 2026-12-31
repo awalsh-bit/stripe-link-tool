@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en" data-assets="thermador-quote-assets/">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thermador builder quote</title>
+<style>
+/* Layout idea: a two-column workbench. Narrow input rail on the left, priced results on the right; one column on a phone. */
+:root {
+  --paper: #f2f4f5;
+  --panel: #ffffff;
+  --ink: #17212b;
+  --ink-soft: #55626f;
+  --line: #d3dae0;
+  --accent: #1d4f91;
+  --accent-ink: #ffffff;
+  --gift: #8a5a00;
+  --gift-wash: #fbf1dc;
+  --good: #1c7450;
+  --good-wash: #e3f3ea;
+  --warn: #9a5a00;
+  --warn-wash: #fdf0d8;
+  --bad: #a8271f;
+  --accent-wash: #e6eef8;
+  --font-display: "Archivo", "Arial Narrow", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #10161c; --panel: #18212a; --ink: #e8edf1; --ink-soft: #9aa7b3; --line: #2c3945;
+    --accent: #7fb0f0; --accent-ink: #0c1620; --gift: #e9b860; --gift-wash: #33290f;
+    --good: #6fcf9f; --good-wash: #13301f; --warn: #f0b860; --warn-wash: #33260c; --bad: #ff8a80; --accent-wash: #16283d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #10161c; --panel: #18212a; --ink: #e8edf1; --ink-soft: #9aa7b3; --line: #2c3945;
+  --accent: #7fb0f0; --accent-ink: #0c1620; --gift: #e9b860; --gift-wash: #33290f;
+  --good: #6fcf9f; --good-wash: #13301f; --warn: #f0b860; --warn-wash: #33260c; --bad: #ff8a80; --accent-wash: #16283d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45; }
+h1, h2 { font-family: var(--font-display); font-stretch: 87.5%; text-wrap: balance; margin: 0; }
+h1 { font-size: 26px; font-weight: 700; letter-spacing: 0.01em; }
+h2 { font-size: 15px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); }
+p { margin: 0; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 16px; }
+header.top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; border-bottom: 2px solid var(--ink); padding-bottom: 10px; }
+header.top .source { color: var(--ink-soft); font-size: 13px; }
+.bench { display: grid; grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.rail, .results { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+label { font-weight: 500; font-size: 13px; }
+textarea, input[type="number"], input[type="password"], select {
+  font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 8px;
+}
+textarea { font-family: var(--font-mono); font-size: 13.5px; width: 100%; min-height: 250px; resize: vertical; }
+input[type="number"] { width: 72px; }
+select { padding: 4px 6px; font-size: 13px; max-width: 100%; }
+button { font: inherit; font-weight: 500; border-radius: 4px; border: 1px solid var(--ink); background: var(--panel); color: var(--ink); padding: 7px 12px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+button:hover { filter: brightness(0.96); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hint { color: var(--ink-soft); font-size: 12.5px; }
+.tag { display: inline-block; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; border-radius: 3px; padding: 1px 6px; background: var(--gift-wash); color: var(--gift); }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); overflow: hidden; }
+.figure { padding: 12px 14px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.figure:last-child { border-right: 0; }
+.figure .k { font-size: 12px; color: var(--ink-soft); }
+.figure .v { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 19px; font-weight: 500; overflow-wrap: anywhere; }
+.figure.main .v { font-size: 24px; color: var(--accent); }
+.figure.gift .v { color: var(--gift); }
+.gifts { border-left: 4px solid var(--gift); }
+.gifts ul, .check ul, .notes ul, .checkpanel ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pick { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.pick .amount { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 500; }
+.pick.chosen .amount { color: var(--gift); }
+.pick.other { color: var(--ink-soft); }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.pill { display: inline-block; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; background: var(--gift-wash); color: var(--gift); white-space: nowrap; }
+.tablebox { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+td.num, th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.model { font-family: var(--font-mono); font-weight: 500; white-space: nowrap; }
+td .cat { display: block; color: var(--ink-soft); font-size: 12px; }
+tr.gifted td { background: var(--gift-wash); }
+tr.total td { font-weight: 600; border-top: 2px solid var(--ink); border-bottom: 0; }
+.strike { text-decoration: line-through; color: var(--ink-soft); }
+.state { display: flex; gap: 8px; align-items: baseline; }
+.state .mark { font-weight: 700; width: 1.1em; flex: none; }
+.state.ok .mark { color: var(--good); }
+.state.no .mark { color: var(--warn); }
+.state.note .mark { color: var(--ink-soft); }
+.drop { position: relative; display: flex; flex-direction: column; gap: 4px; border: 1.5px dashed var(--ink-soft); border-radius: 6px; padding: 11px 12px; background: var(--paper); cursor: pointer; font-weight: 400; font-size: 13.5px; }
+.drop strong { font-weight: 600; }
+.drop .link { color: var(--accent); text-decoration: underline; }
+.drop:hover, .drop:focus-within, body.dragging .drop { border-color: var(--accent); background: var(--accent-wash); }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.veil { position: fixed; inset: 10px; z-index: 10; display: none; align-items: center; justify-content: center; border: 3px dashed var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent-wash) 88%, transparent); pointer-events: none; font-family: var(--font-display); font-stretch: 87.5%; font-size: 24px; font-weight: 700; color: var(--accent); text-align: center; padding: 20px; }
+body.dragging .veil { display: flex; }
+.checkpanel { border-left: 4px solid var(--accent); }
+.checkpanel .file { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
+td.off { color: var(--bad); font-weight: 500; }
+td .sub { display: block; color: var(--ink-soft); font-size: 12px; font-family: var(--font-body); }
+.soft { color: var(--ink-soft); }
+.banner { border-radius: 6px; padding: 10px 14px; background: var(--warn-wash); color: var(--ink); border: 1px solid var(--warn); }
+.banner.ok { background: var(--good-wash); border-color: var(--good); }
+.error { color: var(--bad); font-weight: 500; }
+footer { color: var(--ink-soft); font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
+footer a { color: var(--accent); }
+[hidden] { display: none !important; }
+@media (max-width: 760px) {
+  .bench { grid-template-columns: minmax(0, 1fr); }
+  textarea { min-height: 170px; }
+  .figure { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Thermador builder quote</h1>
+    <p class="source" id="source">Preferred Builder prices from BSH quote form V826, Q4 2026.</p>
+  </header>
+
+  <div id="promo-banner" class="banner" hidden></div>
+
+  <div class="bench">
+    <section class="rail" aria-label="Models to price">
+      <div class="panel">
+        <label class="drop" id="drop" for="quote-file">
+          <input type="file" id="quote-file" accept="application/pdf,.pdf" multiple aria-describedby="drop-hint">
+          <span><strong>Check a quote that is already built.</strong> Drop the quote PDF here, or <span class="link">choose a file</span>.</span>
+          <span class="hint" id="drop-hint">The models are read off the quote, and its prices and gifts are checked against the form. The file stays on this computer.</span>
+        </label>
+        <p class="hint" id="drop-status" role="status" hidden></p>
+        <div class="row" style="justify-content: space-between;">
+          <label for="models">Models, one per line</label>
+          <span class="tag" id="example-tag" hidden>Example package</span>
+        </div>
+        <textarea id="models" spellcheck="false" autocapitalize="characters" aria-describedby="models-hint"></textarea>
+        <p class="hint" id="models-hint">Paste straight from a spec or an email. A quantity can go before or after the model: <span class="mono">2 DWHD640EFM</span> or <span class="mono">DWHD640EFM x2</span>.</p>
+        <div class="row">
+          <label for="kitchens">Identical kitchens</label>
+          <input type="number" id="kitchens" min="1" max="99" step="1" value="1">
+        </div>
+        <p class="hint">Enter one kitchen's models. Gifts are worked out per kitchen and the totals are multiplied.</p>
+        <div class="row">
+          <button type="button" id="clear">Clear</button>
+          <button type="button" id="example">Load example</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Cost and margin</h2>
+        <div id="cost-locked">
+          <p class="hint">Dealer cost is locked. It opens with the same password as the BSH quote form.</p>
+          <form id="cost-form" class="row" style="margin-top: 8px;" autocomplete="off">
+            <label for="cost-password" class="hint">Password</label>
+            <input type="password" id="cost-password" autocomplete="off" style="flex: 1; min-width: 120px;">
+            <button type="submit">Show cost</button>
+          </form>
+          <p class="error" id="cost-error" hidden></p>
+        </div>
+        <div id="cost-open" hidden>
+          <p class="hint">Cost and margin are showing. They hide again when the page is reloaded.</p>
+          <button type="button" id="cost-hide" style="margin-top: 8px;">Hide cost</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="results" aria-live="polite">
+      <div class="panel checkpanel" id="check" hidden></div>
+      <div class="figures" id="figures"></div>
+      <div class="panel gifts" id="gifts"></div>
+      <div class="panel">
+        <div class="row" style="justify-content: space-between;">
+          <h2>Quote lines</h2>
+          <div class="row">
+            <button type="button" id="copy-lines">Copy lines</button>
+            <span class="hint" id="copy-status" role="status"></span>
+          </div>
+        </div>
+        <div class="tablebox" id="lines"></div>
+      </div>
+      <div class="panel check" id="program"></div>
+      <div class="panel notes" id="notes" hidden></div>
+    </section>
+  </div>
+
+  <footer>
+    <p>Prices: BSH Preferred Builder quote form V826 (Q4 2026). Prices carry cents so they match ePASS price level L2. Regular, free, half off and upgrade follow the form's own math.</p>
+    <p>Gifts: Thermador 2026 Gift with Purchase tearpad, <a href="https://media3.bsh-group.com/Documents/28116738_2026_Gift_with_Purchase-Tearpad.pdf">document 28116738</a>. Blowers are sold separately from a free hood. Gifts and the package check cover Thermador models only.</p>
+    <p>Package check: the rep's Preferred Builder program sheet. The builder also needs 25 serialized pieces a year across BSH brands.</p>
+    <p>Quote check: reads the quote PDF that ePASS prints, in this browser. The file is not uploaded or kept, and nothing above the line table (customer, address, phone) is read.</p>
+    <p>Tool version 1.1, 30 Dec 2026.</p>
+  </footer>
+</div>
+<div class="veil" aria-hidden="true">Drop the quote PDF to check it</div>
+
+<script src="thermador-quote-assets/engine.js"></script>
+<script src="thermador-quote-assets/quote-reader.js"></script>
+<script>
+(function () {
+  'use strict';
+  const E = window.QuoteEngine;
+  const R = window.QuoteReader;
+  const $ = (id) => document.getElementById(id);
+  // Where the data and the PDF reader live. A host that keeps them in a folder sets data-assets on <html>.
+  const BASE = document.documentElement.dataset.assets || '';
+  const PDF_LIB = BASE + 'vendor/pdf.min.js';
+  const PDF_WORKER = BASE + 'vendor/pdf.worker.min.js';
+  const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const EXAMPLE = ['T30IR100SP', 'T18IF100SP', 'COMBIKIT10', 'PCG486WD', 'POD302W', 'MC30WP', 'DWHD660EPR', 'VCIN48GWS', 'VTN2FZ'].join('\n');
+
+  let models = [], promo = null, index = null, costs = null;
+  let state = { text: EXAMPLE, kitchens: 1, manual: null, example: true };
+  let last = null;
+  let quote = null; // the quote file being checked: {read, names}. Never saved.
+
+  /* A data file: built into the page when it is a single file, fetched otherwise. */
+  function loadJson(name) {
+    const built = document.querySelector('script[type="application/json"][data-file="' + name + '"]');
+    if (built) return Promise.resolve(JSON.parse(built.textContent));
+    return fetch(BASE + name).then((r) => { if (!r.ok) throw new Error(name); return r.json(); });
+  }
+
+  function snapshot() { return { text: state.text, kitchens: state.kitchens, manual: state.manual, example: state.example }; }
+
+  /* ---------- rendering ---------- */
+
+  function renderPromoBanner() {
+    const now = new Date();
+    const today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    const end = new Date(promo.end + 'T12:00:00');
+    const endText = end.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    const el = $('promo-banner');
+    el.hidden = false;
+    if (today > promo.end) {
+      el.className = 'banner';
+      el.textContent = 'The ' + promo.name + ' terms ended ' + endText + '. Gift suggestions below still use those rules. Confirm the current program with your rep before quoting a gift.';
+    } else {
+      el.className = 'banner ok';
+      el.textContent = 'Gift rules: ' + promo.name + ', for orders placed with Thermador through ' + endText + '.';
+    }
+  }
+
+  function figure(cls, k, v) { return '<div class="figure ' + cls + '"><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '</span></div>'; }
+
+  function renderFigures(q) {
+    const t = q.totals;
+    let html = figure('main', 'Package at builder price', money.format(t.package));
+    html += figure('gift', 'Gifts take off', t.giftSaving ? '-' + money.format(t.giftSaving) : money.format(0));
+    html += figure('', 'Before gifts', money.format(t.beforeGifts));
+    html += figure('', 'At UMRP', money.format(t.retail));
+    if (costs) {
+      html += figure('', 'Dealer cost', t.cost == null ? 'n/a' : money.format(t.cost));
+      html += figure('', 'Margin', t.margin == null ? 'n/a' : money.format(t.margin) + (t.package ? ' (' + (100 * t.margin / t.package).toFixed(1) + '%)' : ''));
+    }
+    $('figures').innerHTML = html;
+  }
+
+  function optionKey(o) { return o.sku + '|' + o.kind + '|' + o.gifts; }
+
+  function renderGifts(q) {
+    const g = q.gifts;
+    const manual = !!state.manual;
+    let html = '<div class="row" style="justify-content: space-between;"><h2>Gifts</h2><div class="row">';
+    html += manual
+      ? '<span class="hint">You are choosing the gifts.</span><button type="button" id="mode-auto">Use the best gifts</button>'
+      : '<span class="hint">Chosen for the largest total saving.</span><button type="button" id="mode-manual">Choose myself</button>';
+    html += '</div></div>';
+
+    if (!g.earned) {
+      html += '<p>This list earns no gift yet.</p>';
+    } else {
+      html += '<p><strong>' + g.earned + (g.earned === 1 ? ' gift' : ' gifts') + ' earned</strong> per kitchen: ' +
+        g.reasons.map((r) => esc(r.gift.toLowerCase()) + ' (' + esc(r.because) + ')').join('; ') + '.</p>';
+    }
+    if (g.missing.length) html += '<p class="hint">To earn ' + (g.earned ? 'another' : 'one') + ': add ' + g.missing.map(esc).join('; or ') + '.</p>';
+
+    if (g.earned) {
+      const chosen = new Set();
+      const seen = new Set();
+      html += '<ul>';
+      if (!manual) {
+        for (const o of g.picks) {
+          chosen.add(optionKey(o));
+          html += '<li class="pick chosen"><span class="pill">' + esc(o.label) + '</span><span class="mono">' + esc(o.sku) + '</span>' +
+            (o.also ? '<span class="hint">with ' + esc(o.also.join(', ')) + '</span>' : '') +
+            '<span class="amount">saves ' + money.format(o.save) + '</span></li>';
+        }
+      }
+      const others = g.choices.filter((o) => o.units[0].endsWith('#0') && !chosen.has(optionKey(o)) && !seen.has(optionKey(o)) && seen.add(optionKey(o)));
+      for (const o of others.slice(0, 6)) {
+        html += '<li class="pick other"><span>' + esc(o.label) + '</span><span class="mono">' + esc(o.sku) + '</span><span class="amount">would save ' + money.format(o.save) + '</span></li>';
+      }
+      html += '</ul>';
+      if (!manual && !g.picks.length) html += '<p>Nothing on this list can take a gift.</p>';
+      if (g.unused > 0 && g.ideas.length) {
+        html += '<p><strong>' + g.unused + (g.unused === 1 ? ' gift is' : ' gifts are') + ' unused.</strong> Items that could be added:</p><ul>';
+        for (const i of g.ideas) {
+          const how = i.kind === 'free' ? 'free' : i.kind === 'half' ? 'half off at ' + money.format(i.price) : 'for ' + money.format(i.price);
+          html += '<li class="pick other"><span class="mono">' + esc(i.sku) + '</span><span>' + esc(E.CATEGORY_NAME[i.cat] || '') + ', ' + esc(how) + '</span><span class="amount">worth ' + money.format(i.save) + '</span></li>';
+        }
+        html += '</ul>';
+      }
+    }
+    for (const w of q.warnings) html += '<p class="error">' + esc(w) + '</p>';
+    $('gifts').innerHTML = html;
+    const auto = $('mode-auto'), man = $('mode-manual');
+    if (auto) auto.addEventListener('click', () => { state.manual = null; update(); });
+    if (man) man.addEventListener('click', () => {
+      // Start manual mode from the automatic picks so nothing changes until the person changes it.
+      const start = {};
+      for (const o of g.picks) start[o.sku] = o.kind;
+      state.manual = start; update();
+    });
+  }
+
+  function treatmentSelect(line, q) {
+    const kinds = ['regular'];
+    for (const o of q.gifts.choices) if (o.sku === line.sku && !kinds.includes(o.kind)) kinds.push(o.kind);
+    const current = (state.manual && state.manual[line.sku]) || 'regular';
+    const name = (k) => k === 'upgrade' && line.upgradePrice != null ? 'Upgrade at ' + money.format(line.upgradePrice) : E.TREATMENTS[k].label;
+    return '<select data-sku="' + esc(line.sku) + '" id="gift-' + esc(line.sku) + '" aria-label="Gift for ' + esc(line.sku) + '">' +
+      kinds.map((k) => '<option value="' + k + '"' + (k === current ? ' selected' : '') + '>' + esc(name(k)) + '</option>').join('') + '</select>';
+  }
+
+  function renderLines(q, parsed) {
+    const showCost = !!costs;
+    let html = '<table><thead><tr><th>Model</th><th>Description</th><th class="num">Qty</th><th class="num">UMRP</th><th class="num">Builder</th><th>Gift</th><th class="num">Price each</th><th class="num">Extended</th>' +
+      (showCost ? '<th class="num">Cost each</th><th class="num">Margin</th>' : '') + '</tr></thead><tbody>';
+    for (const line of q.lines) {
+      line.parts.forEach((part, n) => {
+        const gifted = part.kind !== 'regular';
+        const ext = E.round2(part.qty * part.each * q.kitchens);
+        html += '<tr' + (gifted ? ' class="gifted"' : '') + '>';
+        html += '<td class="model">' + (n === 0 ? esc(line.sku) : '') + '</td>';
+        html += '<td>' + (n === 0 ? esc(line.desc) + '<span class="cat">' + esc(line.brand === 'T' ? line.catName : line.brand === 'G' ? 'Gaggenau' : 'Bosch') + '</span>' : '') + '</td>';
+        html += '<td class="num">' + part.qty * q.kitchens + '</td>';
+        html += '<td class="num">' + money.format(line.umrp) + '</td>';
+        html += '<td class="num">' + (line.builder == null ? 'none' : (gifted ? '<span class="strike">' + money.format(line.builder) + '</span>' : money.format(line.builder))) + '</td>';
+        html += '<td>' + (state.manual && line.canGift && (gifted || n === line.parts.length - 1) && (gifted || line.parts.every((p) => p.kind === 'regular'))
+          ? treatmentSelect(line, q) : (gifted ? '<span class="pill">' + esc(part.label) + '</span>' : '')) + '</td>';
+        html += '<td class="num">' + money.format(part.each) + '</td>';
+        html += '<td class="num">' + money.format(ext) + '</td>';
+        if (showCost) {
+          html += '<td class="num">' + (part.cost == null ? 'n/a' : money.format(part.cost)) + '</td>';
+          html += '<td class="num">' + (part.cost == null ? 'n/a' : money.format(E.round2((part.each - part.cost) * part.qty * q.kitchens))) + '</td>';
+        }
+        html += '</tr>';
+      });
+    }
+    for (const u of parsed.unknown) {
+      html += '<tr><td class="model">' + esc(u.token) + '</td><td colspan="' + (showCost ? 9 : 7) + '"><span class="error">Not in the Q4 2026 form, so not priced.</span>' +
+        (u.suggestions.length ? ' Closest: <span class="mono">' + u.suggestions.map(esc).join(', ') + '</span>' : '') + '</td></tr>';
+    }
+    if (!q.lines.length && !parsed.unknown.length) html += '<tr><td colspan="' + (showCost ? 10 : 8) + '" class="hint">Paste models on the left to price a package.</td></tr>';
+    html += '<tr class="total"><td colspan="7">Package at builder price' + (q.kitchens > 1 ? ', ' + q.kitchens + ' kitchens' : '') + '</td><td class="num">' + money.format(q.totals.package) + '</td>' +
+      (showCost ? '<td></td><td class="num">' + (q.totals.margin == null ? 'n/a' : money.format(q.totals.margin)) + '</td>' : '') + '</tr>';
+    html += '</tbody></table>';
+    $('lines').innerHTML = html;
+    $('lines').querySelectorAll('select[data-sku]').forEach((sel) => sel.addEventListener('change', () => {
+      state.manual = Object.assign({}, state.manual, { [sel.dataset.sku]: sel.value });
+      update();
+    }));
+  }
+
+  /* ---------- the quote file check ---------- */
+
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const signed = (x) => (x < 0 ? '-' : '+') + money.format(Math.abs(x));
+  const brandName = (b) => String(b || 'No brand').split(' ').map((w) => w.length <= 3 ? w : w[0] + w.slice(1).toLowerCase()).join(' ');
+  function stateItem(kind, html) {
+    const mark = kind === 'ok' ? '&#10003;' : kind === 'no' ? '!' : '&middot;';
+    return '<li class="state ' + kind + '"><span class="mark" aria-hidden="true">' + mark + '</span><span>' + html + '</span></li>';
+  }
+  const giftWords = (kind) => kind === 'free' ? 'free' : kind === 'half' ? 'half off' : 'at the upgrade price';
+
+  function renderCheck() {
+    const el = $('check');
+    if (!quote) { el.hidden = true; el.innerHTML = ''; return; }
+    const c = R.checkQuote(quote.read, index, promo, models, E, costs);
+    quote.check = c;
+    const differs = c.rows.some((r) => r.bestDiffers);
+    const showingQuoteGifts = state.manual && JSON.stringify(state.manual) === JSON.stringify(c.manual);
+
+    let html = '<div class="row" style="justify-content: space-between;"><h2>Quote check</h2><div class="row">';
+    if (differs && !showingQuoteGifts) html += '<button type="button" id="check-as-written">Show the quote\'s gifts below</button>';
+    html += '<button type="button" id="check-remove">Remove</button></div></div>';
+    html += '<p><strong class="mono">' + esc(c.number || 'Quote') + '</strong>' + (c.date ? ' dated ' + esc(c.date) : '') +
+      ' <span class="file soft">' + esc(quote.names.join(', ')) + '</span></p>';
+
+    const items = [];
+    const read = 'Read ' + plural(c.modelLines, 'model line', 'model lines') + ' and ' + plural(c.service + c.looseCredits + c.returns + c.rows.reduce((n, r) => n + (r.credit < 0 ? 1 : 0), 0), 'other line', 'other lines') + ' on ' + plural(c.pages, 'page', 'pages') + '.';
+    if (c.adds === true) items.push(stateItem('ok', read + ' They add up to the quote\'s subtotal, ' + money.format(c.subtotal) + ', so nothing was missed.'));
+    else if (c.adds === false) items.push(stateItem('no', read + ' They add up to ' + money.format(c.linesTotal) + ' but the quote\'s subtotal is ' + money.format(c.subtotal) + '. <strong>Something was not read.</strong> Check the list against the quote.'));
+    else items.push(stateItem('note', read + ' No subtotal was found on the file to check them against.'));
+    if (c.split && quote.names.length === 1) items.push(stateItem('note', 'This quote was split in ePASS. Drop both halves together to check the whole package.'));
+
+    if (!c.rows.length) {
+      items.push(stateItem('note', 'No model on this quote is in the BSH form, so there is nothing to price.'));
+    } else {
+      if (!c.priceOffLines) items.push(stateItem('ok', (c.rows.length === 1 ? 'The BSH line is' : 'All ' + c.rows.length + ' BSH lines are') + ' at a price from the form, within $1 a unit. The form carries cents.'));
+      else items.push(stateItem('no', c.priceOffLines + ' of ' + plural(c.rows.length, 'BSH line', 'BSH lines') + (c.priceOffLines === 1 ? ' is' : ' are') + ' not at a price from the form: <strong>' + money.format(Math.abs(c.priceOff)) + (c.priceOff < 0 ? ' under' : ' over') + ' it</strong> in total.'));
+
+      for (const w of c.giftWarnings) items.push(stateItem('no', esc(w)));
+      const onQuote = c.rows.filter((r) => r.kind !== 'regular').map((r) => '<span class="mono">' + esc(r.sku) + '</span> ' + giftWords(r.kind));
+      const bestList = c.bestPicks.map((o) => '<span class="mono">' + esc(o.sku) + '</span> ' + giftWords(o.kind));
+      if (c.giftGap > 0.99) {
+        items.push(stateItem('no', 'Gifts: the quote ' + (onQuote.length ? 'has ' + onQuote.join(', ') + ', which takes ' + money.format(c.giftSaving) + ' off' : 'uses no gift') + '. The best use of the ' + plural(c.giftsEarned, 'gift', 'gifts') + ' earned is ' + bestList.join(', ') + ', which takes ' + money.format(c.bestSaving) + ' off: <strong>' + money.format(c.giftGap) + ' more</strong>.'));
+      } else if (!c.giftWarnings.length) {
+        if (onQuote.length) items.push(stateItem('ok', 'Gifts: ' + onQuote.join(', ') + '. That is the best use of the ' + plural(c.giftsEarned, 'gift', 'gifts') + ' earned; it takes ' + money.format(c.giftSaving) + ' off.'));
+        else if (c.giftsEarned) items.push(stateItem('note', 'Gifts: ' + plural(c.giftsEarned, 'gift is', 'gifts are') + ' earned but nothing on the quote can take one. The Gifts panel below lists what could be added.'));
+        else if (c.rows.some((r) => index.get(r.sku).b === 'T')) items.push(stateItem('note', 'Gifts: these models earn no gift, and none is on the quote.'));
+      }
+    }
+    for (const m of c.missing) items.push(stateItem('no', '<span class="mono">' + esc(m.model) + '</span> is on the quote as ' + esc(brandName(m.brand)) + ' but is not in the Q4 2026 form. Check the model number; it is listed below with the closest matches.'));
+    if (c.others.length) {
+      const byBrand = new Map();
+      for (const o of c.others) byBrand.set(o.brand, (byBrand.get(o.brand) || []).concat(o.model));
+      items.push(stateItem('note', 'Left out, not BSH: ' + [...byBrand].map(([b, list]) => esc(brandName(b)) + ' <span class="mono">' + list.map(esc).join(', ') + '</span>').join('; ') + '.'));
+    }
+    if (c.looseCredits + c.returns) items.push(stateItem('note', plural(c.looseCredits + c.returns, 'credit or return line is', 'credit or return lines are') + ' not tied to a model above and ' + (c.looseCredits + c.returns === 1 ? 'was' : 'were') + ' left out of the check.'));
+    if (costs && c.rows.length && c.cost != null) items.push(stateItem('note', 'At the quoted prices the BSH lines carry ' + money.format(c.margin) + ' margin' + (c.quoted ? ' (' + (100 * c.margin / c.quoted).toFixed(1) + '%)' : '') + ' over ' + money.format(c.cost) + ' dealer cost.'));
+    html += '<ul>' + items.join('') + '</ul>';
+
+    if (c.rows.length) {
+      html += '<div class="tablebox"><table><thead><tr><th>Model</th><th class="num">Qty</th><th class="num">On the quote</th><th>Reads as</th><th class="num">Form price</th><th class="num">Difference</th>' +
+        (differs ? '<th class="num">Best gifts</th>' : '') + '</tr></thead><tbody>';
+      for (const r of c.rows) {
+        html += '<tr' + (r.gifted ? ' class="gifted"' : '') + '><td class="model">' + esc(r.sku) + '</td><td class="num">' + r.qty + '</td>';
+        html += '<td class="num">' + money.format(r.net) + (r.credit < 0 ? '<span class="sub">' + money.format(r.gross) + ' less ' + money.format(-r.credit) + ' gift line</span>' : '') + '</td>';
+        html += '<td>' + (r.gifted ? '<span class="pill">' + esc(r.reads) + '</span>' : esc(r.reads)) + (r.note ? '<span class="sub">' + esc(r.note) + '</span>' : '') + '</td>';
+        html += '<td class="num">' + money.format(r.expected) + '</td>';
+        html += r.ok ? '<td class="num soft">' + (Math.abs(r.diff) < 0.005 ? 'none' : signed(r.diff)) + '</td>' : '<td class="num off">' + signed(r.diff) + '</td>';
+        if (differs) html += '<td class="num">' + (r.bestDiffers ? money.format(r.bestExt) + '<span class="sub">' + esc(r.bestLabel || 'Regular price') + '</span>' : '<span class="soft">same</span>') + '</td>';
+        html += '</tr>';
+      }
+      const totalDiff = E.round2(c.quoted - c.expected);
+      html += '<tr class="total"><td colspan="2">BSH lines</td><td class="num">' + money.format(c.quoted) + '</td><td></td><td class="num">' + money.format(c.expected) + '</td><td class="num">' + (Math.abs(totalDiff) < 0.005 ? 'none' : signed(totalDiff)) + '</td>' +
+        (differs ? '<td class="num">' + money.format(c.best) + '</td>' : '') + '</tr></tbody></table></div>';
+      html += '<p class="hint">Form price is the form\'s price for the line as the quote treats it (regular, free, upgrade or half off). Service, parts and delivery lines are not checked.</p>';
+    }
+    el.innerHTML = html;
+    el.hidden = false;
+    $('check-remove').addEventListener('click', () => { quote = null; dropStatus(''); renderCheck(); });
+    const asWritten = $('check-as-written');
+    if (asWritten) asWritten.addEventListener('click', () => { state.manual = Object.assign({}, c.manual); update(); });
+  }
+
+  function renderProgram(q) {
+    const hasThermador = q.lines.some((l) => l.brand === 'T');
+    let html = '<h2>Preferred Builder package check</h2>';
+    if (!hasThermador) { $('program').innerHTML = html + '<p class="hint">No Thermador models on the list.</p>'; return; }
+    html += '<ul>' + q.program.checks.map((c) => '<li class="state ' + (c.ok ? 'ok' : 'no') + '"><span class="mark" aria-hidden="true">' + (c.ok ? '&#10003;' : '!') + '</span><span>' + esc(c.text) + (c.ok ? '' : ' <strong>Not met.</strong>') + '</span></li>').join('') + '</ul>';
+    html += '<p class="hint">' + (q.program.ok ? 'This package meets the per-order rules.' : 'As listed, this package does not meet the per-order rules for Preferred Builder pricing.') + '</p>';
+    $('program').innerHTML = html;
+  }
+
+  function renderNotes(q) {
+    const notes = [];
+    const none = q.lines.filter((l) => l.noBuilderPrice && !l.formFlag).map((l) => l.sku);
+    const flagged = q.lines.filter((l) => l.formFlag).map((l) => l.sku);
+    const gaggenau = q.lines.filter((l) => l.brand === 'G').map((l) => l.sku);
+    if (none.length) notes.push('No Preferred Builder price in the form for ' + none.join(', ') + ' (Bosch). Shown at UMRP.');
+    if (flagged.length) notes.push('The form\'s builder price for ' + flagged.join(', ') + ' is not usable (zero or above UMRP). Shown at UMRP.');
+    if (gaggenau.length) notes.push('Gaggenau lines are priced at the form\'s builder price. Gifts and the package check do not cover them.');
+    if (q.gifts.unlisted.length) notes.push(q.gifts.unlisted.join(', ') + (q.gifts.unlisted.length === 1 ? ' is' : ' are') + ' not on the printed 2026 gift list this page was built from. Counted under the "any" wording of the offer; confirm with your rep.');
+    if (q.lines.some((l) => l.parts.some((p) => p.kind === 'free' && l.cat === 'hood'))) notes.push('A free hood does not include its blower unless the hood has one built in.');
+    const el = $('notes');
+    el.hidden = !notes.length;
+    el.innerHTML = '<h2>Check before sending</h2><ul>' + notes.map((n) => '<li>' + esc(n) + '</li>').join('') + '</ul>';
+  }
+
+  function update() {
+    const parsed = E.parse(state.text, index);
+    const kitchens = Math.min(99, Math.max(1, Math.floor(Number(state.kitchens) || 1)));
+    const q = E.quote(parsed.items, promo, models, { kitchens, manual: state.manual, costs });
+    last = { q, parsed };
+    $('example-tag').hidden = !state.example;
+    renderCheck(); renderFigures(q); renderGifts(q); renderLines(q, parsed); renderProgram(q); renderNotes(q);
+    if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(snapshot);
+  }
+
+  /* ---------- copy ---------- */
+
+  function linesAsText() {
+    const { q } = last;
+    const rows = [['Model', 'Description', 'Qty', 'Price each', 'Extended', 'Note']];
+    for (const line of q.lines) for (const part of line.parts) {
+      rows.push([line.sku, line.desc, part.qty * q.kitchens, part.each.toFixed(2), E.round2(part.qty * part.each * q.kitchens).toFixed(2), part.kind === 'regular' ? '' : 'Gift: ' + part.label]);
+    }
+    rows.push(['', 'Package at builder price', '', '', q.totals.package.toFixed(2), '']);
+    return rows.map((r) => r.join('\t')).join('\n');
+  }
+
+  /* ---------- cost unlock ---------- */
+
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+  async function unlockCost(password) {
+    const blob = await loadJson('cost.enc.json');
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(blob.salt), iterations: blob.iter, hash: 'SHA-256' }, material, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(blob.iv) }, key, b64(blob.ct));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+
+  /* ---------- reading a quote PDF ---------- */
+
+  let pdfLibrary = null;
+  function addScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src; s.onload = resolve; s.onerror = () => reject(new Error('reader'));
+      document.head.appendChild(s);
+    });
+  }
+  /* pdf.js, loaded the first time a file is dropped. Its worker script is loaded onto the page too,
+     so it runs here and no Worker has to be started; a quote is two or three pages. */
+  function loadPdfLibrary() {
+    if (!pdfLibrary) {
+      pdfLibrary = (async () => {
+        if (!window.pdfjsLib) await addScript(PDF_LIB);
+        if (!window.pdfjsWorker) await addScript(PDF_WORKER);
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER;
+        return window.pdfjsLib;
+      })();
+      pdfLibrary.catch(() => { pdfLibrary = null; });
+    }
+    return pdfLibrary;
+  }
+
+  async function pagesOf(file) {
+    const lib = await loadPdfLibrary();
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, disableFontFace: true }).promise;
+    const pages = [];
+    try {
+      for (let p = 1; p <= Math.min(doc.numPages, 40); p++) {
+        const content = await (await doc.getPage(p)).getTextContent();
+        pages.push(content.items.filter((it) => it.str && it.str.trim()).map((it) => ({ x: it.transform[4], y: it.transform[5], w: it.width, s: it.str })));
+      }
+    } finally { doc.destroy(); }
+    return pages;
+  }
+
+  function dropStatus(message, isError) {
+    const el = $('drop-status');
+    el.textContent = message || '';
+    el.hidden = !message;
+    el.className = isError ? 'error' : 'hint';
+  }
+
+  const READ_PROBLEM = {
+    'no-text': 'has no text in it (it looks like a scan), so the models cannot be read. Use the PDF that ePASS makes.',
+    'not-a-quote': 'is not a Wilson quote print form: no QTY / MODEL # table was found in it.'
+  };
+
+  async function handleFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf').slice(0, 4);
+    if (!pdfs.length) { dropStatus('That is not a PDF. Print the quote to PDF from ePASS and drop that file.', true); return; }
+    dropStatus('Reading ' + pdfs.map((f) => f.name).join(', ') + ' ...');
+    const reads = [], names = [], problems = [];
+    for (const f of pdfs) {
+      try {
+        const read = R.readQuote(await pagesOf(f));
+        if (read.ok) { reads.push(read); names.push(f.name); }
+        else problems.push(f.name + ' ' + READ_PROBLEM[read.reason]);
+      } catch (e) {
+        if (e && e.message === 'reader') { dropStatus('The PDF reader did not load. Reload the page and try again.', true); return; }
+        problems.push(f.name + (e && e.name === 'PasswordException' ? ' is password-protected and cannot be read.' : ' could not be opened as a PDF.'));
+      }
+    }
+    if (!reads.length) { dropStatus(problems.join(' '), true); return; }
+    quote = { read: R.combine(reads), names };
+    const c = R.checkQuote(quote.read, index, promo, models, E, costs);
+    if (c.listText) {
+      state = { text: c.listText, kitchens: 1, manual: null, example: false };
+      $('models').value = state.text; $('kitchens').value = 1;
+    }
+    update();
+    const done = c.rows.length || c.missing.length
+      ? 'Pulled ' + plural(c.rows.length + c.missing.length, 'model', 'models') + ' from ' + (c.number || names.join(', ')) + '.'
+      : 'No BSH models on ' + (c.number || names.join(', ')) + '. The list was left as it was.';
+    dropStatus([done].concat(problems).join(' '), problems.length > 0);
+    $('check').scrollIntoView({ block: 'nearest' });
+  }
+
+  function wireDrop() {
+    const input = $('quote-file');
+    input.addEventListener('change', () => { handleFiles(input.files); input.value = ''; });
+    const hasFiles = (ev) => ev.dataTransfer && Array.from(ev.dataTransfer.types || []).includes('Files');
+    let depth = 0;
+    const calm = () => { depth = 0; document.body.classList.remove('dragging'); };
+    window.addEventListener('dragenter', (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); depth++; document.body.classList.add('dragging'); });
+    // Without this the browser opens the PDF in place of the page when it is dropped outside the box.
+    window.addEventListener('dragover', (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; });
+    window.addEventListener('dragleave', (ev) => { if (!hasFiles(ev)) return; depth = Math.max(0, depth - 1); if (!depth) calm(); });
+    window.addEventListener('drop', (ev) => { if (!hasFiles(ev)) return; ev.preventDefault(); calm(); handleFiles(ev.dataTransfer.files); });
+  }
+
+  /* ---------- wiring ---------- */
+
+  let started = false;
+  function start(saved) {
+    if (started) return;
+    started = true;
+    if (saved && typeof saved.text === 'string') state = { text: saved.text, kitchens: saved.kitchens || 1, manual: saved.manual || null, example: !!saved.example };
+    $('models').value = state.text;
+    $('kitchens').value = state.kitchens;
+    renderPromoBanner();
+    update();
+    wireDrop();
+
+    $('models').addEventListener('input', () => { state.text = $('models').value; state.example = false; state.manual = null; update(); });
+    $('kitchens').addEventListener('input', () => { state.kitchens = $('kitchens').value; update(); });
+    $('clear').addEventListener('click', () => { state.text = ''; state.example = false; state.manual = null; $('models').value = ''; update(); $('models').focus(); });
+    $('example').addEventListener('click', () => { state.text = EXAMPLE; state.example = true; state.manual = null; $('models').value = EXAMPLE; update(); });
+    $('copy-lines').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(linesAsText()); $('copy-status').textContent = 'Copied. Paste into Excel or an email.'; }
+      catch (e) { $('copy-status').textContent = 'Copy was blocked. Select the table and copy it instead.'; }
+    });
+    $('cost-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const field = $('cost-password');
+      $('cost-error').hidden = true;
+      try {
+        costs = await unlockCost(field.value);
+        field.value = '';
+        $('cost-locked').hidden = true; $('cost-open').hidden = false;
+        update();
+      } catch (e) {
+        $('cost-error').textContent = 'That password did not open the cost data. Use the BSH quote form password.';
+        $('cost-error').hidden = false;
+      }
+    });
+    $('cost-hide').addEventListener('click', () => { costs = null; $('cost-locked').hidden = false; $('cost-open').hidden = true; update(); });
+  }
+
+  Promise.all([loadJson('models.json'), loadJson('promo.json')]).then(([m, p]) => {
+    models = m; promo = p; index = E.buildIndex(models);
+    const hot = window.claude && window.claude.hot;
+    if (hot && hot.ready) {
+      hot.ready(start);
+      // Start anyway if the host never answers, so a viewer without a Claude account never sees a blank page.
+      setTimeout(() => start({}), 1500);
+    } else start((hot && hot.data) || {});
+  }).catch(() => {
+    $('figures').innerHTML = '<div class="figure"><span class="error">The price data did not load. Reload the page.</span></div>';
+  });
+})();
+</script>
+</body>
+</html>

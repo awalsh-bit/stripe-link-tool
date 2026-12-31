@@ -100,3 +100,8 @@ data/EPASS_FULL_EXPORT_*/
 # About 960 files and 187 MB of business data. It stays on this machine, like the workbooks at the repo root.
 # (Left in, its PDFs would also be served to any signed-in user.) Start at ns-data/INDEX.md.
 /ns-data/
+
+# Cayden's Thermador builder quote hand-off (arrived 12/30). Like his other hand-off folders it stays on this
+# machine: it holds BSH's builder price list and an encrypted copy of dealer cost, and its single-file page
+# would be served to any signed-in user. Only what is installed out of it belongs in the repo.
+/thermador-pricing-engine/

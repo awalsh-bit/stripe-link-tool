@@ -312,6 +312,7 @@ import { listModelMasterBrands, findModelMasterByKeys, findModelMasterBySku, sea
 import { traceCommissionTicket, baseTicketOf, isTicketNumber } from "./lib/commission-ticket-trace.js";
 // Site walks (Cayden, handoff v0.9.85): the pre-delivery site walk tool. lib/site-walk-*.js are his, as delivered.
 import { registerSiteWalkRoutes } from "./lib/site-walk-routes.js";
+import { addThermadorQuoteRoutes } from "./lib/thermador-quote.js";
 import { ensureSiteWalkReportingViews } from "./lib/site-walk-reporting.js";
 import { createEvent, updateEvent, setEventStatus, deleteEvent, getEvent, listEvents, listInvitees, addInvitees, updateInvitee, deleteInvitee, inviteesFromGrid, listRsvps, listPublicEvents, getPublicEvent, submitRsvp, migrateLegacyEvents, INVITEE_STATUSES } from "./lib/events-postgres.js";
 import { EVENT_EMAIL_MAX_RECIPIENTS, EVENT_EMAIL_MAX_FILES, EVENT_EMAIL_MAX_BYTES, EVENT_EMAIL_SUBJECT_MAX, EVENT_EMAIL_BODY_MAX, parseAddressList, buildRecipients, renderEventEmail, checkPdfFiles, resendSend, sendAll, isEmailAddress, escHtml } from "./lib/event-email.js";
@@ -1112,6 +1113,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/model-replacements.html", // Model Replacements (12/1): a retired model -> the model that took its place; rides the Brand Sales grant
   "/lead-report.html",
   "/quote-follow-up.html",
+  "/thermador-quote.html", // Thermador Builder Quote (12/30): Cayden's tool, as delivered; lib/thermador-quote.js
   "/epass-uploads.html",
   "/service-estimates.html",
   "/closed-estimates.html",
@@ -1399,6 +1401,7 @@ const PAGE_LABELS = {
   "/brand-sales.html": "Brand Sales",
   "/model-replacements.html": "Model Replacements",
   "/quote-follow-up.html": "Quote Follow-Up",
+  "/thermador-quote.html": "Thermador Builder Quote",
   "/epass-uploads.html": "ePASS Upload Center",
   "/service-estimates.html": "Service Estimate Approvals",
   "/closed-estimates.html": "Closed Service Estimates",
@@ -1589,6 +1592,7 @@ const PAGE_CATEGORIES = [
       "/builder-prospect-manager.html",
       "/trade-partners.html",
       "/quote-follow-up.html",
+      "/thermador-quote.html",
       "/epass-uploads.html",
       "/aging-inventory.html",
       "/terms-signatures.html",
@@ -2301,6 +2305,12 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
 // big walk first, with a 413 the phone would keep retrying. Everything above this line (auth, CORS, host and
 // path checks) still applies to them. One grant: /site-walk-office.html. See docs/site-walk/.
 registerSiteWalkRoutes(app, { requirePagePermission, recordAudit });
+// Thermador Builder Quote (Cayden's hand-off v1.1; Andrew 12/30/2026: "As he built it, now", and "Leave cost out of
+// v1.0"). His page and thermador-quote-assets/ are in the repo as delivered. The page is served here with the
+// Agility menu put into it and its Cost and margin panel not shown, and its two data files (.json, which the static
+// guard further down refuses) are served to someone who has the page. That is why this sits above the guard.
+// The encrypted cost file is not in the repo. See docs/thermador-quote/IN-AGILITY.md.
+addThermadorQuoteRoutes(app, { requirePagePermission, root: __dirname });
 // The reporting views over the stored walks (Cayden's sitewalk_schema.sql as Postgres views; see
 // docs/site-walk/REPORTING.md). Put in place a few seconds after start, and replaced only when
 // lib/site-walk-reporting.sql changes. Nothing on the site reads them yet; a failure is logged, never fatal.

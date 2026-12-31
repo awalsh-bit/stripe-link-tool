@@ -1113,7 +1113,7 @@ const INTERNAL_PAGE_PATHS = new Set([
   "/model-replacements.html", // Model Replacements (12/1): a retired model -> the model that took its place; rides the Brand Sales grant
   "/lead-report.html",
   "/quote-follow-up.html",
-  "/thermador-quote.html", // Thermador Builder Quote (12/30): Cayden's tool, as delivered; lib/thermador-quote.js
+  "/thermador-quote.html", // Promotion Maximizer (12/30; named Thermador Builder Quote until 12/31): Cayden's tool, as delivered; lib/thermador-quote.js
   "/epass-uploads.html",
   "/service-estimates.html",
   "/closed-estimates.html",
@@ -1401,7 +1401,7 @@ const PAGE_LABELS = {
   "/brand-sales.html": "Brand Sales",
   "/model-replacements.html": "Model Replacements",
   "/quote-follow-up.html": "Quote Follow-Up",
-  "/thermador-quote.html": "Thermador Builder Quote",
+  "/thermador-quote.html": "Promotion Maximizer",
   "/epass-uploads.html": "ePASS Upload Center",
   "/service-estimates.html": "Service Estimate Approvals",
   "/closed-estimates.html": "Closed Service Estimates",

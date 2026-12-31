@@ -349,7 +349,7 @@
           { href: "builder-prospect-manager.html", title: "Builder Prospect Manager" },
           { href: "trade-partners.html", title: "Trade Partners" },
           { href: "quote-follow-up.html", title: "Quote Follow-Up" },
-          { href: "thermador-quote.html", title: "Thermador Builder Quote" },
+          { href: "thermador-quote.html", title: "Promotion Maximizer" },
           { href: "aging-inventory.html", title: "Aging Inventory" },
           { href: "flag-closures.html", title: "Notification Closure Report" },
           { href: "target-builder.html", title: "Target Builder" },

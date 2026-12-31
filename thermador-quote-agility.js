@@ -9,10 +9,21 @@
    downdraft). Dishwasher I guess is just the one built-in dishwasher category. Cooking includes ranges, cooktops,
    microwave and wall ovens."
 
+   Andrew 12/31/2026, 10:18 AM, asked whether a cooktop alone or a microwave alone should pass as cooking: "darn,
+   yes. the program must include cooking by Thermador's program rule to qualify as "cooking" which means a range or
+   wall oven and cooktop or rangetop".
+
    1. Groups. Agility's server adds a group to each Thermador model in the price list, worked out from the model's
       merch class in NetSuite (lib/thermador-quote.js; his own category stands in for a model NetSuite does not
-      have). The Preferred Builder check counts those groups: cooking has to be in the package, and three of the
-      four groups. His count of serialized pieces is kept as it is. Each line shows its group.
+      have). Each line shows its group. The Preferred Builder check wants three of the four groups, and cooking by
+      Thermador's own rule: a range, or a cooktop or rangetop with a wall oven. A microwave is in the Cooking
+      group and is shown that way, and does not make a package qualify: the Cooking group counts toward the three
+      only when that rule is met. His count of serialized pieces is kept as it is.
+
+   Andrew 12/31/2026, 10:59 AM, on refrigeration and on where the rules are read from: "needs any two columns, but
+   stupidly a freestanding refrigerator counts or a built in on it's own. I'm guessing we should have it pull from
+   the merch classes or subclasses to remain consistent across brands for how we apply promotions". So both rules
+   are read from NetSuite's class and subclass (see programCheck).
    2. Always compliant. When a package with Thermador in it does not meet the rules, every Thermador line is priced
       at full UMRP in place of the builder price, and a gift is worth its full UMRP value. Bosch and Gaggenau lines
       are left as the form prices them: the rules are Thermador's, and his notes say the check does not cover them.
@@ -30,17 +41,32 @@
   const isThermador = (m) => !!m && m.b === 'T';
   const groupOf = (m) => (isThermador(m) && NAME[m.grp] ? m.grp : '');
 
-  /* The Preferred Builder check on Andrew's groups. His piece count stands. */
+  /* The Preferred Builder check (Andrew 12/31). The part each model plays comes from NetSuite's class and subclass,
+     sent by Agility's server as "prt"; his own category stands in when a row does not carry one.
+       Cooking, required:  a range, or a cooktop or rangetop with a wall oven.
+       Refrigeration:      one refrigerator, freestanding or built-in, or any two columns.
+       Dishwasher, Ventilation: one model of the group.
+     Three of the four are needed. His count of serialized pieces is kept as he wrote it. */
+  const PART_BY_HIS_CATEGORY = { range: 'range', cooktop: 'top', rangetop: 'top', walloven: 'oven', speedoven: 'oven', fridge_bf: 'fridge', column_ff: 'column', column_fz: 'column', column_wine: 'column' };
+  const partOf = (m) => (!isThermador(m) ? '' : m.prt != null ? m.prt : PART_BY_HIS_CATEGORY[m.c] || '');
   function programCheck(items) {
     const base = his.programCheck(items);
     const t = items.filter((it) => isThermador(it.model));
-    const inGroup = (g) => t.filter((it) => groupOf(it.model) === g).map((it) => it.sku);
-    const have = GROUPS.filter((g) => inGroup(g).length);
-    const cooking = have.includes('cooking');
+    const n = (part) => t.reduce((sum, it) => sum + (partOf(it.model) === part ? it.qty : 0), 0);
+    const inGroup = (g) => t.some((it) => groupOf(it.model) === g);
+    const range = n('range') > 0, top = n('top') > 0, oven = n('oven') > 0, columns = n('column');
+    const met = { cooking: range || (top && oven), refrigeration: n('fridge') >= 1 || columns >= 2, dishwasher: inGroup('dishwasher'), ventilation: inGroup('ventilation') };
+    const have = GROUPS.filter((g) => met[g]);
+    const cooking = met.cooking;
+    const cookingText = cooking ? 'Cooking is in the package'
+      : top ? 'Cooking is incomplete: a cooktop or rangetop needs a wall oven with it'
+        : oven ? 'Cooking is incomplete: a wall oven needs a cooktop or rangetop with it'
+          : 'No cooking in the package (required): a range, or a cooktop or rangetop with a wall oven';
     const checks = [
       base.checks[0],
-      { ok: cooking, text: cooking ? 'Cooking is in the package: ' + inGroup('cooking').join(', ') : 'No cooking in the package (required): a range, cooktop, rangetop, wall oven or microwave' },
-      { ok: have.length >= 3, text: have.length + ' of 4 groups (3 needed)' + (have.length ? ': ' + have.map((g) => NAME[g].toLowerCase()).join(', ') : '') }
+      { ok: cooking, text: cookingText },
+      { ok: have.length >= 3, text: have.length + ' of 4 groups (3 needed)' + (have.length ? ': ' + have.map((g) => NAME[g].toLowerCase()).join(', ') : '') +
+        (!met.refrigeration && columns === 1 ? '. One column is not refrigeration: it needs a second column' : '') }
     ];
     return { pieces: base.pieces, categories: have.length, groups: have, checks, ok: checks.every((c) => c.ok), thermador: t.length > 0 };
   }
@@ -66,12 +92,20 @@
       if (revert) line.builder = null;   // his page then writes "none" under Builder: no builder price applies
     }
     if (revert) q.warnings = [NOTICE].concat(q.warnings || []);
+    if (onQuote && !checking) onQuote(items, q, models);
     return q;
   }
+  /* The screen (below) is told of each package his page prices. The check of a quote file prices packages of its
+     own on the way, and those are not the page's. */
+  let onQuote = null, checking = false;
 
   /* The check of a quote that is already written. The same rule: a package that has not earned builder pricing is
      checked at full UMRP, and a line found at the builder price is named as that. */
   function checkQuote(read, idx, promo, models, engine, costs) {
+    checking = true;
+    try { return checkedQuote(read, idx, promo, models, engine, costs); } finally { checking = false; }
+  }
+  function checkedQuote(read, idx, promo, models, engine, costs) {
     const count = new Map();
     for (const line of (read && read.lines) || []) {
       if (!line.model || line.qty <= 0) continue;
@@ -100,7 +134,7 @@
   E.quote = quote;
   E.programCheck = programCheck;
   if (R) R.checkQuote = checkQuote;
-  E.agility = { his, GROUPS, NAME, NOTICE, groupOf, atUmrp };
+  E.agility = { his, GROUPS, NAME, NOTICE, groupOf, partOf, atUmrp };
   if (typeof module !== 'undefined' && module.exports) module.exports = E.agility;
 
   /* Two headings on his page say "builder price" whatever was priced. When the package is at UMRP they are
@@ -123,6 +157,244 @@
     if (!wrap) return;
     new MutationObserver(relabel).observe(wrap, { childList: true, subtree: true });
     relabel();
+    build(wrap);
   }
+
+  /* ---------- Promotion Maximizer: the screen ----------
+     Andrew's mock-up, 12/31/2026: "name change, search and select by category, gift drag and drop, limit on screen
+     explainer text", and "we enhanced Cayden's page, no reason for a whole new page as this should facilitate the
+     function of Cayden's design". So this adds to his page and works it the way a person would: a model picked in
+     a card is written into his list of models, and a gift dropped on a model is set with his own "Choose myself"
+     boxes. His page still does all the pricing and all the drawing of the results. */
+  const TITLE = 'Promotion Maximizer';
+  const CARDS = ['refrigeration', 'ventilation', 'dishwasher', 'cooking'];   // the order Andrew listed them in
+  const HITS = 8;
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const seen = { items: [], q: null, models: null, index: null };
+  let armed = false, dragging = false, drawQueued = false, sayTimer = null;
+
+  function build(wrap) {
+    const bench = wrap.querySelector('.bench'), box = $('models');
+    if (!bench || !box || $('pm-bar')) return;
+    document.documentElement.classList.add('pm');
+    const h1 = wrap.querySelector('header.top h1');
+    if (h1) h1.textContent = TITLE;
+    document.title = TITLE;
+
+    // "Upload ePass Quote": his own file box, opened from a button where his drop area was
+    const file = $('quote-file'), top = wrap.querySelector('header.top');
+    if (file && top) {
+      const up = document.createElement('button');
+      up.type = 'button'; up.id = 'pm-upload'; up.className = 'pm-upload'; up.textContent = 'Upload ePass Quote';
+      up.addEventListener('click', () => file.click());
+      top.appendChild(up);
+    }
+
+    const bar = document.createElement('div');
+    bar.id = 'pm-bar'; bar.className = 'pm-bar';
+    bar.innerHTML = '<label for="pm-brand">Brand</label><select id="pm-brand"><option value="T">Thermador</option></select>' +
+      '<span class="pm-say" id="pm-say" role="status"></span>' +
+      '<button type="button" id="pm-gift" class="pm-gift" draggable="true" aria-pressed="false">Gift</button>';
+    const cards = document.createElement('div');
+    cards.id = 'pm-cards'; cards.className = 'pm-cards';
+    cards.innerHTML = CARDS.map((g) => '<section class="pm-card" data-group="' + g + '"><h2>' + NAME[g] + '</h2>' +
+      '<div class="pm-find"><input type="search" id="pm-find-' + g + '" placeholder="Search ' + NAME[g].toLowerCase() + '" aria-label="Search ' + NAME[g].toLowerCase() + '" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+      '<ul class="pm-hits" hidden></ul></div><ul class="pm-tiles"></ul></section>').join('');
+    const also = document.createElement('section');
+    also.id = 'pm-also'; also.className = 'pm-also'; also.hidden = true;
+    also.innerHTML = '<h2>Also in the package</h2><ul class="pm-tiles"></ul>';
+    wrap.insertBefore(bar, bench); wrap.insertBefore(cards, bench); wrap.insertBefore(also, bench);
+
+    // his notes at the foot of the page, folded away
+    const foot = wrap.querySelector('footer');
+    if (foot && !foot.querySelector('details')) {
+      const d = document.createElement('details'), sum = document.createElement('summary');
+      sum.textContent = 'Sources and notes';
+      d.appendChild(sum);
+      while (foot.firstChild) d.appendChild(foot.firstChild);
+      foot.appendChild(d);
+    }
+
+    cards.querySelectorAll('.pm-card').forEach(wireSearch);
+    for (const area of [cards, also]) wireTiles(area);
+    wireGift($('pm-gift'));
+    onQuote = (items, q, models) => {
+      seen.items = items; seen.q = q;
+      if (seen.models !== models) { seen.models = models; seen.index = E.buildIndex(models); }
+      if (!drawQueued) { drawQueued = true; setTimeout(draw, 0); }
+    };
+  }
+
+  function say(text) {
+    const el = $('pm-say');
+    if (!el) return;
+    el.textContent = text || '';
+    clearTimeout(sayTimer);
+    if (text) sayTimer = setTimeout(() => { el.textContent = ''; }, 5000);
+  }
+
+  /* ---- search and select ---- */
+  function found(group, text) {
+    const words = String(text || '').toUpperCase().split(/\s+/).filter(Boolean), first = words[0] || '';
+    const list = (seen.models || []).filter((m) => groupOf(m) === group && words.every((w) => (m.s + ' ' + (m.d || '')).toUpperCase().indexOf(w) !== -1));
+    const starts = (m) => (first && m.s.toUpperCase().indexOf(first) === 0 ? 0 : 1);
+    return list.sort((a, b) => starts(a) - starts(b) || a.s.localeCompare(b.s));
+  }
+  function wireSearch(card) {
+    const group = card.dataset.group, input = card.querySelector('input'), list = card.querySelector('.pm-hits');
+    const close = () => { list.hidden = true; list.innerHTML = ''; };
+    const open = () => {
+      const all = found(group, input.value);
+      list.innerHTML = all.slice(0, HITS).map((m) => '<li><button type="button" class="pm-hit" data-sku="' + esc(m.s) + '"><span class="mono">' + esc(m.s) + '</span><span>' + esc(m.d || '') + '</span></button></li>').join('') +
+        (all.length > HITS ? '<li class="pm-more">' + (all.length - HITS) + ' more. Keep typing.</li>' : '') + (all.length ? '' : '<li class="pm-more">No match.</li>');
+      list.hidden = false;
+    };
+    const pick = (sku) => { add(sku); input.value = ''; close(); input.focus(); };
+    input.addEventListener('input', open);
+    input.addEventListener('focus', open);
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') { input.value = ''; close(); }
+      if (ev.key === 'Enter') { ev.preventDefault(); const hit = list.querySelector('.pm-hit'); if (hit && input.value.trim()) pick(hit.dataset.sku); }
+    });
+    list.addEventListener('mousedown', (ev) => ev.preventDefault());   // the search box keeps the cursor
+    list.addEventListener('click', (ev) => { const hit = ev.target.closest('.pm-hit'); if (hit) pick(hit.dataset.sku); });
+    card.querySelector('.pm-find').addEventListener('focusout', (ev) => { if (!ev.relatedTarget || !ev.currentTarget.contains(ev.relatedTarget)) close(); });
+  }
+
+  /* ---- the list of models is his box; a card writes into it ---- */
+  function handGifts() {   // gifts placed by hand, when his page is in "Choose myself": { model: kind }
+    if (!$('mode-auto') || !seen.q) return null;
+    const kept = {};
+    for (const line of seen.q.lines) for (const part of line.parts) if (part.kind !== 'regular' && !/^Free with /.test(part.label || '')) kept[line.sku] = part.kind;
+    return kept;
+  }
+  function setTreatments(want) {   // want: { model: kind }; every other model is put back to regular
+    const manual = $('mode-manual');
+    if (manual) manual.click();   // his page starts "Choose myself" from the best gifts
+    for (let guard = 0; guard < 60; guard += 1) {
+      const next = [...document.querySelectorAll('#lines select[data-sku]')].map((sel) => {
+        const kind = want[sel.dataset.sku];
+        return { sel, kind: kind && [...sel.options].some((o) => o.value === kind) ? kind : 'regular' };
+      }).find((x) => x.sel.value !== x.kind);
+      if (!next) return;
+      next.sel.value = next.kind;
+      next.sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+  function setQty(sku, qty) {
+    const box = $('models');
+    if (!box || !seen.index) return;
+    const parsed = E.parse(box.value, seen.index), list = parsed.items.map((it) => ({ sku: it.sku, qty: it.qty }));
+    const at = list.find((x) => x.sku === sku), n = Math.max(0, Math.min(99, qty));
+    if (at) at.qty = n; else if (n > 0) list.push({ sku, qty: n });
+    const kept = handGifts();
+    box.value = list.filter((x) => x.qty > 0).map((x) => (x.qty > 1 ? x.qty + ' ' : '') + x.sku).concat((parsed.unknown || []).map((u) => u.token)).join('\n');
+    box.dispatchEvent(new Event('input', { bubbles: true }));   // his page prices the new list (and goes back to the best gifts)
+    if (kept) { if (n === 0) delete kept[sku]; setTreatments(kept); }   // gifts placed by hand stay where they were put
+  }
+  const qtyOf = (sku) => { const it = seen.items.find((x) => x.sku === sku); return it ? it.qty : 0; };
+  function add(sku) { setQty(sku, qtyOf(sku) + 1); }
+
+  /* ---- the gift ---- */
+  const lineOf = (sku) => (seen.q ? seen.q.lines.find((l) => l.sku === sku) : null);
+  function give(sku) {
+    const line = lineOf(sku);
+    const option = line && line.canGift ? seen.q.gifts.choices.find((o) => o.sku === sku && o.units[0] === sku + '#0') : null;   // best saving first
+    if (!option) { say(sku + ' cannot take a gift.'); return; }
+    const want = handGifts() || Object.fromEntries(seen.q.gifts.picks.map((o) => [o.sku, o.kind]));
+    want[sku] = option.kind;
+    setTreatments(want);
+    say('');
+  }
+  function ungive(sku) {
+    const want = handGifts() || Object.fromEntries(seen.q.gifts.picks.map((o) => [o.sku, o.kind]));
+    delete want[sku];
+    setTreatments(want);
+  }
+  function arm(on) {
+    armed = !!on;
+    const button = $('pm-gift');
+    document.documentElement.classList.toggle('pm-gifting', armed || dragging);
+    if (button) { button.setAttribute('aria-pressed', armed ? 'true' : 'false'); button.firstChild.textContent = armed ? 'Pick a model' : 'Gift'; }
+    document.querySelectorAll('.pm-tile').forEach((tile) => { if (armed && tile.classList.contains('can')) { tile.tabIndex = 0; tile.setAttribute('role', 'button'); } else { tile.removeAttribute('tabindex'); tile.removeAttribute('role'); } });
+  }
+  function wireGift(button) {
+    if (!button) return;
+    button.addEventListener('click', () => arm(!armed));
+    button.addEventListener('dragstart', (ev) => {
+      dragging = true;
+      ev.dataTransfer.setData('text/plain', 'Gift'); ev.dataTransfer.effectAllowed = 'copy';
+      document.documentElement.classList.add('pm-gifting');
+    });
+    button.addEventListener('dragend', () => { dragging = false; document.documentElement.classList.toggle('pm-gifting', armed); document.querySelectorAll('.pm-tile.over').forEach((x) => x.classList.remove('over')); });
+    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && armed) arm(false); });
+  }
+  function wireTiles(area) {
+    const tileOf = (ev) => (ev.target.closest ? ev.target.closest('.pm-tile') : null);
+    area.addEventListener('click', (ev) => {
+      const tile = tileOf(ev);
+      if (!tile) return;
+      const act = ev.target.closest('button[data-act]'), sku = tile.dataset.sku;
+      if (act) {
+        if (act.dataset.act === 'more') setQty(sku, qtyOf(sku) + 1);
+        if (act.dataset.act === 'less') setQty(sku, qtyOf(sku) - 1);
+        if (act.dataset.act === 'ungift') ungive(sku);
+        return;
+      }
+      if (armed) { arm(false); give(sku); }
+    });
+    area.addEventListener('keydown', (ev) => {
+      const tile = tileOf(ev);
+      if (armed && tile && ev.target === tile && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); arm(false); give(tile.dataset.sku); }
+    });
+    area.addEventListener('dragover', (ev) => {
+      const tile = tileOf(ev);
+      if (!dragging || !tile || !tile.classList.contains('can')) return;
+      ev.preventDefault(); ev.dataTransfer.dropEffect = 'copy'; tile.classList.add('over');
+    });
+    area.addEventListener('dragleave', (ev) => { const tile = tileOf(ev); if (tile && !tile.contains(ev.relatedTarget)) tile.classList.remove('over'); });
+    area.addEventListener('drop', (ev) => {
+      const tile = tileOf(ev);
+      if (!dragging || !tile) return;
+      ev.preventDefault(); tile.classList.remove('over');
+      give(tile.dataset.sku);
+    });
+  }
+
+  /* ---- drawing the models that are in the package, each under its group ---- */
+  function tileHtml(it, line) {
+    const gift = line ? line.parts.find((p) => p.kind !== 'regular') : null;
+    const withOther = gift && /^Free with /.test(gift.label || '');
+    return '<li class="pm-tile' + (line && line.canGift ? ' can' : '') + (gift ? ' gifted' : '') + '" data-sku="' + esc(it.sku) + '">' +
+      '<span class="pm-m mono">' + esc(it.sku) + '</span><span class="pm-d">' + esc(it.model.d || '') + '</span>' +
+      (gift ? '<span class="pm-g"><span class="pill">' + esc(gift.label) + '</span>' + (withOther ? '' : '<button type="button" class="pm-x" data-act="ungift" aria-label="Take the gift off ' + esc(it.sku) + '">\u00d7</button>') + '</span>' : '') +
+      '<span class="pm-q"><button type="button" data-act="less" aria-label="One fewer ' + esc(it.sku) + '">\u2212</button><span class="pm-n" aria-label="Quantity">' + it.qty + '</span>' +
+      '<button type="button" data-act="more" aria-label="One more ' + esc(it.sku) + '">+</button></span></li>';
+  }
+  function draw() {
+    drawQueued = false;
+    const cards = $('pm-cards'), also = $('pm-also'), q = seen.q;
+    if (!cards || !also || !q) return;
+    const active = document.activeElement, held = active && active.closest && active.closest('.pm-tile') ? { sku: active.closest('.pm-tile').dataset.sku, act: active.dataset ? active.dataset.act : '', card: active.closest('.pm-card') } : null;
+    const lines = new Map(q.lines.map((l) => [l.sku, l])), by = { '': [] };
+    for (const g of CARDS) by[g] = [];
+    for (const it of seen.items) by[groupOf(it.model)].push(it);
+    for (const card of cards.querySelectorAll('.pm-card')) card.querySelector('.pm-tiles').innerHTML = by[card.dataset.group].map((it) => tileHtml(it, lines.get(it.sku))).join('');
+    also.querySelector('.pm-tiles').innerHTML = by[''].map((it) => tileHtml(it, lines.get(it.sku))).join('');
+    also.hidden = by[''].length === 0;
+    const button = $('pm-gift'), left = q.gifts ? q.gifts.unused : 0;
+    if (button) {
+      button.innerHTML = '<span>' + (armed ? 'Pick a model' : 'Gift') + '</span>' + (left > 0 ? '<span class="pm-left">' + left + '</span>' : '');
+      button.setAttribute('aria-label', 'Gift' + (left > 0 ? ', ' + left + ' not placed yet' : ''));
+    }
+    if (armed) arm(true);
+    if (held) {
+      const again = [...document.querySelectorAll('.pm-tile')].find((x) => x.dataset.sku === held.sku);
+      const to = again ? again.querySelector('button[data-act="' + (held.act === 'ungift' ? 'more' : held.act) + '"]') : (held.card ? held.card.querySelector('input') : null);
+      if (to) to.focus({ preventScroll: true });
+    }
+  }
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
 })(typeof window !== 'undefined' ? window : globalThis);

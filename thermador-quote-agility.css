@@ -1,0 +1,64 @@
+/* Promotion Maximizer: Agility's additions to Cayden's page (thermador-quote.html), drawn with his own colours so
+   they follow the page in every colour scheme. The parts are built by thermador-quote-agility.js.
+   Andrew's mock-up, 12/31/2026: "name change, search and select by category, gift drag and drop, limit on screen
+   explainer text". */
+
+/* Less explaining on the screen. The quote file is opened from the button at the top, not his drop area. */
+.pm #source, .pm #drop, .pm #models-hint, .pm .rail .panel > p.hint:not(#drop-status) { display: none; }
+.pm footer summary { cursor: pointer; }
+.pm footer details[open] summary { margin-bottom: 6px; }
+.pm footer details p + p { margin-top: 4px; }
+
+.pm header.top { align-items: center; justify-content: space-between; }
+.pm-upload { background: var(--good); border-color: var(--good); color: var(--panel); font-weight: 600; padding: 8px 18px; border-radius: 999px; }
+
+/* The brand, and the gift to carry to a model */
+.pm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
+.pm-bar label { font-weight: 600; font-size: 14px; }
+.pm-bar select { font-size: 15px; padding: 6px 8px; min-width: 190px; }
+.pm-say { flex: 1 1 120px; min-width: 0; color: var(--bad); font-size: 13.5px; font-weight: 500; }
+.pm-gift { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 8px 24px; border-radius: 999px; cursor: grab; touch-action: manipulation; }
+.pm-gift[aria-pressed="true"] { outline: 3px solid var(--gift); outline-offset: 2px; }
+.pm-left { display: inline-block; min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--accent-ink); color: var(--accent); font-size: 12.5px; line-height: 22px; letter-spacing: 0; text-align: center; }
+
+/* Four cards, one for each group */
+.pm-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.pm-card, .pm-also { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pm-find { position: relative; }
+.pm-find input { width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
+.pm-hits { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--ink-soft); border-radius: 6px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18); max-height: 330px; overflow-y: auto; }
+.pm-hit { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 0; border-radius: 4px; background: none; padding: 7px 8px; font-size: 13px; }
+.pm-hit:hover, .pm-hit:focus-visible { background: var(--accent-wash); filter: none; }
+.pm-hit .mono { font-weight: 600; font-size: 13.5px; }
+.pm-hit span + span { color: var(--ink-soft); font-size: 12.5px; }
+.pm-more { padding: 6px 8px; color: var(--ink-soft); font-size: 12.5px; }
+
+/* The models in the package */
+.pm-tiles { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.pm-also .pm-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.pm-tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; background: var(--paper); }
+.pm-tile.gifted { background: var(--gift-wash); border-color: var(--gift); }
+.pm-m { grid-area: 1 / 1; font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+.pm-d { grid-area: 2 / 1; color: var(--ink-soft); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-q { grid-area: 1 / 2 / span 2; display: inline-flex; align-items: center; gap: 4px; }
+.pm-q button, .pm-x { min-width: 28px; height: 28px; padding: 0; line-height: 1; font-size: 16px; border-color: var(--line); background: var(--panel); }
+.pm-n { min-width: 20px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.pm-g { grid-area: 3 / 1 / auto / -1; display: inline-flex; align-items: center; gap: 6px; }
+.pm-tile.gifted .pill { background: var(--panel); }
+.pm-x { min-width: 24px; height: 24px; border-radius: 999px; font-size: 14px; }
+
+/* While the gift is being carried, or after "Gift" is tapped: the models that can take it */
+.pm-gifting .pm-tile.can { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-wash); cursor: copy; }
+.pm-gifting .pm-tile:not(.can) { opacity: 0.55; }
+.pm-tile.over { background: var(--accent-wash); box-shadow: 0 0 0 2px var(--accent); }
+
+@media (max-width: 1100px) { .pm-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .pm-cards { grid-template-columns: minmax(0, 1fr); }
+  .pm-also .pm-tiles { grid-template-columns: minmax(0, 1fr); }
+  .pm-bar select { flex: 1 1 140px; min-width: 0; }
+  .pm-find input { font-size: 16px; min-height: 44px; }
+  .pm-hit { padding: 10px 8px; }
+  .wrap .pm-q button, .wrap .pm-x { min-width: 44px; height: 44px; }
+  .pm-upload { width: 100%; }
+}

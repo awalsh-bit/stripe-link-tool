@@ -1,6 +1,6 @@
 # A plan for one program engine
 
-*Written 12/30/2026. A plan only: nothing here is built. It starts from Cayden's Thermador Builder Quote, which is installed as he delivered it (`docs/thermador-quote/IN-AGILITY.md`).*
+*Written 12/30/2026. A plan only: nothing here is built. It starts from Cayden's Thermador Builder Quote (named Promotion Maximizer from 12/31), which is installed as he delivered it (`docs/thermador-quote/IN-AGILITY.md`).*
 
 ## What Andrew asked
 

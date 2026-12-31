@@ -78,6 +78,29 @@
       .sup-h .caret { grid-column: 4; grid-row: 1; }
     }
     .ssc-open { padding: 7px 13px; font-size: 12.5px; border-radius: 999px; white-space: nowrap; }
+    /* Retail Order Export (Andrew 12/30): beside Stock SKU Check on each supplier. A line's green cart puts the line
+       in that supplier's retail order; this button opens it, with how many lines it holds. */
+    .sup-h .sup-btns { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    @media (min-width: 1201px) { .sup-h .sup-btns { grid-column: 3; align-self: center; flex-wrap: nowrap; } }
+    /* On a phone two buttons leave the supplier's name no room beside them, so they take the line under it. */
+    @media (max-width: 640px) { .sup-h h3 { grid-column: 1 / -1; } .sup-h .sup-btns { grid-column: 1 / -1; grid-row: 2; justify-self: start; justify-content: flex-start; } .sup-h .meta, .sup-h .caret { grid-row: 3; } }
+    .roe-open { padding: 7px 13px; font-size: 12.5px; border-radius: 999px; white-space: nowrap; }
+    .roe-open.none { background: #fff; color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+    .roe-open .n { display: inline-block; min-width: 18px; margin-left: 7px; padding: 0 5px; border-radius: 999px; background: #fff; color: var(--primary); font-weight: 800; text-align: center; }
+    html[data-theme="dark"] .roe-open { background: #16301d; color: #86efac; box-shadow: inset 0 0 0 1px #86efac; }
+    html[data-theme="dark"] .roe-open.none { background: #131c2e; color: #cbd5e1; box-shadow: inset 0 0 0 1px #475569; }
+    html[data-theme="dark"] .roe-open .n { background: #86efac; color: #052e16; }
+    .xbtn.cart.in, .xbtn.cart.in:hover { background: #16a34a; color: #fff; }
+    table.wm tr.line.inbasket td { background: #f0fdf4; }
+    html[data-theme="dark"] table.wm tr.line.inbasket td { background: #10261a; }
+    .roe-lines { max-height: 250px; overflow: auto; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 10px; } .roe-lines[hidden] { display: none; }
+    .roe-lines table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .roe-lines td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; } .roe-lines tr:last-child td { border-bottom: 0; }
+    .roe-lines td.m { font-weight: 600; } .roe-lines td.m .cust { font-weight: 400; } .roe-lines td.q { white-space: nowrap; font-variant-numeric: tabular-nums; } .roe-lines td.x { text-align: right; padding-left: 0; width: 1%; }
+    .roe-lines .cust { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .roe-lines button { padding: 4px 10px; font-size: 12px; white-space: nowrap; }
+    html[data-theme="dark"] .roe-lines, html[data-theme="dark"] .roe-lines td { border-color: #334155; } html[data-theme="dark"] .roe-lines .cust { color: #94a3b8; }
+    @media (max-width: 560px) { .roe-lines td { padding: 7px 6px; } .roe-lines button { min-height: 34px; } }
     .ssc-sec { display: flex; align-items: baseline; gap: 10px; margin: 0 0 7px; font-size: 13px; font-weight: 800; }
     .ssc-cat { margin: 9px 0 5px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
     /* The popup is a panel that fits the screen: its heading and Close stay put and the list scrolls inside it. */
@@ -439,6 +462,7 @@
     <div class="rej-box">
       <h3 id="expTitle">Export this order</h3>
       <div class="sub" id="expSub"></div>
+      <div class="roe-lines" id="expLines" hidden></div>
       <div class="tpl-opts" id="expOpts"></div>
       <div class="exp-agree" id="expAgree" hidden>
         <label for="expAgreeSel">Sales agreement</label>
@@ -540,7 +564,8 @@
       //                 order has no date yet
       //   Comments      the sales order number and the customer's name, with
       //                 nothing in it a simple upload reader could trip on
-      // Nothing is marked ordered by exporting: the cart button still does that.
+      // Nothing is marked ordered by exporting an order. Retail Order Export (12/30) is the other way to
+      // order: the cart puts a line in its supplier's retail order, and exporting that marks its lines ordered.
       const EXPORT_HEAD = "SKU,Quantity,RequestedDate(MM/dd/yyyy),Comments";
       const ORDER_EXPORTS = new Map(); // button key -> the order as it is drawn
       const EXPORT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>';
@@ -557,16 +582,16 @@
         return (full[60] === " " ? cut : cut.replace(/\s+\S*$/, "")).trim();
       };
       const handledKind = (l) => l.handled && l.handled.kind !== "reverted" ? (l.handled.kind || "ordered") : "";
-      function orderExportPlan(o) {
+      function orderExportPlan(o, { picked = false } = {}) {
         const out = { returns: 0, ordered: 0, later: 0, rejected: 0 };
-        const comment = exportComment(o);
+        const comment = exportComment(o), ref = plainWords(o.invoice).slice(0, 30), cust = plainWords(o.customer).replace(/^[*\s]+/, "");
         const rows = []; const byKey = new Map(); let joined = 0;
         for (const { line: l, model: m } of o.items) {
           const hk = handledKind(l);
           if (isReturn(l)) { out.returns++; continue; }
           if (hk === "ordered") { out.ordered++; continue; }
-          if (hk === "later") { out.later++; continue; }
-          if (hk === "rejected") { out.rejected++; continue; }
+          if (hk === "later" && !picked) { out.later++; continue; }       // a line put in the retail order by hand
+          if (hk === "rejected" && !picked) { out.rejected++; continue; } // is exported whatever it was marked
           if (l.onHandForOrder) continue; // already in the building for this order: nothing to buy
           const sku = String(m.model || "").trim();
           const qty = Number.isFinite(l.needed) && l.needed > 0 ? l.needed : (l.qty || 0);
@@ -575,8 +600,8 @@
           // The same model twice on one order for the same date is one row.
           // (The rows of one line are its units: they add up to its quantity.)
           const k = sku.toUpperCase() + "|" + date, lineKey = l.lineId || l.id;
-          if (byKey.has(k)) { const row = byKey.get(k); row.qty += qty; if (!row.lineIds.has(lineKey)) { row.lineIds.add(lineKey); joined++; } }
-          else { const row = { sku, qty, date, comment, lineIds: new Set([lineKey]) }; byKey.set(k, row); rows.push(row); }
+          if (byKey.has(k)) { const row = byKey.get(k); row.qty += qty; row.ids.push(l.id); if (!row.lineIds.has(lineKey)) { row.lineIds.add(lineKey); joined++; } }
+          else { const row = { sku, qty, date, comment, ref, cust, ids: [l.id], lineIds: new Set([lineKey]) }; byKey.set(k, row); rows.push(row); }
         }
         const units = rows.reduce((a, r) => a + r.qty, 0);
         const left = [
@@ -596,6 +621,8 @@
       // supplier matches the one the order is listed under; any other
       // supplier defaults to the Sub-Zero / Wolf / Cove layout, as before.
       // To add a supplier's template: one more entry here.
+      // For a file with no date column: one row for a model on an order, however many dates it is wanted on.
+      const byItemAndRef = (rows) => { const m = new Map(); for (const r of rows) { const k = r.sku.toUpperCase() + "|" + r.ref; if (m.has(k)) m.get(k).qty += r.qty; else m.set(k, { sku: r.sku, qty: r.qty, ref: r.ref }); } return [...m.values()]; };
       const EXPORT_TEMPLATES = [
         { id: "szwc", name: "Sub-Zero / Wolf / Cove", kind: "CSV", cols: "SKU, Quantity, RequestedDate, Comments",
           suppliers: /sub-?zero|wolf|cove/i, build: (plan) => ({ blob: new Blob([plan.text], { type: "text/csv;charset=utf-8" }), ext: "csv" }) },
@@ -610,11 +637,18 @@
           // optional columns: Sales Agreement Number, which is the one picked in the box (or blank), and
           // Customer Reference / PO, which is our sales order number. It has no date column, so a model wanted
           // on two dates is one row. A number that is all digits is written as a number, like the quantity.
-          build: (plan, o, { agreement = "" } = {}) => {
-            const byItem = new Map();
-            for (const r of plan.rows) { const k = r.sku.toUpperCase(); if (byItem.has(k)) byItem.get(k).qty += r.qty; else byItem.set(k, { sku: r.sku, qty: r.qty }); }
-            const rows = [...byItem.values()], ref = plainWords(o.invoice).slice(0, 30), agree = /^[1-9]\d{0,14}$/.test(agreement) ? Number(agreement) : agreement;
-            return { blob: xlsxBlob("Sheet1", null, rows.map((r) => [r.sku, r.qty, agree, ref])), ext: "xlsx", rows: rows.length };
+          build: (plan, { agreement = "" } = {}) => {
+            const rows = byItemAndRef(plan.rows), agree = /^[1-9]\d{0,14}$/.test(agreement) ? Number(agreement) : agreement;
+            return { blob: xlsxBlob("Sheet1", null, rows.map((r) => [r.sku, r.qty, agree, r.ref])), ext: "xlsx", rows: rows.length };
+          } },
+        { id: "bsh", name: "BSH", kind: "CSV", cols: "Material, Quantity, Item Text",
+          suppliers: /\bbsh\b/i,
+          // BSH's "Upload Excel" (Andrew 12/30, with its instructions: an Excel list saved as Comma Delimited .CSV).
+          // No heading row. Material is the model number; Item Text, which is optional, is our sales order number.
+          // It has no date column, so a model wanted on two dates is one row. Lines end the way Excel ends them.
+          build: (plan) => {
+            const rows = byItemAndRef(plan.rows);
+            return { blob: new Blob([rows.map((r) => [csvField(r.sku), r.qty, csvField(r.ref)].join(",") + "\r\n").join("")], { type: "text/csv;charset=utf-8" }), ext: "csv", rows: rows.length };
           } }
       ];
       const templateFor = (supplier) => EXPORT_TEMPLATES.find((t) => t.suppliers.test(String(supplier || ""))) || EXPORT_TEMPLATES[0];
@@ -725,29 +759,91 @@
         const flash = (cls, words) => { clearTimeout(btn._t); btn.classList.remove("did", "none"); btn.classList.add(cls); if (label) label.textContent = words; btn._t = setTimeout(() => { btn.classList.remove("did", "none"); if (label) label.textContent = "Export"; }, 2600); };
         const forWhom = o.supplier && o.supplier !== "Unassigned" ? ` for ${o.supplier}` : "";
         if (!plan.rows.length) { flash("none", "Nothing"); setStatus(`Nothing to export on ${o.invoice}${forWhom}${plan.left ? `: ${plan.left}` : ""}.`, "error"); return; }
-        // Which template? The one tied to this supplier is picked to start with.
-        const mine = templateFor(o.supplier);
-        $("expTitle").textContent = `Export ${o.invoice}`;
-        $("expSub").textContent = `${o.supplier && o.supplier !== "Unassigned" ? o.supplier.replace(/^\d{3,}\s+/, "") + " · " : ""}${plan.count}. Which template?`;
-        $("expOpts").innerHTML = EXPORT_TEMPLATES.map((t) => `<label class="tpl-opt"><input type="radio" name="expTpl" value="${esc(t.id)}"${t === mine ? " checked" : ""}><span><b>${esc(t.name)}</b>${t.suppliers.test(String(o.supplier || "")) ? `<span class="mine">this supplier's</span>` : ""}</span><span class="cols">${esc(t.cols)} · ${esc(t.kind)}</span></label>`).join("");
-        const ov = $("expOverlay"); ov.classList.add("show");
+        openExportBox({ supplier: o.supplier, title: `Export ${o.invoice}`, go: "Download", base: () => exportFileName(o), plan: () => plan,
+          done: ({ t, n, count, name, agreed }) => {
+            flash("did", `${n} row${n === 1 ? "" : "s"}`);
+            setStatus(`${o.invoice}${forWhom}: ${count} downloaded as "${name}" (${t.name} template${t.agreement ? (agreed ? `, sales agreement ${agreed.name}` : ", no sales agreement") : ""}).${plan.joined || n !== plan.rows.length ? " The same model twice on the order is one row." : ""}${plan.left ? ` Left out: ${plan.left}.` : ""} Nothing was marked ordered.`, "ok");
+          } });
+      }
+      // The Export box. A job is { supplier, title, go (the button's words), base() (the file's name without its
+      // ending), plan() (the rows, as they stand), done(result) } and, for a retail order, list(plan) (its lines,
+      // drawn above the templates) and pick(ev, plan) (a click in that list; true when the lines changed).
+      // The template tied to the supplier is picked to start with.
+      function openExportBox(job) {
+        const ov = $("expOverlay"), mine = templateFor(job.supplier), close = () => ov.classList.remove("show");
+        const who = job.supplier && job.supplier !== "Unassigned" ? job.supplier.replace(/^\d{3,}\s+/, "") + " · " : "";
+        const draw = () => { const plan = job.plan(); $("expSub").textContent = `${who}${plan.count}. Which template?`; $("expLines").hidden = !job.list; $("expLines").innerHTML = job.list ? job.list(plan) : ""; return plan; };
+        $("expTitle").textContent = job.title; $("expGo").textContent = job.go; draw();
+        $("expOpts").innerHTML = EXPORT_TEMPLATES.map((t) => `<label class="tpl-opt"><input type="radio" name="expTpl" value="${esc(t.id)}"${t === mine ? " checked" : ""}><span><b>${esc(t.name)}</b>${t.suppliers.test(String(job.supplier || "")) ? `<span class="mine">this supplier's</span>` : ""}</span><span class="cols">${esc(t.cols)} · ${esc(t.kind)}</span></label>`).join("");
+        ov.classList.add("show");
         $("expAgreeBox").hidden = true; $("expAgreeEdit").textContent = "Edit list"; syncAgreement(); loadAgreements();
         $("expGo").focus();
-        $("expCancel").onclick = () => ov.classList.remove("show");
-        ov.onclick = (ev) => { if (ev.target === ov) ov.classList.remove("show"); };
+        $("expCancel").onclick = close;
+        ov.onclick = (ev) => { if (ev.target === ov) close(); };
+        $("expLines").onclick = (ev) => { if (job.pick && job.pick(ev, job.plan()) && !draw().rows.length) close(); };
         $("expGo").onclick = () => {
+          const plan = job.plan(); if (!plan.rows.length) { close(); return; }
           const t = EXPORT_TEMPLATES.find((x) => x.id === ov.querySelector("input[name=expTpl]:checked")?.value) || mine;
-          ov.classList.remove("show");
+          close();
           const agreed = t.agreement ? agreementPicked() : null;
-          const { blob, ext, rows: inFile } = t.build(plan, o, { agreement: agreed ? agreed.number : "" });
+          const { blob, ext, rows: inFile } = t.build(plan, { agreement: agreed ? agreed.number : "" });
           const n = inFile || plan.rows.length, count = n === plan.rows.length ? plan.count : `${n} row${n === 1 ? "" : "s"}, ${plan.units} unit${plan.units === 1 ? "" : "s"}`;
-          const name = `${exportFileName(o)}.${ext}`;
+          const name = `${job.base()}.${ext}`;
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a"); a.href = url; a.download = name; a.style.display = "none";
           document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
-          flash("did", `${n} row${n === 1 ? "" : "s"}`);
-          setStatus(`${o.invoice}${forWhom}: ${count} downloaded as "${name}" (${t.name} template${t.agreement ? (agreed ? `, sales agreement ${agreed.name}` : ", no sales agreement") : ""}).${plan.joined || n !== plan.rows.length ? " The same model twice on the order is one row." : ""}${plan.left ? ` Left out: ${plan.left}.` : ""} Nothing was marked ordered.`, "ok");
+          job.done({ t, plan, n, count, name, agreed });
         };
+      }
+
+      // ---- Retail Order Export (Andrew 12/30/2026: "instead of the green cart button simply resolving, everything I
+      // click the green cart icon is added to a basket that lives behind the Retail Order Export. When I click on it,
+      // it shows me a pop up screen that confirms everything I'm ordering as retail and exports to a single file.
+      // Leave the export by order alone") ----
+      // The basket is the lines whose cart has been clicked, kept in this browser so a reload does not empty it. Each
+      // supplier's button holds that supplier's lines. Exporting writes one file for them and then marks each line
+      // ordered, which is what the cart did by itself before. A line is forgotten after two weeks in the basket.
+      const BASKET_KEY = "wmRetailOrder", BASKET_MS = 14 * 86400000;
+      const basket = new Map(); // line id -> when it went in
+      try { for (const [id, at] of Object.entries(JSON.parse(localStorage.getItem(BASKET_KEY) || "{}"))) if (Date.now() - Number(at) < BASKET_MS) basket.set(id, Number(at)); } catch (e) { /* no basket kept */ }
+      const saveBasket = () => { try { localStorage.setItem(BASKET_KEY, JSON.stringify(Object.fromEntries(basket))); } catch (e) { /* it lasts until the page is closed */ } };
+      // Only something to buy goes in. A return, or a unit already in the building for its order, has nothing to
+      // order: its cart ticks it off as it always did.
+      const basketable = (l, m) => !isReturn(l) && !l.onHandForOrder && !!String(m?.model || "").trim() && (Number.isFinite(l.needed) && l.needed > 0 ? l.needed : (l.qty || 0)) > 0;
+      const inBasket = (l, m) => basket.has(l.id) && handledKind(l) !== "ordered" && basketable(l, m);
+      // A supplier's picked lines, as orders. Read from the whole report as loaded, so the search box and the
+      // filters above the board cannot hide a line that was picked.
+      function basketOrders(supplier) {
+        const g = (state.board?.suppliers || []).find((x) => x.supplier === supplier); if (!g) return [];
+        const models = g.models.map((m) => ({ ...m, lines: m.lines.filter((l) => inBasket(l, m)) })).filter((m) => m.lines.length);
+        return ordersFor({ ...g, models }).map((o) => ({ ...o, supplier }));
+      }
+      const basketCount = (supplier) => basketOrders(supplier).reduce((a, o) => a + o.items.length, 0);
+      // One plan for the lot: each order's rows, one after another, each row with its own order in its comment.
+      function retailPlan(supplier) {
+        const orders = basketOrders(supplier), plans = orders.map((o) => orderExportPlan(o, { picked: true }));
+        const rows = plans.flatMap((p) => p.rows), units = rows.reduce((a, r) => a + r.qty, 0);
+        return { rows, units, orders: orders.length, joined: plans.reduce((a, p) => a + p.joined, 0), left: "", ids: rows.flatMap((r) => r.ids),
+          count: `${rows.length} row${rows.length === 1 ? "" : "s"}, ${units} unit${units === 1 ? "" : "s"}`,
+          text: [EXPORT_HEAD, ...rows.map((r) => [csvField(r.sku), r.qty, r.date, r.comment].join(","))].join("\n") + "\n" };
+      }
+      let markLineNow = null; // render() hands over its marker for a line (ordered, later, sent back)
+      function openRetailOrder(supplier) {
+        const who = supplier && supplier !== "Unassigned" ? supplier.replace(/^\d{3,}\s+/, "") : "", forWhom = who ? ` for ${supplier}` : "";
+        if (!retailPlan(supplier).rows.length) { setStatus(`Nothing in the retail order${forWhom} yet. Click a line's green cart to add it.`, "error"); return; }
+        const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        openExportBox({ supplier, title: `Retail order${who ? `: ${who}` : ""}`, go: "Export and mark ordered", plan: () => retailPlan(supplier),
+          base: () => `Retail order ${plainWords(who).replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40)} ${today}`.replace(/\s+/g, " "),
+          list: (plan) => `<table><tbody>${plan.rows.map((r, i) => `<tr><td><b>${esc(r.ref)}</b><span class="cust">${esc(r.cust)}</span></td><td class="m">${esc(r.sku)}${r.date ? `<span class="cust">${esc(r.date)}</span>` : ""}</td><td class="q">× ${r.qty}</td><td class="x"><button type="button" class="quiet" data-roe-out="${i}" aria-label="${esc(`Take ${r.sku} on ${r.ref} out of the retail order`)}">Take out</button></td></tr>`).join("")}</tbody></table>`,
+          pick: (ev, plan) => { const b = ev.target.closest("[data-roe-out]"), row = b && plan.rows[Number(b.dataset.roeOut)]; if (!row) return false; for (const id of row.ids) basket.delete(id); saveBasket(); render(); return true; },
+          done: async ({ t, plan, count, name, agreed }) => {
+            const said = `Retail order${forWhom}: ${count} downloaded as "${name}" (${t.name} template${t.agreement ? (agreed ? `, sales agreement ${agreed.name}` : ", no sales agreement") : ""}).`;
+            setStatus(`${said} Marking ${plan.ids.length} line${plan.ids.length === 1 ? "" : "s"} ordered…`, "ok");
+            let marked = 0, missed = 0;
+            for (const id of plan.ids) { if (markLineNow && await markLineNow(id, true, "ordered")) { marked++; basket.delete(id); saveBasket(); } else missed++; }
+            render();
+            setStatus(`${said} ${marked} line${marked === 1 ? "" : "s"} marked ordered.${missed ? ` ${missed} could not be marked and ${missed === 1 ? "is" : "are"} still in the retail order.` : ""}`, missed ? "error" : "ok");
+          } });
       }
 
       // ---- uploads ----
@@ -953,6 +1049,7 @@
         $("board").querySelectorAll(".copy-model").forEach((el) => el.addEventListener("click", () => copyText(el.dataset.copy, el)));
         $("board").querySelectorAll("[data-shipto]").forEach((el) => el.addEventListener("click", (ev) => { ev.stopPropagation(); openShipTo(el.dataset.shipto); }));
         $("board").querySelectorAll("[data-export]").forEach((btn) => btn.addEventListener("click", (ev) => { ev.stopPropagation(); downloadOrder(btn); }));
+        $("board").querySelectorAll("[data-roe]").forEach((btn) => btn.addEventListener("click", (ev) => { ev.stopPropagation(); openRetailOrder(btn.dataset.roe); }));
         const lineById = (id) => { for (const g of state.board.suppliers) for (const m of g.models) for (const l of m.lines) if (l.id === id) return { l, m }; return null; };
         const markLine = async (id, handled, kind = "ordered", note = "") => {
           const hit = lineById(id); const l = hit?.l, m = hit?.m;
@@ -969,9 +1066,18 @@
             if (wholeLine || takeBack) await load();
             else { if (l) l.handled = handled ? { at: new Date().toISOString(), by: "", kind, ...(note ? { note } : {}) } : null; render(); }
             if (handled && kind === "rejected") setStatus(r.notified?.email ? `Sent back to ${r.notified.name || r.notified.sp} — dashboard flag${r.notified.emailed ? " and email" : ""} sent.` : `Marked sent back, but ${l?.sp || "the SP code"} has no email in the employee directory — nobody was notified. Add it in User Admin.`, r.notified?.email ? "ok" : "error");
-          } catch (err) { setStatus(err.message, "error"); }
+            return true;
+          } catch (err) { setStatus(err.message, "error"); return false; }
         };
-        $("board").querySelectorAll("[data-done]").forEach((btn) => btn.addEventListener("click", () => markLine(btn.dataset.done, true, "ordered")));
+        markLineNow = markLine;
+        // The green cart (12/30): a line to buy goes into its supplier's retail order, or comes back out. Anything
+        // else (a return, a unit already here for its order) is ticked off as before.
+        $("board").querySelectorAll("[data-done]").forEach((btn) => btn.addEventListener("click", () => {
+          const hit = lineById(btn.dataset.done);
+          if (!hit || !basketable(hit.l, hit.m)) { markLine(btn.dataset.done, true, "ordered"); return; }
+          if (basket.has(hit.l.id)) basket.delete(hit.l.id); else basket.set(hit.l.id, Date.now());
+          saveBasket(); render();
+        }));
         $("board").querySelectorAll("[data-undo]").forEach((btn) => btn.addEventListener("click", () => markLine(btn.dataset.undo, false)));
         $("board").querySelectorAll("[data-later]").forEach((btn) => btn.addEventListener("click", () => { const h = lineById(btn.dataset.later)?.l?.handled; markLine(btn.dataset.later, !(h && h.kind === "later"), "later"); }));
         $("board").querySelectorAll("[data-reject]").forEach((btn) => btn.addEventListener("click", () => openReject(btn.dataset.reject)));
@@ -1018,9 +1124,9 @@
         return `<div class="sup${closed ? " closed" : ""}" data-sup="${esc(g.supplier)}">
           <div class="sup-h"><h3>${esc(g.supplier)}</h3>
             <div class="meta"><span><b>${orders.length}</b> orders</span><span><b>${units}</b> written</span><span><b>${proposed}</b> to order</span><span>sell <b>${money(sell)}</b></span><span>STD <b>${money(cost)}</b></span><span>margin <b class="${mcls(sell > 0 ? (sell - cost) / sell : null)}">${pct(sell > 0 ? (sell - cost) / sell : null)}</b></span><span>first delivery <b>${day(earliest)}</b></span></div>
-            ${g.supplier && g.supplier !== "Unassigned" ? `<button type="button" class="ssc-open" data-ssc="${esc(g.supplier)}">Stock SKU Check</button>` : ""}<span class="caret">⌄</span></div>
+            <span class="sup-btns">${((n) => `<button type="button" class="roe-open${n ? "" : " none"}" data-roe="${esc(g.supplier)}" title="${n ? `${n} line${n === 1 ? "" : "s"} to order. Check them and export one file.` : "A line's green cart adds it here."}">Retail Order Export${n ? `<span class="n">${n}</span>` : ""}</button>`)(basketCount(g.supplier))}${g.supplier && g.supplier !== "Unassigned" ? `<button type="button" class="ssc-open" data-ssc="${esc(g.supplier)}">Stock SKU Check</button>` : ""}</span><span class="caret">⌄</span></div>
           <div class="sup-b scroll">${state.szwc && isSzName(g.supplier) ? szwcHtml() : ""}<table class="wm">
-            <thead><tr><th class="l">Sales order · item</th><th class="l">Details</th><th>Delivery</th><th>Sell</th><th>STD cost</th><th>Margin</th><th title="Ordered · order later · send back to the salesperson" style="min-width:92px"></th></tr></thead>
+            <thead><tr><th class="l">Sales order · item</th><th class="l">Details</th><th>Delivery</th><th>Sell</th><th>STD cost</th><th>Margin</th><th title="Add to the retail order · order later · send back to the salesperson" style="min-width:92px"></th></tr></thead>
             <tbody>${orders.map(orderHtml).join("")}</tbody></table></div></div>`;
       }
       function orderHtml(o) {
@@ -1074,8 +1180,8 @@
         const ICON = { cart: '<svg viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>', arrow: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>', msg: '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>', undo: "↺" };
         const acts = hk === "ordered"
           ? `<button type="button" class="xbtn undo" data-undo="${esc(l.id)}" title="Ordered ${when(l.handled.at)}${l.handled.by ? " by " + esc(l.handled.by) : ""} — click to put it back">↺</button>`
-          : `<span class="acts3"><button type="button" class="xbtn cart" data-done="${esc(l.id)}" title="Ordered — take it off the report">${ICON.cart}</button><button type="button" class="xbtn later" data-later="${esc(l.id)}" title="${hk === "later" ? `Deferred ${when(l.handled.at)}${l.handled.by ? " by " + esc(l.handled.by) : ""} — click to clear` : "Order it later — stays on the report, marked"}" aria-pressed="${hk === "later"}">${ICON.arrow}</button><button type="button" class="xbtn rej" data-reject="${esc(l.id)}" title="${hk === "rejected" ? "Sent back to the salesperson — click to edit or clear" : "Can't order it as written — tell the salesperson what has to change"}" aria-pressed="${hk === "rejected"}">${ICON.msg}</button></span>`;
-        return `<tr class="line${isReturn(l) ? " ret" : ""}${l.handled ? " done " + hk : ""}" data-line="${esc(l.id)}">
+          : `<span class="acts3"><button type="button" class="xbtn cart${inBasket(l, m) ? " in" : ""}" data-done="${esc(l.id)}"${basketable(l, m) ? ` aria-pressed="${inBasket(l, m)}"` : ""} title="${!basketable(l, m) ? "Ordered — take it off the report" : inBasket(l, m) ? "In the retail order — click to take it out" : "Add to the retail order"}">${ICON.cart}</button><button type="button" class="xbtn later" data-later="${esc(l.id)}" title="${hk === "later" ? `Deferred ${when(l.handled.at)}${l.handled.by ? " by " + esc(l.handled.by) : ""} — click to clear` : "Order it later — stays on the report, marked"}" aria-pressed="${hk === "later"}">${ICON.arrow}</button><button type="button" class="xbtn rej" data-reject="${esc(l.id)}" title="${hk === "rejected" ? "Sent back to the salesperson — click to edit or clear" : "Can't order it as written — tell the salesperson what has to change"}" aria-pressed="${hk === "rejected"}">${ICON.msg}</button></span>`;
+        return `<tr class="line${isReturn(l) ? " ret" : ""}${l.handled ? " done " + hk : ""}${inBasket(l, m) ? " inbasket" : ""}" data-line="${esc(l.id)}">
           <td class="l"><strong class="copy-model" data-copy="${esc(m.model)}" title="Click to copy the model number">${esc(m.model)}</strong>${m.item?.brand ? `<span class="brand">${esc(m.item.brand)}</span>` : ""} ${rowBadges}<span class="desc">${esc(m.item?.description || (m.item?.displayName && m.item.displayName !== m.model ? m.item.displayName : "") || "")}</span>${hk === "rejected" && l.handled.note ? `<span class="rejnote">→ ${esc(l.handled.note)}${l.handled.by ? ` <span class="hint" style="display:inline">(${esc(l.handled.by)}, ${when(l.handled.at)})</span>` : ""}</span>` : ""}${l.handled?.kind === "reverted" ? `<span class="revnote"><span class="tag">was sent back</span>${(l.handled.changes || []).map((c) => `${esc(c.label)} ${esc(c.from)} → ${esc(c.to)}`).join(" · ")}${l.handled.from?.note ? ` <span class="hint" style="display:inline">(was: "${esc(l.handled.from.note)}")</span>` : ""} <span class="hint" style="display:inline">${when(l.handled.at)}</span></span>` : ""}</td>
           <td class="l"><span class="hint">${esc(l.sp || "")}${l.status ? " · " + esc(l.status) : ""}${l.deposit ? ` · ${l.deposit.pct}% paid · ${esc(l.deposit.terms)}` : ""}${l.reference ? " · " + esc(l.reference) : ""}${l.of ? ` · ${l.unit} of ${l.of}` : l.qty !== 1 ? ` · qty ${l.qty}` : ""}</span></td>
           <td>${day(l.delDate)}${l.pickup ? ` <span class="hint" title="Customer pickup - ePASS PickUpDate (no delivery schedule date)">pickup</span>` : ""}</td>

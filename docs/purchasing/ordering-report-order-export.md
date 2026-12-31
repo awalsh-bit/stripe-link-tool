@@ -28,6 +28,8 @@ Clicking **Export** now opens a small box: the order, the supplier it is listed 
 
 | **GE CustomerNet** (12/30) | 0024 GE Appliances | `.xlsx` laid out for CustomerNet's order import: Sheet1, **no heading row**, four columns: Item, Quantity, Sales Agreement Number, Customer Reference / PO. See below. |
 
+| **BSH** (12/30) | 0011 BSH Home Appliances (Bosch, Thermador, Gaggenau) | `.csv` for BSH's "Upload Excel": **no heading row**, three columns separated by commas: Material (the model number), Quantity, Item Text (our sales order number). No date column, so a model wanted on two dates is one row. Lines end as Excel ends them. Andrew, 12/30, 10:10 PM, with BSH's instructions: "another upload this time for BSH". BSH's own instructions show semicolons in one picture and say commas in the words; commas are what Excel in the US writes. **Not tested on BSH's site.** |
+
 The rows are the same whichever template is chosen (below). The file is named for the order and the supplier with the template's ending, for example `S00065135-1 Composition Brands.xlsx`.
 
 **Adding a supplier's template** is one entry in `EXPORT_TEMPLATES` in `written-models.html`: its name, the supplier names it is the default for, and how it lays out the rows.
@@ -76,7 +78,7 @@ What shows is what downloads. If the search box or *Hide 0%-paid COD* has narrow
 
 ## What it does not do
 
-- It marks nothing as ordered. The cart button on each line still does that, once the order is placed.
+- It marks nothing as ordered. Since 12/30 the green cart on a line puts the line in its supplier's **Retail Order Export**, and exporting that is what marks lines ordered (`ordering-report-retail-order.md`).
 - It sends nothing anywhere. The file is made in the browser from what is already on the page.
 - It holds no price, cost or margin.
 
@@ -94,7 +96,7 @@ All of it is in `written-models.html`; the server is not involved.
 - `exportButtonHtml(o)` draws the button in the last cell of the order header and keeps the order in `ORDER_EXPORTS`, which is cleared on every `render()`.
 - `downloadOrder(btn)` opens the template box (`#expOverlay`); **Download** builds the file with the chosen template's `build(plan)` and clicks a temporary link.
 - `templateFor(supplier)` picks the default. `xlsxBlob()` writes a one-sheet .xlsx in the browser (inline text, numbers, dates with format `mm/dd/yyyy`, an uncompressed zip), with no library.
-- 12/30: a template's `build(plan, order, { agreement })` may return `rows` when its file has a different row count from the page's. `xlsxBlob(name, null, rows)` writes no heading row. A template with `agreement: true` shows the Sales agreement drop-down. The list is `lib/order-sales-agreements.js`, wired in `server.js` beside the Ordering Report's other routes (`/api/written-models/sales-agreements`, behind the same page permission).
+- 12/30: a template's `build(plan, { agreement })` may return `rows` when its file has a different row count from the page's. `xlsxBlob(name, null, rows)` writes no heading row. A template with `agreement: true` shows the Sales agreement drop-down. The list is `lib/order-sales-agreements.js`, wired in `server.js` beside the Ordering Report's other routes (`/api/written-models/sales-agreements`, behind the same page permission).
 - Checked 12/30, local, made-up orders and made-up agreements, in a real browser: 90 checks. Old page beside new: the Sub-Zero and Composition files byte for byte the same and the line at the top the same. The GE file read back by openpyxl and opened in LibreOffice; each agreement, Leave blank, an agreement with a letter in it; keeping the list (add, change, start on, remove, refusals); someone signed out and someone without the page refused; the new page on a server without the list; all four schemes on desktop and phone. **Not tested:** CustomerNet reading the file, and the real server.
 - Checked 12/15 with made-up orders in all four schemes: the Composition default, the Excel file read back by openpyxl and opened in LibreOffice, choosing the CSV instead, Cancel and Escape, the Sub-Zero file byte for byte the same as before, and another supplier defaulting to the Sub-Zero layout.
 - Quantity is `line.needed` when the report came from the ePASS feed. A report from an uploaded OE-04 file has no `needed`, so it falls back to `line.qty`. Since 12/18 the page's lines are unit rows: each has `needed` 1 (or `qty` 1), a unit already in the building is skipped (`onHandForOrder`), and "the same model twice" is counted by line (`lineId`), not by row. Checked 12/18: the file for each of three made-up orders is byte for byte the same from the old page and the new.
